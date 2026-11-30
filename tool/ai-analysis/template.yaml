@@ -1,0 +1,263 @@
+# Meshurement - maps LoRa mesh radio coverage.
+# Copyright (C) 2026 Andy Brunker (Plateau Nerd)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Meshurement AI session analysis (numbers-only digest in, narrative out)
+
+Parameters:
+  AnthropicSecretArn:
+    Type: String
+    Description: >-
+      ARN of the Secrets Manager secret holding the Anthropic API key (a bare
+      key or {"ANTHROPIC_API_KEY": "..."}). The key itself is never a Lambda
+      environment variable.
+  AppToken:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: >-
+      Shared app token; requests without a matching X-App-Token header get
+      401. The app is built with the same value (--dart-define=AI_APP_TOKEN=...).
+  DeviceDailyLimit:
+    Type: Number
+    Default: 25
+    Description: Analyses per device per UTC day.
+  DeviceMonthlyLimit:
+    Type: Number
+    Default: 300
+    Description: Analyses per device per UTC month.
+  IpDailyLimit:
+    Type: Number
+    Default: 100
+    Description: >-
+      Unused since verified access (LegacyIpDailyLimit replaced it); kept so
+      existing parameter overrides still deploy.
+  GlobalDailyLimit:
+    Type: Number
+    Default: 2000
+    Description: >-
+      Main budget: verified (App Attest + Pro purchase) analyses per UTC day
+      across everyone. The legacy lane cannot use it.
+  # --- Verified access (README.md, "Verified access") ---
+  LegacyEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Serve requests that carry only the shared app token (older iOS builds,
+      Android, a phone that cannot attest). "false" answers them 403.
+  LegacyIpDailyLimit:
+    Type: Number
+    Default: 10
+    Description: Legacy-lane analyses per source IP per UTC day.
+  LegacyGlobalDailyLimit:
+    Type: Number
+    Default: 200
+    Description: Legacy-lane analyses per UTC day across everyone (its own sub-cap).
+  PurchaseDailyLimit:
+    Type: Number
+    Default: 0
+    Description: >-
+      Verified analyses per Pro purchase (original transaction) per UTC day,
+      across all of its attested installs. 0 = off (default): no purchase
+      data is kept at all. Turning it on stores a hash of the original
+      transaction id for a few days (see README, privacy).
+  PurchaseGraceHours:
+    Type: Number
+    Default: 24
+    Description: How long after a subscription transaction's expiresDate it is still accepted.
+  AllowSandboxPurchases:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Accept Sandbox transactions (TestFlight and App Review purchases are
+      Sandbox). Production is always accepted.
+  AllowDevelopmentAttest:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Accept App Attest keys from the development environment (aaguid
+      appattestdevelop). Builds signed with the production entitlement,
+      TestFlight and App Store builds all attest in production.
+  AppleTeamId:
+    Type: String
+    Default: P68H74992L
+    Description: Team ID half of the App ID that App Attest hashes as the RP ID.
+  BundleId:
+    Type: String
+    Default: com.andybrunker.meshAnalyzer
+    Description: Bundle id (App ID and StoreKit bundleId; Pro product ids are <BundleId>.pro.yearly / .pro.lifetime).
+  ChallengeTtlSec:
+    Type: Number
+    Default: 300
+    Description: Lifetime of a single-use attestation challenge.
+  ChallengeIpDailyLimit:
+    Type: Number
+    Default: 500
+    Description: Challenges per source IP per UTC day.
+  KeyTtlDays:
+    Type: Number
+    Default: 90
+    Description: An attested key is forgotten this long after its last use (the app re-attests).
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Email for budget alarms (confirm the SNS subscription mail). Empty: the
+      topic and alarms exist, nobody is subscribed.
+  AlarmThresholdPct:
+    Type: Number
+    Default: 80
+    Description: Alarm when a global daily budget (main or legacy) reaches this percentage.
+  ModelId:
+    Type: String
+    Default: claude-haiku-5-5
+    Description: Anthropic model id; change with a parameter override, not a code edit.
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    # Above the Anthropic client's 45 s timeout plus a cold start's client
+    # setup (a few seconds at 1024 MB), and above the app's 55 s.
+    Timeout: 60
+    # Lambda's CPU share follows memory. At 256 MB (~0.15 vCPU) the first
+    # analysis in a new execution environment spent ~26 s importing the
+    # anthropic SDK (2026-11-24 logs); 1024 MB gives 4x the CPU. README, Cost.
+    MemorySize: 1024
+
+Resources:
+  # Counters (cnt), single-use challenges (chal#) and attested keys
+  # (akey#: public key, sign counter, environment), all with a TTL.
+  QuotaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: mesh-analyzer-ai-quota
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires
+        Enabled: true
+
+  AnalysisFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.lambda_handler
+      Architectures: [arm64]
+      Environment:
+        Variables:
+          ANTHROPIC_SECRET_ARN: !Ref AnthropicSecretArn
+          APP_TOKEN: !Ref AppToken
+          QUOTA_TABLE: !Ref QuotaTable
+          DEVICE_DAILY_LIMIT: !Ref DeviceDailyLimit
+          DEVICE_MONTHLY_LIMIT: !Ref DeviceMonthlyLimit
+          IP_DAILY_LIMIT: !Ref IpDailyLimit
+          GLOBAL_DAILY_LIMIT: !Ref GlobalDailyLimit
+          LEGACY_ENABLED: !Ref LegacyEnabled
+          LEGACY_IP_DAILY_LIMIT: !Ref LegacyIpDailyLimit
+          LEGACY_GLOBAL_DAILY_LIMIT: !Ref LegacyGlobalDailyLimit
+          PURCHASE_DAILY_LIMIT: !Ref PurchaseDailyLimit
+          PURCHASE_GRACE_HOURS: !Ref PurchaseGraceHours
+          ALLOW_SANDBOX_PURCHASES: !Ref AllowSandboxPurchases
+          ALLOW_DEVELOPMENT_ATTEST: !Ref AllowDevelopmentAttest
+          APPLE_TEAM_ID: !Ref AppleTeamId
+          BUNDLE_ID: !Ref BundleId
+          CHALLENGE_TTL_SEC: !Ref ChallengeTtlSec
+          CHALLENGE_IP_DAILY_LIMIT: !Ref ChallengeIpDailyLimit
+          KEY_TTL_DAYS: !Ref KeyTtlDays
+          MODEL_ID: !Ref ModelId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref QuotaTable
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref AnthropicSecretArn
+      FunctionUrlConfig:
+        # Public URL; the handler checks X-App-Token on every request,
+        # App Attest + the Pro transaction on the verified lane, and counts
+        # quotas per attested key / purchase or (legacy) install id and IP.
+        AuthType: NONE
+        # No Cors block: the app is not a browser, so CORS stays off.
+
+  # Budget alarms. The handler prints a CloudWatch Embedded Metric Format
+  # line after each global counter bump (Meshurement/AI GlobalDailyUsedPct,
+  # dimension Lane = main | legacy); no extra IAM is needed for that.
+  BudgetAlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Meshurement AI budget
+
+  BudgetAlarmSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref BudgetAlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  MainBudgetAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Verified AI analyses are nearing GlobalDailyLimit today (UTC).
+      Namespace: Meshurement/AI
+      MetricName: GlobalDailyUsedPct
+      Dimensions:
+        - Name: Lane
+          Value: main
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref AlarmThresholdPct
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BudgetAlarmTopic]
+
+  LegacyBudgetAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Legacy-lane AI analyses are nearing LegacyGlobalDailyLimit today (UTC).
+      Namespace: Meshurement/AI
+      MetricName: GlobalDailyUsedPct
+      Dimensions:
+        - Name: Lane
+          Value: legacy
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref AlarmThresholdPct
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BudgetAlarmTopic]
+
+  UpstreamAuthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: >-
+        Anthropic refused the AI server's API key (expired or revoked): AI analysis
+        is down until the key in Secrets Manager is replaced. See
+        tool/ai-analysis/README.md, 'Anthropic key'.
+      Namespace: Meshurement/AI
+      MetricName: UpstreamAuthFailure
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BudgetAlarmTopic]
+
+Outputs:
+  FunctionUrl:
+    Description: Put this in AppConstants.aiAnalysisUrl
+    Value: !GetAtt AnalysisFunctionUrl.FunctionUrl

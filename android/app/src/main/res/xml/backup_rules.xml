@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and below (android:fullBackupContent).
+     Keep in step with data_extraction_rules.xml.
+
+     flutter_secure_storage 10.x keeps the MeshTest channel key in these
+     SharedPreferences files, encrypted with a key held in this phone's
+     Android Keystore, which is never backed up. A restored copy is
+     ciphertext the new phone can't decrypt, and the key must not leave the
+     phone anyway (lib/services/secret_store.dart). Only excludes: every
+     other file keeps the default Auto Backup behaviour. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml" />
+</full-backup-content>

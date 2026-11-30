@@ -1,0 +1,4 @@
+anthropic>=0.40
+# Verified access (App Attest + StoreKit JWS); both ship manylinux aarch64 wheels.
+cryptography>=42
+cbor2>=5.6
