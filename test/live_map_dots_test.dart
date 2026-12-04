@@ -17,6 +17,7 @@ import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/active_probe_service.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
+import 'package:mesh_analyzer/ui/live/live.dart' show liveTickProvider;
 import 'package:mesh_analyzer/ui/screens/map_screen.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,7 +57,8 @@ void main() {
     addTearDown(tester.view.reset);
     final location = FakeLocationBackend();
     await tester.runAsync(() async {
-      SharedPreferences.setMockInitialValues({'base_node_num': 2});
+      SharedPreferences.setMockInitialValues(
+          {'base_node_num': 2, AppConstants.prefMapTilesEnabled: false});
       final prefs = await SharedPreferences.getInstance();
       db = AppDatabase.forTesting(NativeDatabase.memory());
       container = ProviderContainer(overrides: [
@@ -65,6 +67,8 @@ void main() {
         meshRadioProvider.overrideWithValue(
             FakeMeshRadio(currentPreset: MeshtasticPresets.longFast)),
         gpsServiceProvider.overrideWithValue(GpsService(backend: location)),
+        // No 5 s alert ticker left running after the test.
+        liveTickProvider.overrideWith((ref) => Stream.value(DateTime.now())),
       ]);
       baseDbId = await db.upsertNode(nodeId: 2);
       mapId = await db.createCoverageMap(name: 'Polo', baseNodeId: baseDbId);
@@ -133,5 +137,10 @@ void main() {
         ));
     await settle(tester);
     expect(dots(tester), 1);
+
+    // Unmount and let the database streams close.
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
   });
 }

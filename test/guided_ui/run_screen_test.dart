@@ -14,23 +14,29 @@ import 'package:mesh_analyzer/ui/screens/guided/result_screen.dart';
 import 'package:mesh_analyzer/ui/screens/guided/run_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/guided/go_to_compass.dart';
 import 'package:mesh_analyzer/ui/widgets/guided/walk_map.dart';
+import 'package:mesh_analyzer/utils/constants.dart' show RangeState;
 
 import '../layout/window_sizes.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart' show RecKey;
+
 import 'fakes.dart';
 
 Future<GuidedEnv> pumpRun(WidgetTester tester, PlanProgress p,
     {Map<String, Object>? prefs,
-    RadioConnectionState link = RadioConnectionState.ready}) async {
+    RadioConnectionState link = RadioConnectionState.ready,
+    RangeState? range}) async {
   final env = await GuidedEnv.create(prefs: prefs);
   env.runner.emit(p);
-  await tester.pumpWidget(env.app(const RunScreen(planId: 1), link: link));
+  await tester.pumpWidget(
+      env.app(const RunScreen(planId: 1), link: link, range: range));
   await settle(tester);
   return env;
 }
 
-FilledButton keyNamed(WidgetTester tester, String label) =>
-    tester.widget<FilledButton>(find.ancestor(
-        of: find.text(label), matching: find.byType(FilledButton)));
+/// The panel key whose legend is [label] (keys show their label in caps).
+RecKey keyNamed(WidgetTester tester, String label) =>
+    tester.widget<RecKey>(find.ancestor(
+        of: find.text(label.toUpperCase()), matching: find.byType(RecKey)));
 
 void main() {
   group('chrome', () {
@@ -105,8 +111,8 @@ void main() {
       expect(find.text('MeshTest Mobile · T1000-E'), findsOneWidget);
       // B7: the runner moves on by itself; nothing to tap.
       expect(find.text('All good. Starting…'), findsOneWidget);
-      expect(find.text('Continue'), findsNothing);
-      expect(keyNamed(tester, 'Starting…').onPressed, isNull);
+      expect(find.text('CONTINUE'), findsNothing);
+      expect(keyNamed(tester, 'STARTING…').onPressed, isNull);
       await unmount(tester);
       await env.close();
     });
@@ -121,7 +127,7 @@ void main() {
                 status: CheckStatus.fail,
                 fix: PreflightFix.openAppSettings),
           ]));
-      expect(find.text('Open Settings'), findsOneWidget);
+      expect(find.text('OPEN SETTINGS'), findsOneWidget);
       await unmount(tester);
       await env.close();
     });
@@ -163,11 +169,11 @@ void main() {
                 status: CheckStatus.fail,
                 fix: PreflightFix.walkToBaseInstead),
           ]));
-      expect(find.text('Enable at the base'), findsOneWidget);
+      expect(find.text('ENABLE AT THE BASE'), findsOneWidget);
       expect(find.textContaining('Remote changes need one Bluetooth'),
           findsOneWidget);
-      expect(find.text('Walk to the base for changes instead'), findsOneWidget);
-      await tester.tap(find.text('Walk to it instead'));
+      expect(find.text('WALK TO THE BASE FOR CHANGES INSTEAD'), findsOneWidget);
+      await tester.tap(find.text('WALK TO IT INSTEAD'));
       await settle(tester);
       expect(env.runner.calls, contains('useBluetoothPath:1'));
       await unmount(tester);
@@ -186,9 +192,9 @@ void main() {
                 status: CheckStatus.warn,
                 fix: PreflightFix.openRadioSetup),
           ]));
-      expect(find.text('Check again'), findsNothing);
+      expect(find.text('CHECK AGAIN'), findsNothing);
       expect(find.textContaining('you can continue'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('CONTINUE'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -204,7 +210,7 @@ void main() {
                 detail: 'getting a fix…',
                 status: CheckStatus.busy),
           ]));
-      await tester.tap(find.text('Check again'));
+      await tester.tap(find.text('CHECK AGAIN'));
       await settle(tester);
       expect(env.runner.calls, contains('recheck:1'));
       await unmount(tester);
@@ -221,7 +227,7 @@ void main() {
       expect(find.textContaining('Antenna test · 1 of 2 · '), findsOneWidget);
       expect(
           find.text('Hardware profile "Stock whip" · mobile'), findsOneWidget);
-      await tester.tap(find.text("Done, it's on"));
+      await tester.tap(find.text("DONE, IT'S ON"));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -245,7 +251,7 @@ void main() {
       expect(find.textContaining('112'), findsOneWidget);
       expect(find.text('TO THE START PIN'), findsOneWidget);
       expect(find.textContaining('lights up within 15 m'), findsOneWidget);
-      await tester.tap(find.text("I'm here"));
+      await tester.tap(find.text("I'M HERE"));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -268,7 +274,7 @@ void main() {
       // B6: no empty compass; the GPS instead.
       expect(find.byType(GoToCompass), findsNothing);
       expect(find.text('GPS ±4 m'), findsOneWidget);
-      expect(find.text('Set base location here'), findsOneWidget);
+      expect(find.text('SET BASE LOCATION HERE'), findsOneWidget);
       expect(find.textContaining('no base location yet'), findsOneWidget);
       await unmount(tester);
       await env.close();
@@ -288,8 +294,8 @@ void main() {
                   params: {'target': 'base'}),
               goTo: const GoToState(
                   setsBaseLocation: true, waitingForGps: true)));
-      expect(find.text('Waiting for GPS…'), findsWidgets);
-      expect(keyNamed(tester, 'Waiting for GPS…').onPressed, isNull);
+      expect(find.text('WAITING FOR GPS…'), findsWidgets);
+      expect(keyNamed(tester, 'WAITING FOR GPS…').onPressed, isNull);
       await unmount(tester);
       await env.close();
     });
@@ -319,8 +325,8 @@ void main() {
     testWidgets('band, HUD, map and legend; Done walking waits for canFinish',
         (tester) async {
       final env = await pumpRun(tester, progressAt(5, walk: walk));
-      expect(find.textContaining('● Base heard'), findsOneWidget);
-      expect(find.text('SNR +7.5'), findsOneWidget);
+      expect(find.byKey(const ValueKey('walk-lcd-heard')), findsOneWidget);
+      expect(find.textContaining('+7.5 DB'), findsOneWidget);
       expect(find.text('ELAPSED'), findsOneWidget);
       expect(find.text('07:40'), findsOneWidget);
       expect(find.text('12:00'), findsOneWidget);
@@ -332,8 +338,9 @@ void main() {
       // Drag from the HUD, not the map (the map eats the gesture).
       await tester.drag(find.byType(WalkHud), const Offset(0, -400));
       await tester.pump();
-      expect(find.textContaining('Follow the dashed line'), findsOneWidget);
-      expect(keyNamed(tester, 'Done walking').onPressed, isNull);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('walk-hint'))).data,
+          contains('Follow the dashed line'));
+      expect(keyNamed(tester, 'DONE WALKING').onPressed, isNull);
       expect(find.text('Finish anyway'), findsOneWidget);
 
       await tester.tap(find.text('Finish anyway'));
@@ -343,12 +350,96 @@ void main() {
       await env.close();
     });
 
+    // Field test: "I can't see real time signal strength", and the green
+    // "Base heard" band stayed green after the base was lost.
+    testWidgets('the display shows the live margin and goes to LOST',
+        (tester) async {
+      var env = await pumpRun(tester, progressAt(5, walk: walk));
+      // Live margin: SNR +7.5 on the sample preset, a figure in dB.
+      expect(find.textContaining('dB margin'), findsOneWidget);
+      expect(find.text('NO REPLY'), findsNothing);
+      await unmount(tester);
+      await env.close();
+
+      // The monitor says out of range: LOST, no margin, meter dark.
+      env = await pumpRun(tester, progressAt(5, walk: walk),
+          range: RangeState.outOfRange);
+      expect(find.byKey(const ValueKey('walk-lcd-lost')), findsOneWidget);
+      expect(find.text('NO REPLY'), findsOneWidget);
+      expect(find.textContaining('dB margin'), findsNothing);
+      await unmount(tester);
+      await env.close();
+
+      // No verdict yet but the last answer is old: LOST too.
+      env = await pumpRun(
+          tester,
+          progressAt(5,
+              walk: WalkState(
+                  sessionId: 5,
+                  plannedSec: 720,
+                  baseHeard: true,
+                  lastSnr: 7.5,
+                  baseLastHeardAt: DateTime.now()
+                      .subtract(const Duration(minutes: 3)))));
+      expect(find.byKey(const ValueKey('walk-lcd-lost')), findsOneWidget);
+      expect(find.textContaining('LAST HEARD 3 MIN AGO'), findsOneWidget);
+      await unmount(tester);
+      await env.close();
+
+      // Bluetooth link down: its own state.
+      env = await pumpRun(tester, progressAt(5, walk: walk),
+          range: RangeState.radioLost);
+      expect(find.byKey(const ValueKey('walk-lcd-linkLost')), findsOneWidget);
+      await unmount(tester);
+      await env.close();
+    });
+
+    test('lamp rules', () {
+      final now = DateTime(2026, 11, 27, 12);
+      expect(
+          walkBaseLamp(
+              range: RangeState.inRange,
+              everHeard: true,
+              lastHeard: now.subtract(const Duration(minutes: 5)),
+              now: now),
+          WalkBaseLamp.heard,
+          reason: 'the monitor decides when it knows');
+      expect(
+          walkBaseLamp(
+              range: null,
+              everHeard: true,
+              lastHeard: now.subtract(const Duration(seconds: 30)),
+              now: now),
+          WalkBaseLamp.heard);
+      expect(
+          walkBaseLamp(
+              range: RangeState.unknown,
+              everHeard: true,
+              lastHeard: now.subtract(const Duration(seconds: 91)),
+              now: now),
+          WalkBaseLamp.lost);
+      expect(
+          walkBaseLamp(
+              range: null, everHeard: false, lastHeard: null, now: now),
+          WalkBaseLamp.waiting);
+      expect(
+          walkBaseLamp(
+              range: RangeState.outOfRange,
+              everHeard: false,
+              lastHeard: null,
+              now: now),
+          WalkBaseLamp.waiting);
+    });
+
     testWidgets('a drag on the map pauses following; it comes back',
         (tester) async {
       // TestFlight 2026-11-10: the walk map stopped following for good.
       final env = await pumpRun(tester, progressAt(5, walk: walk));
       final follow = find.byKey(const ValueKey('walk-map-follow'));
       expect(follow, findsNothing);
+      // The display and readouts sit above the map now: bring it in.
+      await tester.ensureVisible(find.byType(WalkMap));
+      await tester.pump();
       await tester.drag(find.byType(WalkMap), const Offset(0, -120));
       await tester.pump();
       expect(follow, findsOneWidget);
@@ -378,12 +469,12 @@ void main() {
                   pingsSent: 3,
                   pingsAnswered: 1,
                   canFinish: true)));
-      expect(find.textContaining('● Base not heard'), findsOneWidget);
+      expect(find.byKey(const ValueKey('walk-lcd-waiting')), findsOneWidget);
       expect(find.text('—'), findsOneWidget, reason: 'no route match yet');
       expect(find.text('walk 1 (follow it)'), findsNothing);
       expect(find.text('Finish anyway'), findsNothing);
-      expect(keyNamed(tester, 'Done walking').onPressed, isNotNull);
-      await tester.tap(find.text('Done walking'));
+      expect(keyNamed(tester, 'DONE WALKING').onPressed, isNotNull);
+      await tester.tap(find.text('DONE WALKING'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -398,10 +489,10 @@ void main() {
               note: 'thin walk: 90 s and 4 pings'));
       expect(find.text('Keep it or walk this one again?'), findsOneWidget);
       expect(find.text('thin walk: 90 s and 4 pings'), findsOneWidget);
-      await tester.tap(find.text('Walk this one again'));
+      await tester.tap(find.text('WALK THIS ONE AGAIN'));
       await settle(tester);
       expect(env.runner.calls, contains('redoStep:1'));
-      await tester.tap(find.text('Keep it'));
+      await tester.tap(find.text('KEEP IT'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -425,9 +516,9 @@ void main() {
                   plannedSec: 720, startError: 'Node not connected')));
       expect(find.byKey(const ValueKey('walk-not-started')), findsOneWidget);
       expect(find.text('Node not connected'), findsOneWidget);
-      expect(find.text('Done walking'), findsNothing);
+      expect(find.text('DONE WALKING'), findsNothing);
       expect(find.text('Finish anyway'), findsNothing);
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('TRY AGAIN'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -445,7 +536,7 @@ void main() {
                   startError: 'Location is off for this app. Turn it on in '
                       'Settings.')));
       expect(tester.takeException(), isNull);
-      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('TRY AGAIN'), findsOneWidget);
       await tester.tap(find.text("I'm stuck"));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -541,21 +632,20 @@ void main() {
       expect(find.textContaining('Switch both nodes to'), findsOneWidget);
       expect(find.textContaining('The app explains it before it starts'),
           findsOneWidget);
-      await tester.tap(find.text('Change both nodes'));
+      await tester.tap(find.text('CHANGE BOTH NODES'));
       // A busy dot blinks forever: pumpAndSettle would never return.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('Changing the base from here'), findsOneWidget);
-      expect(find.textContaining('What can go wrong:'), findsOneWidget);
-      expect(find.text('38 m'), findsOneWidget);
-      expect(find.textContaining('What the app does to keep you safe:'),
-          findsOneWidget);
-      expect(keyNamed(tester, 'Change base from here').onPressed, isNull);
+      expect(find.text('CAUTION · WHAT CAN GO WRONG'), findsOneWidget);
+      expect(find.textContaining('The base is 38 m away'), findsOneWidget);
+      expect(find.text('WHAT THE APP DOES TO KEEP YOU SAFE'), findsOneWidget);
+      expect(keyNamed(tester, 'CHANGE BASE FROM HERE').onPressed, isNull);
       await tester.tap(find.byKey(const ValueKey('risk-check')));
       await tester.pump();
-      expect(keyNamed(tester, 'Change base from here').onPressed, isNotNull);
-      await tester.tap(find.text('Change base from here'));
+      expect(keyNamed(tester, 'CHANGE BASE FROM HERE').onPressed, isNotNull);
+      await tester.tap(find.text('CHANGE BASE FROM HERE'));
       await tester.pump();
       await settle(tester);
 
@@ -576,9 +666,9 @@ void main() {
                   remote: true,
                   baseDistanceM: 340,
                   targetName: 'Long Fast')));
-      await tester.tap(find.text('Change both nodes'));
+      await tester.tap(find.text('CHANGE BOTH NODES'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text("I'll walk to it instead"));
+      await tester.tap(find.text("I'LL WALK TO IT INSTEAD"));
       await settle(tester);
       expect(env.runner.calls, contains('useBluetoothPath:1'));
       expect(env.runner.calls, isNot(contains('completeStep:1')));
@@ -602,7 +692,7 @@ void main() {
       expect(
           find.text('Changing the base from here has a risk'), findsOneWidget);
       expect(find.byTooltip('What can go wrong?'), findsOneWidget);
-      await tester.tap(find.text('Change both nodes'));
+      await tester.tap(find.text('CHANGE BOTH NODES'));
       await settle(tester);
       expect(find.text('Changing the base from here'), findsNothing);
       expect(env.runner.calls, contains('completeStep:1'));
@@ -624,7 +714,7 @@ void main() {
                   remote: false,
                   targetName: 'Long Fast')));
       expect(find.textContaining('over Bluetooth'), findsOneWidget);
-      await tester.tap(find.text('Change both nodes'));
+      await tester.tap(find.text('CHANGE BOTH NODES'));
       await settle(tester);
       expect(find.text('Changing the base from here'), findsNothing);
       expect(env.runner.calls, contains('completeStep:1'));
@@ -642,7 +732,7 @@ void main() {
                   rows: rows,
                   remote: true,
                   targetName: 'Long Fast')));
-      expect(keyNamed(tester, 'Working…').onPressed, isNull);
+      expect(keyNamed(tester, 'WORKING…').onPressed, isNull);
       expect(find.text("Saving the base's settings"), findsOneWidget);
 
       env.runner.emit(progressWithStep(change(2),
@@ -651,7 +741,7 @@ void main() {
               phase: ChangePhase.done, remote: true, targetName: 'Long Fast')));
       await settle(tester);
       expect(find.textContaining('the base answered'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('CONTINUE'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
 
@@ -665,8 +755,8 @@ void main() {
               baseChanged: false)));
       await settle(tester);
       expect(find.text("The base didn't take the change."), findsOneWidget);
-      expect(find.text('Try again'), findsOneWidget);
-      await tester.tap(find.text('Walk to it instead'));
+      expect(find.text('TRY AGAIN'), findsOneWidget);
+      await tester.tap(find.text('WALK TO IT INSTEAD'));
       await settle(tester);
       expect(env.runner.calls, contains('useBluetoothPath:1'));
       // B3: the key pauses, so it says Pause.
@@ -706,7 +796,7 @@ void main() {
       expect(find.textContaining('Only your node changes'), findsOneWidget);
       expect(find.textContaining('both nodes'), findsNothing);
       expect(find.textContaining('Bluetooth'), findsNothing);
-      await tester.tap(find.text('Change my node'));
+      await tester.tap(find.text('CHANGE MY NODE'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
 
@@ -719,7 +809,7 @@ void main() {
               failure: "Your node didn't take the change.",
               baseChanged: false)));
       await settle(tester);
-      expect(find.text('Walk to it instead'), findsNothing);
+      expect(find.text('WALK TO IT INSTEAD'), findsNothing);
       expect(find.textContaining('The base did not take'), findsNothing);
       await unmount(tester);
       await env.close();
@@ -737,7 +827,7 @@ void main() {
                   targetName: 'Long Fast',
                   alreadyOn: true)));
       expect(find.textContaining('already on'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('CONTINUE'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);
@@ -800,9 +890,9 @@ void main() {
           params: {'name': 'T1000-E'});
       var env = await pumpRun(tester, progressWithStep(step),
           link: RadioConnectionState.disconnected);
-      expect(find.text('Connect the other node'), findsWidgets);
+      expect(find.text('CONNECT THE OTHER NODE'), findsWidgets);
       expect(find.text('No node connected'), findsOneWidget);
-      expect(find.text('Continue'), findsNothing);
+      expect(find.text('CONTINUE'), findsNothing);
       await unmount(tester);
       await env.close();
 
@@ -810,14 +900,14 @@ void main() {
       env = await pumpRun(tester, progressWithStep(step),
           prefs: {'base_node_num': 1});
       expect(find.text('This is your base node'), findsOneWidget);
-      expect(find.text('Continue'), findsNothing);
+      expect(find.text('CONTINUE'), findsNothing);
       await unmount(tester);
       await env.close();
 
       env = await pumpRun(tester, progressWithStep(step),
           prefs: {'mobile_node_num': 1});
       expect(find.text('Connected: fake'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('CONTINUE'));
       await settle(tester);
       expect(env.runner.calls, contains('completeStep:1'));
       await unmount(tester);

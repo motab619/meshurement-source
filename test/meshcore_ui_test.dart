@@ -93,7 +93,7 @@ void main() {
       await openDialog(tester, pro: false);
       expect(find.text('MeshCore-ab12'), findsOneWidget);
       expect(find.text('Meshtastic_cd34'), findsOneWidget);
-      expect(find.text('MeshCore'), findsOneWidget);
+      expect(find.text('MESHCORE'), findsOneWidget);
       expect(find.textContaining('coming soon'), findsNothing);
     });
 
@@ -104,7 +104,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ProPaywallScreen), findsNothing);
       expect(radio.descriptor?.protocol, RadioProtocol.meshcore);
-      expect(find.text('Connect to a node'), findsNothing); // dialog closed
+      expect(find.text('CONNECT TO A NODE'), findsNothing); // dialog closed
     });
 
     testWidgets('a Meshtastic radio never asks for Pro', (tester) async {
@@ -154,10 +154,19 @@ void main() {
     String field(WidgetTester tester, String key) =>
         tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
 
-    String frequencyLine(WidgetTester tester) => tester
-        .widget<Text>(find.byKey(const ValueKey('mc-frequency-line')))
-        .textSpan!
-        .toPlainText();
+    // The frequency and, since 2026-11-30, its note on the line under it,
+    // read back as the one line the tests were written for.
+    String frequencyLine(WidgetTester tester) {
+      final f = tester
+          .widget<Text>(find.byKey(const ValueKey('mc-frequency-line')))
+          .data!;
+      var note = tester
+          .widget<Text>(find.byKey(const ValueKey('mc-frequency-note')))
+          .data!
+          .replaceAll('\u00A0', ' ');
+      note = note[0].toLowerCase() + note.substring(1, note.length - 1);
+      return '$f · $note';
+    }
 
     testWidgets('with a base, "Change the base from here" says why not',
         (tester) async {
@@ -221,6 +230,32 @@ void main() {
         expect(frequencyLine(tester), startsWith(expected));
       });
     }
+
+    testWidgets(
+        'a node on MeshCore\'s factory setting: region first, and the '
+        'test frequency from the phone\'s country, never 869.495',
+        (tester) async {
+      final radio = await pump(tester, frequencyMHz: 869.618, preset: null);
+      radio.currentPreset = MeshCoreModulations.of(
+              bandwidthHz: 62500, spreadingFactor: 8, codingRate: 5)!
+          .radioPreset;
+      // Rebuild with the factory modulation (SF8 / 62.5 kHz / 4/5).
+      await tester.pumpWidget(Container());
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPreferencesProvider
+              .overrideWithValue(await SharedPreferences.getInstance()),
+          meshRadioProvider.overrideWithValue(radio),
+          radioScannerProvider.overrideWithValue(FakeRadioScanner(const [])),
+        ],
+        child: const MaterialApp(home: RadioSetupScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('mc-region-unset')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mc-set-region')), findsOneWidget);
+      // flutter_test's locale is en_US: the 915 band's relay frequency.
+      expect(frequencyLine(tester), startsWith('918.000 MHz'));
+    });
 
     testWidgets('beacon summary is the link check from the mobile',
         (tester) async {

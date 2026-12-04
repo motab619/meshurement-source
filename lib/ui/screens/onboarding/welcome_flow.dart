@@ -14,7 +14,8 @@ import '../../../services/base_node.dart';
 import '../../../data/radio/ble/radio_scanner.dart' show RadioAdapterState;
 import '../../../services/gps_service.dart';
 import '../../../services/privacy_settings.dart';
-import '../../theme/app_theme.dart';
+import '../../panel/panel.dart';
+import '../../panel_screens/guided/panel_text_key.dart';
 import '../../widgets/ai_analysis_card.dart' show showAiConsentSheet;
 import '../pro_paywall_screen.dart' show privacyPolicyUrl;
 import '../radio_setup_screen.dart';
@@ -135,18 +136,14 @@ class _WelcomeFlowState extends ConsumerState<WelcomeFlow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final mono = theme.readout.label.copyWith(
-      fontFamily: ReadoutStyles.monoFamily,
-      fontSize: 12,
-      letterSpacing: 1.0,
-    );
+    final c = PanelColors.of(context);
+    final last = _page >= _pageCount - 1;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _markSeen();
       },
       child: Scaffold(
+        backgroundColor: c.face,
         body: WideColumn(
           child: SafeArea(
             child: Column(
@@ -158,10 +155,22 @@ class _WelcomeFlowState extends ConsumerState<WelcomeFlow> {
                       Text(
                         '${(_page + 1).toString().padLeft(2, '0')}'
                         '/${_pageCount.toString().padLeft(2, '0')}',
-                        style: mono.copyWith(color: scheme.primary),
+                        style: PanelText.legend(context,
+                                size: 13, color: c.accentInk)
+                            .copyWith(letterSpacing: 1.5),
                       ),
+                      const SizedBox(width: 10),
+                      Text('WELCOME',
+                          style: PanelText.silkscreen(context)
+                              .copyWith(fontSize: 10.5)),
                       const Spacer(),
-                      TextButton(onPressed: _finish, child: const Text('Skip')),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                            foregroundColor: c.display,
+                            minimumSize: const Size(48, 48)),
+                        onPressed: _finish,
+                        child: const Text('Skip'),
+                      ),
                     ],
                   ),
                 ),
@@ -177,27 +186,45 @@ class _WelcomeFlowState extends ConsumerState<WelcomeFlow> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: c.edge, width: 2)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   child: Row(
                     children: [
-                      for (var i = 0; i < _pageCount; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.only(right: 6),
-                          width: i == _page ? 20 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: i == _page
-                                ? scheme.primary
-                                : scheme.outlineVariant,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
+                      // Page lamps: one segment per page, the current lit.
+                      Semantics(
+                        label: 'Page ${_page + 1} of $_pageCount',
+                        excludeSemantics: true,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < _pageCount; i++)
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                margin: const EdgeInsets.only(right: 4),
+                                width: i == _page ? 20 : 10,
+                                height: 8,
+                                color: i == _page
+                                    ? c.accent
+                                    : i < _page
+                                        ? c.ok
+                                        : c.lcdSegmentOff,
+                              ),
+                          ],
                         ),
+                      ),
                       const Spacer(),
-                      FilledButton(
-                        onPressed: _next,
-                        child: Text(_page < _pageCount - 1 ? 'Next' : 'Done'),
+                      SizedBox(
+                        width: 132,
+                        child: PanelTextKey(
+                          key: const ValueKey('welcome-next'),
+                          label: last ? 'Done' : 'Next',
+                          // The last page's own action is Open Node Setup.
+                          primary: !last,
+                          minHeight: 48,
+                          onPressed: _next,
+                        ),
                       ),
                     ],
                   ),
@@ -250,8 +277,7 @@ class _PageState extends State<_Page> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final c = PanelColors.of(context);
     return Scrollbar(
       controller: _scroll,
       thumbVisibility: true,
@@ -268,31 +294,22 @@ class _PageState extends State<_Page> {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: scheme.primaryContainer.withValues(alpha: 0.35),
-                  border: Border.all(color: scheme.primary, width: 2),
-                  borderRadius: BorderRadius.circular(AppTheme.radius),
+                  color: c.keyFace,
+                  border: Border.all(color: c.keyEdge, width: 2),
+                  borderRadius: BorderRadius.circular(6),
                   boxShadow: [
-                    BoxShadow(
-                      color: scheme.primary.withValues(alpha: 0.25),
-                      blurRadius: 16,
-                    ),
+                    BoxShadow(color: c.keyShadow, offset: const Offset(0, 2)),
                   ],
                 ),
-                child: Icon(widget.icon, size: 28, color: scheme.primary),
+                child: Icon(widget.icon, size: 28, color: c.accentInk),
               ),
             ),
           const SizedBox(height: 16),
-          Text(
-            widget.kicker,
-            style: theme.readout.label.copyWith(
-              fontFamily: ReadoutStyles.monoFamily,
-              fontSize: 12,
-              letterSpacing: 1.0,
-              color: scheme.primary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(widget.title, style: theme.textTheme.headlineSmall),
+          Silkscreen(widget.kicker, color: c.accentInk),
+          const SizedBox(height: 8),
+          Text(widget.title,
+              style: PanelText.body(context, color: c.legend).copyWith(
+                  fontSize: 23, height: 1.25, fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
           ...widget.children,
         ],
@@ -319,11 +336,8 @@ class _Step extends StatelessWidget {
             width: 32,
             child: Text(
               number.toString().padLeft(2, '0'),
-              style: theme.readout.label.copyWith(
-                fontFamily: ReadoutStyles.monoFamily,
-                fontSize: 14,
-                color: theme.colorScheme.primary,
-              ),
+              style: PanelText.legend(context,
+                  size: 14, color: PanelColors.of(context).accentInk),
             ),
           ),
           Expanded(
@@ -335,8 +349,17 @@ class _Step extends StatelessWidget {
   }
 }
 
-class _WelcomePage extends StatelessWidget {
+class _WelcomePage extends StatefulWidget {
   const _WelcomePage();
+
+  @override
+  State<_WelcomePage> createState() => _WelcomePageState();
+}
+
+class _WelcomePageState extends State<_WelcomePage> {
+  /// Which mode key was tapped; only lights its LED here (the choice is
+  /// made when a session starts).
+  int? _mode;
 
   @override
   Widget build(BuildContext context) {
@@ -344,33 +367,54 @@ class _WelcomePage extends StatelessWidget {
     return _Page(
       icon: Icons.radar,
       header: const Wordmark(height: 44),
-      kicker: 'WELCOME',
+      kicker: 'Welcome',
       title: 'See how far your mesh really reaches',
       children: [
         Text(
-          'Leave a base node in one place and carry a second node (the '
-          'mobile) on a drive or a walk. ${AppInfo.displayName} logs what the '
-          'mobile hears, with GPS, and draws a coverage map from real '
-          'readings.',
+          'Coverage maps from real readings, logged with GPS, not a '
+          'prediction.',
           style: _prose(theme, theme.textTheme.bodyLarge),
         ),
         const SizedBox(height: 16),
-        const _Step(1, 'Map real coverage, not a prediction.'),
+        const Silkscreen('Two modes'),
+        const SizedBox(height: 10),
+        PanelKeyRow(keys: [
+          PanelKey(
+            key: const ValueKey('welcome-mode-survey'),
+            legend: 'F1',
+            title: 'Survey',
+            description: 'Map a mesh. Drive and log every node you hear.',
+            selected: _mode == 0,
+            onPressed: () => setState(() => _mode = 0),
+          ),
+          PanelKey(
+            key: const ValueKey('welcome-mode-link'),
+            legend: 'F2',
+            title: 'Link test',
+            description: 'Test your own link. Base and mobile, private '
+                'channel.',
+            selected: _mode == 1,
+            onPressed: () => setState(() => _mode = 1),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        const _Step(
+            1,
+            'You need a LoRa mesh node (Meshtastic firmware or MeshCore '
+            'companion firmware) connected over Bluetooth. A link test uses '
+            'two.'),
         const _Step(
             2,
-            'With Pro, compare antennas, range settings and nodes on '
-            'the same route.'),
-        const _Step(
-            3,
-            'You need two LoRa mesh nodes, like a Heltec V3 or a '
-            'T1000-E running Meshtastic firmware or MeshCore companion '
-            'firmware, connected over Bluetooth.'),
-        const SizedBox(height: 20),
+            'With Pro, compare antennas, range settings and nodes on the '
+            'same route.'),
+        const SizedBox(height: 8),
         Text(
           welcomeTrademarkLine,
           key: const ValueKey('welcome-trademark'),
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          style: _prose(
+              theme,
+              theme.textTheme.bodySmall
+                  ?.copyWith(color: PanelColors.of(context).muted)),
         ),
       ],
     );
@@ -386,7 +430,7 @@ class _RadiosPage extends ConsumerWidget {
     final theme = Theme.of(context);
     return _Page(
       icon: Icons.router,
-      kicker: 'SET UP YOUR NODES',
+      kicker: 'Set up your nodes',
       title: 'Two nodes, one private channel',
       children: [
         const CoverageDiagram(height: 120),
@@ -405,13 +449,10 @@ class _RadiosPage extends ConsumerWidget {
             'Leave the base where it is, take the mobile with you '
             'and start a session.'),
         const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: onOpenRadioSetup,
-            icon: const Icon(Icons.router),
-            label: const Text('Open Node Setup'),
-          ),
+        PanelTextKey(
+          key: const ValueKey('welcome-open-node-setup'),
+          label: 'Open Node Setup',
+          onPressed: onOpenRadioSetup,
         ),
         const SizedBox(height: 12),
         Text('Node Setup is always in Settings.',
@@ -458,7 +499,7 @@ class _PermissionsPage extends ConsumerWidget {
     final android = PlatformText.isAndroid;
     return _Page(
       icon: Icons.lock_open_outlined,
-      kicker: 'PERMISSIONS',
+      kicker: 'Permissions',
       title: 'Three things the app asks ${android ? 'Android' : 'iOS'} for',
       bottomPadding: _buttonBarHeight + 8,
       children: [
@@ -579,36 +620,25 @@ class _PermissionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final muted = _prose(theme,
-        theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant));
+    final c = PanelColors.of(context);
+    final muted =
+        _prose(theme, theme.textTheme.bodySmall?.copyWith(color: c.muted));
     final Widget trailing = switch (state) {
-      _PermissionState.granted => Row(
+      _PermissionState.granted => Lamp(
           key: okKey,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.check_circle_outline, size: 18, color: theme.status.ok),
-            const SizedBox(width: 4),
-            Text('Allowed',
-                style: theme.textTheme.labelLarge
-                    ?.copyWith(color: theme.status.ok)),
-          ],
+          label: 'Allowed',
+          on: true,
+          color: c.ok,
         ),
       _PermissionState.refused =>
-        Text('Not allowed', style: theme.textTheme.labelLarge),
-      _PermissionState.off => Text('Off', style: theme.textTheme.labelLarge),
-      // Tonal orange: the first buttons a new user meets match the app's
-      // orange primaries (walkthrough 2026-11-08; the default tonal is the
-      // cyan secondary).
-      _PermissionState.unknown => FilledButton.tonal(
+        Lamp(label: 'Not allowed', on: true, color: c.fix),
+      _PermissionState.off => const Lamp(label: 'Off', on: false),
+      // The panel's orange inline button: the first buttons a new user
+      // meets are orange (walkthrough 2026-11-08).
+      _PermissionState.unknown => PanelButton(
           key: allowKey,
-          style: FilledButton.styleFrom(
-            backgroundColor: scheme.primaryContainer,
-            foregroundColor: scheme.onPrimaryContainer,
-            minimumSize: const Size(72, 40),
-          ),
+          label: 'Allow',
           onPressed: onAllow,
-          child: const Text('Allow'),
         ),
     };
     final String? note = switch (state) {
@@ -629,10 +659,11 @@ class _PermissionRow extends StatelessWidget {
             height: 44,
             child: Row(
               children: [
-                Icon(icon, size: 22, color: scheme.primary),
+                Icon(icon, size: 22, color: c.accentInk),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(title, style: theme.textTheme.titleMedium),
+                  child: Text(title.toUpperCase(),
+                      style: PanelText.legend(context, size: 14)),
                 ),
                 trailing,
               ],
@@ -674,7 +705,7 @@ class _PrivacyPage extends ConsumerWidget {
     final blurb = _prose(theme, theme.textTheme.bodyMedium);
     return _Page(
       icon: Icons.shield_outlined,
-      kicker: 'PRIVACY',
+      kicker: 'Privacy',
       title: 'Your data stays on this phone',
       bottomPadding: _buttonBarHeight + 8,
       children: [

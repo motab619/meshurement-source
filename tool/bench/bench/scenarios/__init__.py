@@ -151,7 +151,7 @@ from . import (  # noqa: E402
     backups, base_log_import, base_logger, exports, meshcore_backups, meshcore_recorded,
     meshcore_session, network_drive, pki_recovery, public_channel_refusal, radio_setup,
     radio_setup_meshcore, recorded_session, relay_session, relay_setup, remote_base_change, smoke,
-    test_mesh_put_back, two_way,
+    test_mesh_put_back, trace_route, two_way,
 )
 
 ALL: dict[str, Callable[[Context], ScenarioResult]] = {
@@ -165,6 +165,9 @@ ALL: dict[str, Callable[[Context], ScenarioResult]] = {
     "remote-base-change": timed("remote-base-change", remote_base_change.run,
                                 needs=remote_base_change.REQUIRES),
     "exports": timed("exports", exports.run, needs=exports.needs),
+    # Before the relay: with one on MeshTest a deaf base's trace ends
+    # TIMEOUT (the relay passed it on), not MAX_RETRANSMIT.
+    "trace-route": timed("trace-route", trace_route.run, needs=trace_route.needs),
     # Test mesh, base logger, Network Mode (docs/design/test-mesh §11). The
     # relay joins only now: with a relay in the mesh a deaf base's pings end
     # `implicit` (the relay passed them on), not `timeout`, which the

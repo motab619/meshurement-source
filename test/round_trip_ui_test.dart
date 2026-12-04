@@ -97,6 +97,13 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pump(const Duration(milliseconds: 50));
     }
+    // Open the results sheet: the session rows sit under the layer keys
+    // and the headline.
+    await tester.drag(
+        find.byKey(const ValueKey('layer-signal')), const Offset(0, -400));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
   }
 
   Future<void> unpump(WidgetTester tester) async {
@@ -107,14 +114,14 @@ void main() {
   testWidgets('MeshCore: round-trip layer, tile and uplink vs downlink',
       (tester) async {
     await pumpMap(tester, protocol: 'meshcore');
-    expect(find.text('Link checks (you ↔ base)'), findsOneWidget);
+    expect(find.text('LINK CHECKS'), findsOneWidget);
     expect(find.textContaining('link checks 6/6 came back'), findsOneWidget);
     expect(
         find.textContaining(
             'Out 2.5 dB weaker than back (median of 6 link checks)'),
         findsOneWidget);
 
-    await tester.tap(find.text('Link checks (you ↔ base)'));
+    await tester.tap(find.byKey(const ValueKey('layer-pings')));
     await tester.pump();
     expect(find.text('A reply needs both directions'), findsOneWidget);
     await unpump(tester);
@@ -122,7 +129,7 @@ void main() {
 
   testWidgets('Meshtastic: no uplink line', (tester) async {
     await pumpMap(tester, protocol: 'meshtastic');
-    expect(find.text('Pings (you ↔ base)'), findsOneWidget);
+    expect(find.text('PINGS'), findsOneWidget);
     expect(find.textContaining('pings 6/6 came back'), findsOneWidget);
     expect(find.textContaining('weaker than back'), findsNothing);
     await unpump(tester);

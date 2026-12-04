@@ -11,6 +11,8 @@ import '../../providers.dart';
 import '../../services/csv_export_service.dart';
 import '../../utils/user_errors.dart';
 import '../../utils/app_info.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 enum ExportScope { session, map }
 
@@ -107,52 +109,80 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Export'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (widget.hasSession) ...[
-              SegmentedButton<ExportScope>(
-                segments: const [
-                  ButtonSegment(
-                      value: ExportScope.session, label: Text('This session')),
-                  ButtonSegment(
-                      value: ExportScope.map, label: Text('Whole map')),
-                ],
-                selected: {_scope},
-                onSelectionChanged: (s) => setState(() => _scope = s.first),
-              ),
-              const SizedBox(height: 8),
-            ],
-            for (final f in ExportFormat.values)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(f.label),
-                trailing: f == _format ? const Icon(Icons.check) : null,
-                onTap: () => setState(() => _format = f),
-              ),
-            const SizedBox(height: 8),
-            Text(exportPrivacyNote,
-                style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+    final c = PanelColors.of(context);
+    return Dialog(
+      backgroundColor: c.face,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: c.edge, width: 2),
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
-        Builder(
-          builder: (bctx) => FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, (_format, _scope, _originOf(bctx))),
-            child: const Text('Export'),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('EXPORT', style: PanelText.legend(context, size: 16)),
+              const SizedBox(height: 14),
+              if (widget.hasSession) ...[
+                LedKeyGroup(
+                  label: 'What',
+                  expand: true,
+                  minKeyWidth: 110,
+                  keys: [
+                    for (final (scope, label) in const [
+                      (ExportScope.session, 'This session'),
+                      (ExportScope.map, 'Whole map'),
+                    ])
+                      LedKey(
+                        label: label,
+                        selected: _scope == scope,
+                        onPressed: () => setState(() => _scope = scope),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+              ],
+              const Silkscreen('Format'),
+              const SizedBox(height: 8),
+              for (final f in ExportFormat.values) ...[
+                LedKey(
+                  label: f.label,
+                  caps: false,
+                  selected: f == _format,
+                  onPressed: () => setState(() => _format = f),
+                ),
+                const SizedBox(height: 6),
+              ],
+              const SizedBox(height: 8),
+              const PanelNote(text: exportPrivacyNote),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  PanelButton(
+                    label: 'Cancel',
+                    color: c.silkscreen,
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Builder(
+                      builder: (bctx) => RecKey(
+                        label: 'Export',
+                        kind: RecKeyKind.neutral,
+                        onPressed: () => Navigator.pop(
+                            context, (_format, _scope, _originOf(bctx))),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

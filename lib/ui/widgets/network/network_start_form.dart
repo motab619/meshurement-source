@@ -6,6 +6,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../connection_banner.dart' show showConnectDialog;
+import '../../../services/network/network_trace_runner.dart';
+import '../../../services/network/survey_quiet.dart';
 import '../../../data/radio/mesh_radio.dart';
 import '../../../data/radio/meshcore/meshcore_presets.dart';
 import '../../../data/radio/meshcore/meshcore_radio.dart';
@@ -19,9 +22,12 @@ import '../../../services/rig_math.dart';
 import '../../../services/session_manager.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/user_errors.dart';
-import '../../theme/app_theme.dart';
+import '../../protocol_text.dart' show protocolLabel;
+import '../../panel/panel.dart';
+import '../../panel_screens/start/start_kit.dart';
 import '../radio_backups_section.dart';
 import 'network_providers.dart';
+import 'second_node_row.dart';
 import 'network_trace_panel.dart';
 
 /// How the connected node stands for Network Mode (D5).
@@ -52,6 +58,11 @@ NetworkNodeStatus networkNodeStatus(MeshRadio radio) {
 }
 
 /// "LongFast (public) · Long Fast · US": what the node listens on.
+/// One node of the Survey's pair: "Main node: Pocket · Meshtastic · ready".
+String nodePairLine(
+        String role, String name, RadioProtocol protocol, String state) =>
+    '$role node: $name · ${protocolLabel(protocol)} · $state';
+
 String networkChannelSummary(MeshRadio radio) {
   final name = radio.primaryChannelName;
   final channel = name.isEmpty ? 'Default channel' : name;
@@ -230,9 +241,7 @@ class _NetworkStartFormState extends ConsumerState<NetworkStartForm> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = theme.status;
-    final dim = theme.colorScheme.onSurfaceVariant;
+    final c = PanelColors.of(context);
     ref.watch(meshLinkStateProvider);
     final radio = ref.watch(meshRadioProvider);
     final nodeStatus = networkNodeStatus(radio);
@@ -256,167 +265,355 @@ class _NetworkStartFormState extends ConsumerState<NetworkStartForm> {
         !rigs.any((r) => r.id == _mobileRigId)) {
       _mobileRigId = null;
     }
+    final gps = ref.watch(gpsStatusProvider).valueOrNull ??
+        ref.read(gpsServiceProvider).state;
+    // Asking nearby nodes needs a Meshtastic node, asking nearby repeaters
+    // a MeshCore one: the main node or the second.
+    final second = ref.watch(secondNodeProvider);
+    ref.watch(networkTraceRunnerProvider); // the switches below
+    final prefs = ref.read(sharedPreferencesProvider);
+    final traces = !meshCore || second.willTrace;
+    final asks = meshCore || second.willAskRepeaters;
+    final traceOn = traces &&
+        NetworkTraceRunner.enabledFor(prefs, RadioProtocol.meshtastic);
+    final askOn =
+        asks && NetworkTraceRunner.enabledFor(prefs, RadioProtocol.meshcore);
 
+    final connected = nodeStatus != NetworkNodeStatus.notConnected;
     final ready = nodeStatus == NetworkNodeStatus.ready;
-    final restartWarning = Text(
-      'The node restarts and reconnects by itself.',
-      style: theme.textTheme.bodySmall?.copyWith(color: dim),
+    final log = [
+      for (final line in _log) PanelLine('• $line', small: true),
+    ];
+
+    final nodeStep = ProcedureStep(
+      number: '1',
+      label: 'Node connected',
+      status: connected ? 'OK' : 'Fix',
+      statusKind: connected ? ProcedureStatus.ok : ProcedureStatus.fix,
+      action: connected
+          // Main and second node as a pair, one line each in the same form
+          // (Andy 2026-11-30), then the second node's controls.
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PanelLine(
+                  nodePairLine('Main', radio.displayName, radio.protocol,
+                      'ready'),
+                  key: const ValueKey('network-main-node'),
+                ),
+                SecondNodeControl(enabled: !_busy),
+              ],
+            )
+          // Andy 2026-11-30: say where to tap; the map's key is behind
+          // this sheet, the No node display is at its top.
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PanelLine(
+                  'Connect your node first: tap No node at the top of this '
+                  'screen, or the key below.',
+                  key: const ValueKey('network-not-connected'),
+                  color: c.fix,
+                ),
+                PanelButton(
+                  key: const ValueKey('network-connect'),
+                  label: 'Connect a node',
+                  onPressed: () => showConnectDialog(context),
+                ),
+              ],
+            ),
     );
 
-    return Column(
-      key: const ValueKey('network-start-form'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Drive through the mesh and map which nodes you hear where. '
-          '${meshCore || !ref.watch(networkTraceRunnerProvider).enabled ? 'Listening only: nothing is sent.' : 'It listens, and sends a trace route when the mesh goes quiet (below).'}',
-          style: theme.textTheme.bodyMedium?.copyWith(color: dim),
+    final channelStep = switch (nodeStatus) {
+      NetworkNodeStatus.notConnected => const ProcedureStep(
+          number: '2',
+          label: 'Channel',
+          status: 'Wait',
+          statusKind: ProcedureStatus.wait,
+          subtitle: 'Shown once a node is connected.',
         ),
-        const SizedBox(height: 12),
-        switch (nodeStatus) {
-          NetworkNodeStatus.notConnected => Text(
-              'Connect to your node first (tap Connect a node at the top of '
-              'the map).',
-              key: const ValueKey('network-not-connected'),
-              style: TextStyle(color: status.warning),
-            ),
-          NetworkNodeStatus.noRegion => Text(
-              'Your node has no region yet, so it hears nothing. Set it in '
-              'Settings → Node Setup.',
-              key: const ValueKey('network-no-region'),
-              style: TextStyle(color: status.warning),
-            ),
-          NetworkNodeStatus.onTestChannel => Column(
-              key: const ValueKey('network-on-meshtest'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Your node is on the private MeshTest channel, so it '
-                  "can't hear the mesh. Put it back on the mesh first:",
-                  style: TextStyle(color: status.warning),
-                ),
-                const SizedBox(height: 8),
-                RestoreOriginalButton(
-                  service: ref.read(radioBackupServiceProvider),
-                  onlyWhen: (r) =>
-                      r.primaryChannelName == RadioProfileService.channelName,
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('network-public-default'),
-                  onPressed: _busy || recording ? null : _publicDefault,
-                  icon: const Icon(Icons.public),
-                  label: const Text('Public default (Long Fast)'),
-                ),
-                restartWarning,
-                for (final line in _log) Text('• $line'),
-              ],
-            ),
-          NetworkNodeStatus.ready => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Listening on: ${networkChannelSummary(radio)}',
-                  key: const ValueKey('network-channel'),
-                ),
-                if (meshCore) ...[
-                  Text(
-                    'MeshCore: the drive listens on whatever your node is '
-                    'set to now.',
-                    key: const ValueKey('network-meshcore-note'),
-                    style: theme.textTheme.bodySmall?.copyWith(color: dim),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('network-meshcore-change'),
-                    onPressed: _busy || recording ? null : _meshSettings,
-                    icon: const Icon(Icons.tune),
-                    label: const Text('Change to a mesh\'s settings…'),
-                  ),
-                  for (final line in _log) Text('• $line'),
-                ],
-              ],
-            ),
-        },
-        const SizedBox(height: 12),
-        if (maps.isNotEmpty)
-          SegmentedButton<bool>(
-            key: const ValueKey('network-map-choice'),
-            segments: const [
-              ButtonSegment(value: false, label: Text('Start from scratch')),
-              ButtonSegment(
-                  value: true, label: Text('Continue a previous drive')),
+      NetworkNodeStatus.noRegion => const ProcedureStep(
+          key: ValueKey('network-no-region'),
+          number: '2',
+          label: 'Region',
+          status: 'Fix',
+          statusKind: ProcedureStatus.fix,
+          subtitle: 'Your node has no region yet, so it hears nothing. Set it '
+              'in Settings → Node Setup.',
+        ),
+      NetworkNodeStatus.onTestChannel => ProcedureStep(
+          key: const ValueKey('network-on-meshtest'),
+          number: '2',
+          label: 'Channel',
+          status: 'Fix',
+          statusKind: ProcedureStatus.fix,
+          subtitle: "On your private MeshTest channel. It can't hear the "
+              'mesh. Put it back on the mesh first:',
+          action: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 4),
+              RestoreOriginalButton(
+                service: ref.read(radioBackupServiceProvider),
+                onlyWhen: (r) =>
+                    r.primaryChannelName == RadioProfileService.channelName,
+              ),
+              PanelButton(
+                key: const ValueKey('network-public-default'),
+                label: 'Public default (Long Fast)',
+                onPressed: _busy || recording ? null : _publicDefault,
+              ),
+              const PanelLine('The node restarts and reconnects by itself.',
+                  small: true),
+              ...log,
             ],
-            selected: {_continue},
-            onSelectionChanged: (v) => setState(() => _continue = v.first),
-          ),
-        const SizedBox(height: 8),
-        if (_continue && maps.isNotEmpty)
-          DropdownButtonFormField<int>(
-            key: const ValueKey('network-map-pick'),
-            initialValue: _continueMapId,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Network map'),
-            items: [
-              for (final m in maps.reversed)
-                DropdownMenuItem(value: m.id, child: Text(m.name)),
-            ],
-            onChanged: (v) => setState(() => _continueMapId = v),
-          )
-        else
-          TextField(
-            key: const ValueKey('network-new-map-name'),
-            controller: _mapName,
-            decoration: InputDecoration(
-              labelText: 'New network map (optional name)',
-              hintText: SessionManager.defaultNetworkMapName(DateTime.now()),
-            ),
-          ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _name,
-          decoration: const InputDecoration(
-            labelText: 'Drive name (optional)',
-            hintText: 'e.g., Valley loop',
           ),
         ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<int?>(
-          key: ValueKey('network-rig-$_mobileRigId-${rigs.length}'),
-          initialValue: _mobileRigId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-              labelText: 'Mobile hardware profile (optional)'),
-          items: [
-            const DropdownMenuItem<int?>(value: null, child: Text('None')),
-            for (final r in rigs)
-              if (r.role == rigRoleMobile ||
-                  r.role == rigRoleEither ||
-                  r.id == _mobileRigId)
-                DropdownMenuItem<int?>(
-                  value: r.id,
-                  child: Text('${r.name} (${formatGainDb(netGainDb(r))})'),
+      NetworkNodeStatus.ready => ProcedureStep(
+          number: '2',
+          label: 'Channel',
+          status: 'OK',
+          statusKind: ProcedureStatus.ok,
+          action: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // One line per node when both meshes record (Andy 2026-11-30).
+              PanelLine(
+                '${protocolLabel(radio.protocol)}: '
+                '${networkChannelSummary(radio)}',
+                key: const ValueKey('network-channel'),
+              ),
+              if (ref.watch(secondNodeProvider) case final second
+                  when second.isReady && second.radio != null)
+                PanelLine(
+                  '${protocolLabel(second.radio!.protocol)}: '
+                  '${networkChannelSummary(second.radio!)}',
+                  key: const ValueKey('network-channel-second'),
                 ),
+              if (meshCore) ...[
+                const PanelLine(
+                  'MeshCore: the drive listens on whatever your node is set '
+                  'to now.',
+                  key: ValueKey('network-meshcore-note'),
+                  small: true,
+                ),
+                PanelButton(
+                  key: const ValueKey('network-meshcore-change'),
+                  label: 'Change to a mesh\'s settings…',
+                  onPressed: _busy || recording ? null : _meshSettings,
+                ),
+                ...log,
+              ],
+            ],
+          ),
+        ),
+    };
+
+    final gpsLine = gpsStatusLine(gps);
+    final gpsStep = ProcedureStep(
+      number: '3',
+      label: 'GPS fix',
+      status: switch (gps.status) {
+        GpsStatus.fix => gpsLine.problem ? 'Check' : 'OK',
+        GpsStatus.searching || GpsStatus.unknown => 'Wait',
+        GpsStatus.notAsked => 'Ask',
+        GpsStatus.denied || GpsStatus.off => 'Fix',
+      },
+      statusKind: switch (gps.status) {
+        GpsStatus.fix =>
+          gpsLine.problem ? ProcedureStatus.fix : ProcedureStatus.ok,
+        GpsStatus.searching ||
+        GpsStatus.unknown ||
+        GpsStatus.notAsked =>
+          ProcedureStatus.wait,
+        GpsStatus.denied || GpsStatus.off => ProcedureStatus.fix,
+      },
+      subtitle: gpsStepText(gpsLine.text),
+    );
+
+    final defaultMapName = SessionManager.defaultNetworkMapName(DateTime.now());
+    final mapStep = ProcedureStep(
+      number: '4',
+      label: 'Map',
+      status: _continue ? 'Continue' : 'New',
+      subtitle: _continue
+          ? 'Add this drive to an earlier one.'
+          : maps.isEmpty
+              ? 'A new survey map: $defaultMapName'
+              : 'A new survey map, or continue an earlier one.',
+      action: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 6),
+          if (maps.isNotEmpty) ...[
+            PanelChoice<bool>(
+              key: const ValueKey('network-map-choice'),
+              options: const [
+                (false, 'New map', ValueKey('network-map-new')),
+                (true, 'Continue', ValueKey('network-map-continue')),
+              ],
+              selected: _continue,
+              onChanged: (v) => setState(() => _continue = v),
+            ),
+            const SizedBox(height: 10),
           ],
-          onChanged: (v) => setState(() => _mobileRigId = v),
-        ),
-        if (!meshCore) ...[
-          const SizedBox(height: 8),
-          NetworkTraceSettings(preset: radio.currentPreset),
+          if (_continue && maps.isNotEmpty)
+            DropdownButtonFormField<int>(
+              key: const ValueKey('network-map-pick'),
+              initialValue: _continueMapId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Survey map'),
+              items: [
+                for (final m in maps.reversed)
+                  DropdownMenuItem(value: m.id, child: Text(m.name)),
+              ],
+              onChanged: (v) => setState(() => _continueMapId = v),
+            )
+          else
+            TextField(
+              key: const ValueKey('network-new-map-name'),
+              controller: _mapName,
+              decoration: InputDecoration(
+                labelText: 'New map name (optional)',
+                hintText: defaultMapName,
+              ),
+            ),
         ],
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const ValueKey('network-start'),
-          onPressed: ready && !_busy ? _start : null,
-          icon: const Icon(Icons.fiber_manual_record),
-          label: const Text('Start drive'),
-        ),
-        if (_error case final e?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(e,
-                key: const ValueKey('network-start-error'),
-                style: TextStyle(color: status.warning)),
-          ),
-      ],
+      ),
+    );
+
+    String rigLabel(int? id) =>
+        rigs.where((r) => r.id == id).map((r) => r.name).firstOrNull ?? 'None';
+
+    // Required: a node on a mesh channel. GPS, map and profile never
+    // block (a drive without a fix records once one comes).
+    final reason = switch (nodeStatus) {
+      NetworkNodeStatus.notConnected => 'Step 1 must read OK: connect a node.',
+      NetworkNodeStatus.noRegion ||
+      NetworkNodeStatus.onTestChannel =>
+        'Step 2 must read OK: put the node on a mesh channel.',
+      NetworkNodeStatus.ready => null,
+    };
+
+    return PanelSurface(
+      key: const ValueKey('network-start-form'),
+      headerLeft: 'Survey',
+      headerRight: 'Procedure 1 · Pre-survey',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ProcedureList(steps: [
+            nodeStep,
+            channelStep,
+            gpsStep,
+            mapStep,
+          ]),
+          const SizedBox(height: 14),
+          gutter(PanelDisclosure(
+            key: const ValueKey('network-options'),
+            title: 'Options',
+            summary: [
+              'Name',
+              'Hardware: ${rigLabel(_mobileRigId)}',
+              if (traces) 'Asking nodes ${traceOn ? 'on' : 'off'}',
+              if (asks) 'Asking repeaters ${askOn ? 'on' : 'off'}',
+            ].join(' · '),
+            children: [
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  labelText: 'Drive name (optional)',
+                  hintText: 'e.g., Valley loop',
+                ),
+              ),
+              if (ref.read(meshRadioProvider).protocol ==
+                  RadioProtocol.meshtastic)
+                SwitchListTile(
+                  key: const ValueKey('network-silence-node'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Silence the node during the drive'),
+                  subtitle: const Text('Its buzzer is switched off while '
+                      'recording and put back when the drive ends.'),
+                  value:
+                      SurveyQuiet.enabled(ref.read(sharedPreferencesProvider)),
+                  onChanged: (v) async {
+                    await ref
+                        .read(sharedPreferencesProvider)
+                        .setBool(SurveyQuiet.enabledPrefKey, v);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int?>(
+                key: ValueKey('network-rig-$_mobileRigId-${rigs.length}'),
+                initialValue: _mobileRigId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Mobile hardware profile (optional)'),
+                items: [
+                  const DropdownMenuItem<int?>(
+                      value: null, child: Text('None')),
+                  for (final r in rigs)
+                    if (r.role == rigRoleMobile ||
+                        r.role == rigRoleEither ||
+                        r.id == _mobileRigId)
+                      DropdownMenuItem<int?>(
+                        value: r.id,
+                        child:
+                            Text('${r.name} (${formatGainDb(netGainDb(r))})'),
+                      ),
+                ],
+                onChanged: (v) => setState(() => _mobileRigId = v),
+              ),
+              if (traces) ...[
+                const SizedBox(height: 6),
+                NetworkTraceSettings(
+                    protocol: RadioProtocol.meshtastic,
+                    preset: meshCore
+                        ? second.radio?.currentPreset
+                        : radio.currentPreset),
+              ],
+              if (asks) ...[
+                const SizedBox(height: 6),
+                const NetworkTraceSettings(protocol: RadioProtocol.meshcore),
+              ],
+            ],
+          )),
+          const SizedBox(height: 12),
+          gutter(PanelNote(
+            text: switch ((traceOn, askOn)) {
+              (true, true) => 'Survey listens; when a mesh goes quiet it '
+                  'asks the nodes in direct range to answer (Meshtastic) and '
+                  'the nearby repeaters (MeshCore).',
+              (true, false) => 'Survey listens, and asks the nodes in '
+                  'direct range to answer when the mesh goes quiet.',
+              (false, true) => 'Survey listens, and asks nearby repeaters '
+                  'to answer when the mesh goes quiet.',
+              (false, false) => 'Survey only listens: nothing is sent.',
+            },
+          )),
+          const SizedBox(height: 18),
+          gutter(RecKey(
+            key: const ValueKey('network-start'),
+            legend: 'Rec',
+            label: 'Start survey',
+            onPressed: ready && !_busy ? _start : null,
+          )),
+          if (reason != null && !_busy)
+            gutter(Center(
+              child: PanelLine(reason,
+                  key: const ValueKey('network-start-reason'), small: true),
+            )),
+          if (_error case final e?)
+            gutter(PanelLine(e,
+                key: const ValueKey('network-start-error'), color: c.fix)),
+        ],
+      ),
     );
   }
 }

@@ -12,7 +12,7 @@ import 'network_types.dart';
 
 /// Node density (`docs/design/network-mode.md` §4 Q2, windowed): each
 /// track point is credited with every paintable node heard within ±60 s
-/// and 500 m of it; a 150 m cell's density is the union of its track
+/// and 250 m of it (500 m until 2026-12-01); a 150 m cell's density is the union of its track
 /// points' node sets, unioned across the map's drives. Stops (§4 Q3) are
 /// left out on both sides: fixes during a stop are not credited and
 /// receptions during a stop credit nobody. Fixes worse than 50 m accuracy
@@ -22,6 +22,12 @@ import 'network_types.dart';
 /// time window over its receptions: O(F log F + R log R + F·k) for F fixes,
 /// R receptions and k positioned paintable receptions per 2 min (tens on a
 /// busy mesh). A 4 h drive at 1 Hz (≈15,000 fixes) runs in milliseconds.
+
+/// Density is only offered on a map whose busiest square holds at least
+/// this many nodes (Andy, 2026-12-01): on a sparse mesh every square says
+/// 1 and the layer only repeats the covered route.
+/// Not const so widget tests with two-node fixtures can lower it.
+int networkDensityMinNodes = 3;
 
 /// Fixes with worse accuracy (m) are not used (D4).
 const maxFixAccuracyM = 50.0;

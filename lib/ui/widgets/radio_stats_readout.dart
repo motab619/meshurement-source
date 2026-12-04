@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../services/airtime_model.dart';
+import '../panel/panel.dart';
+import '../panel_screens/start/start_kit.dart';
 import '../theme/app_theme.dart';
 
 /// Reports older than this are not shown (the radio normally reports every
@@ -101,6 +103,128 @@ class _RadioStatsReadoutState extends ConsumerState<RadioStatsReadout> {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// The details sheet's one airtime tile (live view 1.1): our own estimate
+/// ("Air x %", last minute), and what the node's radio measured: how much
+/// of the last hour it transmitted and how busy the channel was over the
+/// last minute (amber above [AirtimeModel.channelPoliteLimitPercent]).
+/// The same words and style in a Link test and a Survey. [retriedNote] is
+/// added to the estimate's tooltip when pings retried.
+class AirtimeChannelTiles extends ConsumerStatefulWidget {
+  const AirtimeChannelTiles({super.key, this.retriedNote});
+
+  final String? retriedNote;
+
+  @override
+  ConsumerState<AirtimeChannelTiles> createState() =>
+      _AirtimeChannelTilesState();
+}
+
+class _AirtimeChannelTilesState extends ConsumerState<AirtimeChannelTiles> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.status;
+    final duty = ref.watch(airtimeDutyProvider).valueOrNull ?? 0;
+    final warn = duty > AirtimeModel.warnDuty;
+    final stats = ref.watch(radioChannelStatsProvider).valueOrNull;
+    final now = DateTime.now();
+    final fresh =
+        stats != null && now.difference(stats.measuredAt) <= radioStatsMaxAge;
+    final busy = fresh &&
+        stats.channelUtilizationPercent >
+            AirtimeModel.channelPoliteLimitPercent;
+    final pct = (duty * 100).toStringAsFixed(1);
+
+    Widget tile(
+            {required Key key,
+            required String label,
+            required String value,
+            required String caption,
+            required String tip,
+            Color? color}) =>
+        Tooltip(
+          message: tip,
+          child: Semantics(
+            label: '$label: $value, $caption',
+            excludeSemantics: true,
+            child: StatTile(
+              key: key,
+              tile: ReadoutTile(
+                  label: label, value: value, valueColor: color, lcd: true),
+              caption: caption,
+              captionColor: color,
+            ),
+          ),
+        );
+
+    return Column(
+      key: const ValueKey('details-airtime'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatTileGrid(tiles: [
+          tile(
+            key: const ValueKey('details-air'),
+            label: 'Air',
+            value: '$pct %',
+            caption: warn ? 'high, last minute' : 'last minute',
+            color: warn ? status.warning : null,
+            tip: 'Airtime of your node\'s radio over the last minute (our '
+                'estimate)${warn ? ' (high: pings may be throttled)' : ''}'
+                '${widget.retriedNote == null ? '' : '. Note: ${widget.retriedNote}'}',
+          ),
+          tile(
+            key: const ValueKey('details-radio-tx'),
+            label: 'Radio TX',
+            value:
+                fresh ? '${stats.airUtilTxPercent.toStringAsFixed(1)} %' : '—',
+            caption: fresh ? 'last hour' : 'not reported yet',
+            tip: 'Measured by your node\'s radio: how much of the last hour '
+                'it transmitted (everything it sends, not just pings)',
+          ),
+          tile(
+            key: const ValueKey('details-channel'),
+            label: 'Channel',
+            value: fresh ? '${stats.channelUtilizationPercent.round()} %' : '—',
+            caption: fresh
+                ? (busy ? 'busy, last minute' : 'in use, last minute')
+                : 'not reported yet',
+            color: busy ? status.warning : null,
+            tip: 'Measured by your node\'s radio: how busy the channel was '
+                'over the last minute'
+                '${busy ? ' (high: your node holds back optional traffic)' : ''}',
+          ),
+        ]),
+        if (fresh)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Radio TX and Channel measured by your node\'s radio, '
+              '${formatStatsAge(stats.measuredAt, now)}.',
+              style:
+                  PanelText.body(context, color: PanelColors.of(context).muted)
+                      .copyWith(fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 }

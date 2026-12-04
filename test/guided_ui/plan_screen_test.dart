@@ -64,9 +64,11 @@ void main() {
     for (var i = 1; i <= 7; i++) {
       expect(find.text('$i'), findsWidgets);
     }
-    expect(find.text('● YOU'), findsWidgets);
-    expect(find.text('● AUTOMATIC'), findsWidgets);
-    expect(find.text('● WALK · RECORDED'), findsWidgets);
+    // A procedure: kind, leader, who does it (or NOW for the current one).
+    expect(find.text('SWAP'), findsWidgets);
+    expect(find.text('YOU'), findsWidgets);
+    expect(find.text('AUTO'), findsWidgets);
+    expect(find.text('REC'), findsWidgets);
     await scrollTo(tester, find.text('Second pass, other order'));
     expect(find.text('Second pass, other order'), findsOneWidget);
     expect(
@@ -75,7 +77,7 @@ void main() {
         findsOneWidget);
     await scrollTo(tester, find.textContaining('Nothing on the nodes changes'));
     expect(find.textContaining('Nothing on the nodes changes'), findsOneWidget);
-    expect(find.text('Start'), findsOneWidget);
+    expect(find.text('START'), findsOneWidget);
     await unmount(tester);
     await env.close();
   });
@@ -139,7 +141,7 @@ void main() {
     ]));
     await tester.pumpWidget(env.app(PlanScreen(plan: env.runner.plan)));
     await settle(tester);
-    await tester.tap(find.text('Start'));
+    await tester.tap(find.text('START'));
     await settle(tester);
     expect(env.runner.calls, contains('start:1'));
     expect(find.byType(RunScreen), findsOneWidget);
@@ -171,10 +173,10 @@ void main() {
     // Built is not visible: bring it out from under the footer.
     await tester.ensureVisible(find.byKey(const ValueKey('add-setup')));
     await tester.pumpAndSettle();
-    expect(find.text('Add a setup'), findsOneWidget);
+    expect(find.text('ADD A SETUP'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('add-setup')));
     await tester.pumpAndSettle();
-    expect(find.text('Add a setup'), findsWidgets); // dialog title too
+    expect(find.text('ADD A SETUP'), findsWidgets); // dialog title too
     await tester.enterText(find.byType(TextField), 'Roof yagi');
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -192,7 +194,7 @@ void main() {
         .pumpWidget(env.app(PlanScreen(plan: env.runner.plan), pro: false));
     await settle(tester);
     await scrollTo(tester, find.byKey(const ValueKey('add-setup')));
-    expect(find.text('Add a setup (Pro)'), findsOneWidget);
+    expect(find.text('ADD A SETUP (PRO)'), findsOneWidget);
     await unmount(tester);
     await env.close();
   });
@@ -203,7 +205,7 @@ void main() {
     await tester
         .pumpWidget(env.app(PlanScreen(plan: env.runner.plan), pro: false));
     await settle(tester);
-    await tester.tap(find.text('Start'));
+    await tester.tap(find.text('START'));
     await settle(tester);
     expect(find.text('Meshurement Pro'), findsWidgets);
     expect(env.runner.calls.where((c) => c.startsWith('start')), isEmpty);

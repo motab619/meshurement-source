@@ -123,7 +123,7 @@ void main() {
       raw.execute('PRAGMA user_version = 16');
     }));
     addTearDown(db.close);
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     expect((await db.getSessionById(1))!.coverageMapId, 1);
     await db.insertNodeReading(
         1, 7, DateTime(2026), const NodeReading(altitudeM: 400));

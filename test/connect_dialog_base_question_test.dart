@@ -82,7 +82,7 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Connect to a node'), findsOneWidget,
+    expect(find.text('CONNECT TO A NODE'), findsOneWidget,
         reason: 'the list is still open');
   });
 

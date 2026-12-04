@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../panel/panel.dart';
 
 /// What a heard node said about itself (`node_readings`, schema v17), as
 /// tiles: battery, temperature, humidity, pressure, altitude, how busy it
@@ -64,7 +65,7 @@ class NodeReadingTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final c = PanelColors.of(context);
     final battery = _series((r) => r.batteryPct);
     final volts = _series((r) => r.voltage);
     final temp = _series((r) => r.temperatureC);
@@ -90,10 +91,10 @@ class NodeReadingTiles extends StatelessWidget {
                           ? Icons.battery_4_bar
                           : Icons.battery_alert,
           colour: battery.isEmpty || battery.last >= 60
-              ? Colors.green
+              ? c.ok
               : battery.last >= 25
-                  ? Colors.orange
-                  : Colors.red,
+                  ? c.fix
+                  : c.danger,
           label: 'Battery',
           value: battery.isEmpty
               ? '${volts.last.toStringAsFixed(2)} V'
@@ -109,7 +110,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-temperature'),
           icon: Icons.thermostat,
-          colour: scheme.primary,
+          colour: c.display,
           label: 'Temperature',
           value: imperial
               ? '${(temp.last * 9 / 5 + 32).round()} °F'
@@ -120,7 +121,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-humidity'),
           icon: Icons.water_drop_outlined,
-          colour: Colors.blue,
+          colour: c.display,
           label: 'Humidity',
           value: '${hum.last.round()}%',
           series: hum,
@@ -129,7 +130,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-pressure'),
           icon: Icons.speed,
-          colour: scheme.tertiary,
+          colour: c.display,
           label: 'Pressure',
           value: '${press.last.round()} hPa',
           series: press,
@@ -138,7 +139,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-altitude'),
           icon: Icons.terrain,
-          colour: Colors.brown,
+          colour: c.display,
           label: 'Altitude',
           value: imperial
               ? '${(alt.last * 3.28084).round()} ft'
@@ -149,7 +150,7 @@ class NodeReadingTiles extends StatelessWidget {
           key: const ValueKey('reading-channel'),
           icon: Icons.graphic_eq,
           // The firmware's own "be polite" limit is 25 %.
-          colour: busy.last > 25 ? Colors.orange : Colors.green,
+          colour: busy.last > 25 ? c.fix : c.ok,
           label: 'Channel busy',
           value: '${busy.last.toStringAsFixed(busy.last < 10 ? 1 : 0)}%',
           bar: (busy.last / 50).clamp(0.0, 1.0),
@@ -159,7 +160,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-airtime'),
           icon: Icons.cell_tower,
-          colour: air.last > 10 ? Colors.orange : Colors.green,
+          colour: air.last > 10 ? c.fix : c.ok,
           label: 'Its airtime',
           value: '${air.last.toStringAsFixed(air.last < 10 ? 1 : 0)}%',
           bar: (air.last / 20).clamp(0.0, 1.0),
@@ -168,7 +169,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-uptime'),
           icon: Icons.schedule,
-          colour: scheme.onSurfaceVariant,
+          colour: c.silkscreen,
           label: 'Running for',
           value: uptimeLabel(up.last.round()),
         ),
@@ -176,7 +177,7 @@ class NodeReadingTiles extends StatelessWidget {
         _Tile(
           key: const ValueKey('reading-satellites'),
           icon: Icons.satellite_alt,
-          colour: scheme.onSurfaceVariant,
+          colour: c.silkscreen,
           label: 'Satellites',
           value: '${sats.last.round()}',
         ),
@@ -184,7 +185,12 @@ class NodeReadingTiles extends StatelessWidget {
     if (tiles.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(builder: (context, box) {
       const gap = 8.0;
-      final w = (box.maxWidth - gap) / 2;
+      // Three across where there is room (iPad, the side panel), else two.
+      final cols =
+          box.maxWidth / MediaQuery.textScalerOf(context).scale(1) >= 520
+              ? 3
+              : 2;
+      final w = (box.maxWidth - gap * (cols - 1)) / cols;
       return Wrap(
         key: const ValueKey('node-reading-tiles'),
         spacing: gap,
@@ -195,6 +201,9 @@ class NodeReadingTiles extends StatelessWidget {
   }
 }
 
+/// One reading as a little LCD window: label and icon, the value big,
+/// a trend line (3+ readings) or a second value, an optional level bar.
+/// [colour] carries the meaning (ok / needs a look / bad).
 class _Tile extends StatelessWidget {
   final IconData icon;
   final Color colour;
@@ -221,76 +230,98 @@ class _Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dim = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 20, color: colour),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: dim)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.bottomLeft,
-                  child: Text(value, style: theme.textTheme.headlineSmall),
+    final c = PanelColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // On the pale Bright LCD the status colours are inked darker.
+    final ink = dark ? colour : Color.lerp(colour, c.lcdText, 0.3)!;
+    return Semantics(
+      label: label,
+      value: [value, if (sub != null) sub!].join(', '),
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+        decoration: BoxDecoration(
+          color: c.lcdBackground,
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: c.lcdEdge, width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 15, color: c.lcdTextDim),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PanelText.silkscreen(context, color: c.lcdTextDim)
+                          .copyWith(fontSize: 10, letterSpacing: 1.4)),
                 ),
-              ),
-              if (sub != null && series.length < 3) ...[
-                const SizedBox(width: 8),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
                 Flexible(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Text(sub!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            theme.textTheme.bodyMedium?.copyWith(color: dim)),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.bottomLeft,
+                    child: Text(value,
+                        style: PanelText.forNumber(
+                            PanelText.value(context, size: 22, color: ink),
+                            value)),
                   ),
                 ),
+                if (sub != null && series.length < 3) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(sub!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PanelText.forNumber(
+                              PanelText.silkscreen(context, color: c.lcdTextDim)
+                                  .copyWith(fontSize: 12, letterSpacing: 0.6),
+                              sub!)),
+                    ),
+                  ),
+                ],
+                if (series.length >= 3) ...[
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 52,
+                    height: 22,
+                    child: CustomPaint(painter: _Spark(series, c.lcdText)),
+                  ),
+                ],
               ],
-              if (series.length >= 3) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 56,
-                  height: 24,
-                  child: CustomPaint(painter: _Spark(series, colour)),
-                ),
-              ],
-            ],
-          ),
-          if (bar != null) ...[
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: bar,
-                minHeight: 6,
-                color: colour,
-                backgroundColor: theme.colorScheme.outlineVariant,
-              ),
             ),
+            if (bar != null) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(1),
+                child: SizedBox(
+                  height: 5,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: c.lcdSegmentOff),
+                      FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: bar!.clamp(0.0, 1.0),
+                        child: ColoredBox(color: ink),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -337,7 +368,7 @@ class HopDots extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final c = PanelColors.of(context);
     return Row(
       key: const ValueKey('node-hop-dots'),
       mainAxisSize: MainAxisSize.min,
@@ -347,12 +378,12 @@ class HopDots extends StatelessWidget {
             padding: const EdgeInsets.only(right: 5),
             child: Icon(
               i <= maxHops ? Icons.circle : Icons.circle_outlined,
-              size: 12,
+              size: 14,
               color: i <= minHops
-                  ? scheme.primary
+                  ? c.lampOn
                   : i <= maxHops
-                      ? scheme.primary.withValues(alpha: 0.45)
-                      : scheme.outline,
+                      ? c.lampOn.withValues(alpha: 0.45)
+                      : c.keyEdge,
               semanticLabel: i == 1 ? '$minHops to $maxHops of 7 hops' : null,
             ),
           ),

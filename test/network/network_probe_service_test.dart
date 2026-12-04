@@ -11,12 +11,14 @@ import 'package:mesh_analyzer/data/radio/radio_types.dart';
 import 'package:mesh_analyzer/services/network/network_paintable.dart';
 import 'package:mesh_analyzer/services/network/network_probe_planner.dart';
 import 'package:mesh_analyzer/services/network/network_probe_service.dart';
+import 'package:mesh_analyzer/services/network/network_types.dart';
 
 import '../fakes/fake_mesh_radio.dart';
 import 'net_fixtures.dart';
 
 class FakeLink implements NetworkTraceLink {
   final calls = <(int, int, Duration)>[];
+  final channels = <int>[];
   Duration delay = const Duration(seconds: 3);
   TracerouteResult Function(int target) answer = (t) => TracerouteResult(
       target: t,
@@ -31,8 +33,9 @@ class FakeLink implements NetworkTraceLink {
 
   @override
   Future<TracerouteResult> traceroute(int target,
-      {required int hopLimit}) async {
+      {required int hopLimit, int channel = 0}) async {
     calls.add((target, hopLimit, elapsed()));
+    channels.add(channel);
     await Future<void>.delayed(delay);
     if (throws) throw StateError('boom');
     return answer(target);
@@ -84,6 +87,19 @@ void main() {
       expect(r.reachedDirectly, isTrue);
       expect(r.targetHeardUsSnr, 6.5);
       expect(r.firstHopNode, a);
+      service.stop();
+    });
+  });
+
+  test('the trace goes out on the channel the target was heard on', () {
+    fakeAsync((async) {
+      setUpIn(async);
+      service.start();
+      service.onReception(NetReception(
+          time: t0, fromNodeNum: a, snr: 4, channelIndex: 1, decoded: true));
+      async.elapse(const Duration(seconds: 70));
+      expect(link.calls.single.$1, a);
+      expect(link.channels.single, 1);
       service.stop();
     });
   });

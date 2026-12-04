@@ -208,7 +208,9 @@ void main() {
 
     /// Top of the Next / Done button: the bar under the pages.
     double barTop(WidgetTester tester, String label) =>
-        tester.getTopLeft(find.widgetWithText(FilledButton, label)).dy;
+        tester
+            .getTopLeft(find.byKey(const ValueKey('welcome-next')))
+            .dy;
 
     testWidgets('Notifications Allow is on screen without scrolling',
         (tester) async {

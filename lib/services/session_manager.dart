@@ -23,6 +23,7 @@ import 'gps_service.dart';
 import 'out_of_range_monitor.dart';
 import 'diag_log.dart';
 import 'network/network_trace_runner.dart';
+import 'network/survey_quiet.dart';
 import 'network_track_recorder.dart';
 import 'packet_processor.dart';
 import 'radio_roles.dart';
@@ -184,25 +185,26 @@ class SessionManager {
   }
 
   /// The ping interval that will actually be used for [requested] seconds
-  /// with the connected radio's LoRa settings: never below
-  /// [lowestPingIntervalSec]. Safe to call from the UI to preview.
+  /// with the connected radio's LoRa settings: never faster than the
+  /// recommendation ([lowestPingIntervalSec]). Safe to call from the UI to preview.
   ///
   /// MeshCore: the floor is a trace exchange's airtime, not a DM ping's.
   int effectivePingIntervalSec(int requested) =>
       max(requested, lowestPingIntervalSec());
 
-  /// The default ping interval for the connected radio: one exchange (ping
-  /// and reply, times each relay) in 2 % of the channel
-  /// (`AirtimeModel.recommendedIntervalSecFor`; Meshtastic LLC 2026-11-25).
+  /// The default ping interval: 30 s on every range setting (Andy,
+  /// 2026-11-29; was the 2 % recommendation per radio, 60 s on Long Fast),
+  /// raised only where the airtime floor is longer (relays).
   int recommendedPingIntervalSec() =>
-      AirtimeModel.recommendedIntervalSecFor(_radio.currentPreset,
-          protocol: _radio.protocol,
-          relaysAllowed: relaysAllowedFor(_prefs, _radio.protocol));
+      max(AppConstants.defaultPingIntervalSec, _airtimeFloorSec());
 
-  /// The shortest ping interval the user may pick: 15 s, or the
-  /// recommendation when it's shorter, never under the airtime budget
-  /// floor (`AirtimeModel.lowestIntervalSecFor`).
-  int lowestPingIntervalSec() =>
+  /// The shortest ping interval the user may pick: the recommendation.
+  /// Never faster (Andy 2026-11-30); slower is always allowed.
+  int lowestPingIntervalSec() => recommendedPingIntervalSec();
+
+  /// The airtime budget's floor (`AirtimeModel.lowestIntervalSecFor`),
+  /// which only the relays' repeats push above the 30 s default.
+  int _airtimeFloorSec() =>
       AirtimeModel.lowestIntervalSecFor(_radio.currentPreset,
           protocol: _radio.protocol,
           relaysAllowed: relaysAllowedFor(_prefs, _radio.protocol));
@@ -495,6 +497,8 @@ class SessionManager {
     _packetProcessor.activeSessionId = sessionId;
     _packetProcessor.networkSession = true;
     await _startMonitoring(_activeSession!);
+    // A busy mesh makes a node with a buzzer beep all drive long.
+    if (!DemoMode.enabled) unawaited(SurveyQuiet.silence(_prefs, _radio));
 
     await _prefs.setInt(AppConstants.prefActiveSessionId, sessionId);
     _sessionController.add(_activeSession);
@@ -552,6 +556,9 @@ class SessionManager {
     await _beaconSub?.cancel();
     _beaconSub = null;
     DiagLog.instance.log('session', 'ended');
+    if (_activeSession!.isNetwork && !DemoMode.enabled) {
+      unawaited(SurveyQuiet.restore(_prefs, _radio));
+    }
     _outOfRangeMonitor.stop();
     _rideAlong?.stop();
     await _networkTraces?.stop();

@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../panel/panel.dart';
 import 'go_to_compass.dart' show formatGoToDistance;
 import 'guided_styles.dart';
 
@@ -37,6 +37,7 @@ Future<RiskChoice?> showRiskSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: PanelColors.of(context).face,
     builder: (_) => RiskSheet(
       targetName: targetName,
       baseDistanceM: baseDistanceM,
@@ -45,6 +46,8 @@ Future<RiskChoice?> showRiskSheet(
   );
 }
 
+/// The sheet: what happens, a CAUTION note on what can go wrong, a NOTE on
+/// what the app does about it, the checkbox and the two keys.
 class RiskSheet extends ConsumerStatefulWidget {
   const RiskSheet({
     super.key,
@@ -71,22 +74,20 @@ class _RiskSheetState extends ConsumerState<RiskSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final p = theme.textTheme.bodyMedium!
-        .copyWith(fontSize: 14, color: scheme.onSurfaceVariant);
-    final bold =
-        p.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface);
+    final c = PanelColors.of(context);
+    final p = PanelText.body(context).copyWith(fontSize: 14);
+    final bold = p.copyWith(fontWeight: FontWeight.w700, color: c.legend);
     final distance = formatGoToDistance(widget.baseDistanceM);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Changing the base from here',
-                style: theme.textTheme.titleLarge),
+            Text('REMOTE CHANGE', style: context.guidedCaption),
+            const SizedBox(height: 4),
+            Text('Changing the base from here', style: context.guidedTitle),
             const SizedBox(height: 8),
             Text.rich(
               TextSpan(style: p, children: [
@@ -98,46 +99,41 @@ class _RiskSheetState extends ConsumerState<RiskSheet> {
                         'restarts to do it.'),
               ]),
             ),
-            const SizedBox(height: 10),
-            Text.rich(
-              TextSpan(style: p, children: [
-                TextSpan(text: 'What can go wrong: ', style: bold),
-                const TextSpan(
-                    text: "if the base restarts on a setting your node can't "
-                        "reach from here, you'll have to walk to the base and "
-                        'fix it in Node Setup. The base is '),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: _DistancePill(distance),
-                ),
-                const TextSpan(text: ' away right now.'),
-              ]),
+            const SizedBox(height: 12),
+            PanelNote(
+              key: const ValueKey('risk-caution'),
+              kind: PanelNoteKind.caution,
+              title: 'Caution · what can go wrong',
+              text: "If the base restarts on a setting your node can't reach "
+                  "from here, you'll have to walk to the base and fix it in "
+                  'Node Setup. The base is $distance away right now.',
             ),
-            const SizedBox(height: 10),
-            Text.rich(
-              TextSpan(style: p, children: [
-                TextSpan(
-                    text: 'What the app does to keep you safe: ', style: bold),
-                const TextSpan(
-                    text: "saves the base's settings first · changes the base "
-                        'first and your node second · listens for the base '
-                        'for two minutes on the new setting · if the base '
-                        'stays silent, puts your node back and stops with '
-                        'directions to the base.'),
-              ]),
+            const SizedBox(height: 12),
+            const PanelNote(
+              title: 'What the app does to keep you safe',
+              text: "Saves the base's settings first · changes the base first "
+                  'and your node second · listens for the base for two '
+                  'minutes on the new setting · if the base stays silent, '
+                  'puts your node back and stops with directions to the '
+                  'base.',
             ),
             const SizedBox(height: 6),
             CheckboxListTile(
               key: const ValueKey('risk-check'),
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
+              activeColor: c.accent,
+              checkColor: c.onAccent,
               value: _canReach,
               onChanged: (v) {
                 GuidedHaptics.tap();
                 setState(() => _canReach = v ?? false);
               },
-              title: const Text('I can get to the base if I need to'),
+              title: Text('I can get to the base if I need to',
+                  style: PanelText.body(context, color: c.legend)
+                      .copyWith(fontSize: 15)),
             ),
+            const SizedBox(height: 4),
             GuidedKey(
               'Change base from here',
               tall: true,
@@ -156,28 +152,8 @@ class _RiskSheetState extends ConsumerState<RiskSheet> {
   }
 }
 
-class _DistancePill extends StatelessWidget {
-  const _DistancePill(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Text(text, style: context.guidedMono),
-    );
-  }
-}
-
-/// After the sheet has been read once: "Changing the base from here has a
-/// risk ⓘ", the ⓘ reopening it.
+/// After the sheet has been read once: a one-line CAUTION, "Changing the
+/// base from here has a risk ⓘ", the ⓘ reopening the sheet.
 class RiskReminderLine extends StatelessWidget {
   const RiskReminderLine({super.key, required this.onInfo});
 
@@ -185,20 +161,33 @@ class RiskReminderLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text('Changing the base from here has a risk',
-              style: context.guidedFine),
-        ),
-        IconButton(
-          tooltip: 'What can go wrong?',
-          visualDensity: VisualDensity.compact,
-          icon: Icon(Icons.info_outline,
-              size: 18, color: Theme.of(context).colorScheme.secondary),
-          onPressed: onInfo,
-        ),
-      ],
+    final c = PanelColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.accentInk.withValues(alpha: 0.07),
+        border: Border(left: BorderSide(color: c.accentInk, width: 3)),
+      ),
+      padding: const EdgeInsets.only(left: 11),
+      child: Row(
+        children: [
+          Text('CAUTION',
+              style: PanelText.silkscreen(context, color: c.accentInk)
+                  .copyWith(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('Changing the base from here has a risk',
+                style: PanelText.body(context)),
+          ),
+          IconButton(
+            tooltip: 'What can go wrong?',
+            icon: Icon(Icons.info_outline, size: 20, color: c.display),
+            onPressed: onInfo,
+          ),
+        ],
+      ),
     );
   }
 }

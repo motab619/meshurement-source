@@ -45,12 +45,13 @@ enum PingShape {
   small,
 }
 
-/// Colours of the Path colouring.
-const pathDirectColour = Color(0xFF27AE60);
-const pathLostColour = Color(0xFFC0392B);
+/// Colours of the Path colouring (they follow the colour-blind option:
+/// [SignalColorMapper.good] / [SignalColorMapper.bad]).
+Color get pathDirectColour => SignalColorMapper.good;
+Color get pathLostColour => SignalColorMapper.bad;
 
 /// Through a relay none of the session's relays matches.
-const pathUnknownRelayColour = Color(0xFFF1C40F);
+Color get pathUnknownRelayColour => SignalColorMapper.unknown;
 const pingNotSentColour = Color(0xFFE67E22);
 const pingPendingColour = Color(0xFF95A5A6);
 

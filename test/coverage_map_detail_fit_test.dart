@@ -19,6 +19,8 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/ui/screens/coverage_map_detail_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/base_map_layers.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
+import 'package:mesh_analyzer/ui/panel_screens/coverage/session_show_key.dart';
 
 const _baseLat = 33.68, _baseLon = -116.24;
 const _degPerM = 1 / 111320;
@@ -35,7 +37,9 @@ Future<(AppDatabase, CoverageMap)> _env(WidgetTester tester,
     var t = DateTime(2026, 10, 1, 12);
     for (var s = 0; s < 2; s++) {
       final sid = await db.createSession(
-          coverageMapId: mapId, loraPreset: 'MEDIUM_FAST', packetAirtimeMs: 300);
+          coverageMapId: mapId,
+          loraPreset: 'MEDIUM_FAST',
+          packetAirtimeMs: 300);
       for (var m = 100; m <= 1000; m += 100) {
         t = t.add(const Duration(seconds: 30));
         await db.insertPacketEvent(PacketEventsCompanion.insert(
@@ -64,7 +68,8 @@ Future<(AppDatabase, CoverageMap)> _env(WidgetTester tester,
       }
       await db.endSession(sid);
     }
-    final map = (await db.getAllCoverageMaps()).firstWhere((m) => m.id == mapId);
+    final map =
+        (await db.getAllCoverageMaps()).firstWhere((m) => m.id == mapId);
     return (db, map);
   });
   addTearDown(() => tester.runAsync(out!.$1.close));
@@ -73,8 +78,8 @@ Future<(AppDatabase, CoverageMap)> _env(WidgetTester tester,
 
 Future<void> _settle(WidgetTester tester, [int rounds = 12]) async {
   for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
@@ -110,7 +115,8 @@ Future<void> _dispose(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('toggling a session with the sheet pulled up keeps the route zoom',
+  testWidgets(
+      'toggling a session with the sheet pulled up keeps the route zoom',
       (tester) async {
     final env = await _env(tester);
     await _open(tester, env);
@@ -120,11 +126,12 @@ void main() {
     expect(find.text('Small dot: relayed'), findsNothing);
 
     // Pull the results sheet to its top snap (92% of the screen).
-    await tester.drag(find.text('Signal (base → you)'), const Offset(0, -700));
+    await tester.drag(
+        find.byKey(const ValueKey('layer-signal')), const Offset(0, -700));
     await _settle(tester);
 
     // Hide one session: the map refits to the other.
-    await tester.tap(find.byType(CheckboxListTile).first);
+    await tester.tap(find.byType(SessionShowKey).first);
     await _settle(tester);
 
     final after = _camera(tester).zoom;
@@ -167,7 +174,9 @@ void main() {
       final mapId = await db.createCoverageMap(
           name: 'Map', baseNodeId: node, baseLat: _baseLat, baseLon: _baseLon);
       final sid = await db.createSession(
-          coverageMapId: mapId, loraPreset: 'MEDIUM_FAST', packetAirtimeMs: 300);
+          coverageMapId: mapId,
+          loraPreset: 'MEDIUM_FAST',
+          packetAirtimeMs: 300);
       var t = DateTime(2026, 10, 1, 12);
       // Ten beacons heard, every other sequence number missed: 10 of 19.
       // Readings 30 m apart, so the farthest one has a neighbour.
@@ -194,31 +203,28 @@ void main() {
     }))!;
     addTearDown(() => tester.runAsync(env.$1.close));
     await _open(tester, (env.$1, env.$2));
-    await tester.drag(find.text('Signal (base → you)'), const Offset(0, -700));
+    await tester.drag(
+        find.byKey(const ValueKey('layer-signal')), const Offset(0, -700));
     await _settle(tester);
 
     expect(find.textContaining('Medium Fast'), findsWidgets);
-    final stats =
-        tester.widget<Text>(find.byKey(ValueKey('session-stats-${env.$3}')));
-    final spans = <TextSpan>[];
-    stats.textSpan!.visitChildren((s) {
-      if (s is TextSpan) spans.add(s);
-      return true;
-    });
-    final plain = stats.textSpan!.toPlainText();
-    expect(plain, contains('Base heard 53 %'));
-    expect(plain, contains('Farthest '));
-    expect(plain, contains('10 readings'));
-    final bold = [
-      for (final s in spans)
-        if (s.style?.fontWeight == FontWeight.w700) s.text,
-    ];
-    expect(bold, hasLength(2));
-    expect(bold.first, '53 %');
+    // Base heard and farthest lead the readout tiles, then time and
+    // readings.
+    final stats = find.byKey(ValueKey('session-stats-${env.$3}'));
+    final tiles = tester
+        .widgetList<ReadoutTile>(
+            find.descendant(of: stats, matching: find.byType(ReadoutTile)))
+        .toList();
+    expect([for (final t in tiles) t.label],
+        ['Base heard', 'Farthest', 'Time', 'Readings']);
+    expect(tiles[0].value, '53');
+    expect(tiles[0].unit, '%');
+    expect(tiles[3].value, '10');
     await _dispose(tester);
   });
 
-  testWidgets('Compare is a labelled button; export and saved comparisons '
+  testWidgets(
+      'Compare is a labelled button; export and saved comparisons '
       'are text items in the menu', (tester) async {
     final env = await _env(tester);
     await _open(tester, env);

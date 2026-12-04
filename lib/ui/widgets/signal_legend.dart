@@ -11,7 +11,8 @@ import '../../providers.dart';
 import '../../utils/constants.dart';
 import '../../utils/link_margin.dart';
 import '../../utils/signal_color_mapper.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/live/live_chrome.dart';
 
 /// Preference: the Live tab legend is collapsed to a single chip.
 const prefLegendCollapsed = 'signal_legend_collapsed';
@@ -31,8 +32,8 @@ final signalLevels = [
     (b.label, b.colourMarginDb, dbm),
 ];
 
-/// Small key for the dot colours on the Live map: swatch plus a word, so
-/// colour is not the only cue. Tap to collapse or expand.
+/// Small printed key for the dot colours on the Live map: swatch plus a
+/// word, so colour is not the only cue. Tap to collapse or expand.
 class SignalLegend extends ConsumerStatefulWidget {
   /// Explain the two dot sizes. Only when a relayed (small) dot is on the
   /// map; with relaying off the note would describe something not shown.
@@ -66,8 +67,7 @@ class _SignalLegendState extends ConsumerState<SignalLegend> {
   Widget build(BuildContext context) {
     final rssi = _prefs.getString(AppConstants.prefColorMetric) == 'rssi';
     final title = rssi ? 'RSSI' : 'Margin';
-    final theme = Theme.of(context);
-    final chrome = theme.mapChrome;
+    final c = PanelColors.of(context);
     return Semantics(
       button: true,
       label: _collapsed
@@ -78,63 +78,77 @@ class _SignalLegendState extends ConsumerState<SignalLegend> {
         onTap: _toggle,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Align(
             alignment: Alignment.centerLeft,
             widthFactor: 1,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: chrome.panel,
+            child: LiveStrip(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
               child: _collapsed
                   ? Row(mainAxisSize: MainAxisSize.min, children: [
-                      for (final l in signalLevels) _swatch(l, rssi, chrome),
+                      Text(title.toUpperCase(),
+                          style: PanelText.silkscreen(context)
+                              .copyWith(fontSize: 9.5, letterSpacing: 1.6)),
+                      const SizedBox(width: 8),
+                      for (final l in signalLevels) _swatch(l, rssi, c),
                       const SizedBox(width: 6),
-                      Icon(Icons.expand_less,
-                          size: 16, color: chrome.onOverlayMuted),
+                      Icon(Icons.expand_less, size: 16, color: c.silkscreen),
                     ])
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Title above, the four levels in one row: a
-                        // wrapped fourth item looked like an afterthought.
+                        // Title above, the four levels in two rows of two
+                        // (Andy 2026-11-10: one row of four was shrunk to
+                        // fit beside the Session button and read far too
+                        // small). Still scales down at a huge text size.
                         Text(title.toUpperCase(),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                                color: chrome.onOverlayMuted,
-                                letterSpacing: 1.2)),
-                        const SizedBox(height: 3),
-                        // Two rows of two at full size (Andy 2026-11-10:
-                        // one row of four was shrunk to fit beside the
-                        // Session button and read far too small). Still
-                        // scales down if a huge text size needs it.
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Table(
-                            defaultColumnWidth: const IntrinsicColumnWidth(),
-                            defaultVerticalAlignment:
-                                TableCellVerticalAlignment.middle,
-                            children: [
-                              for (var r = 0; r < signalLevels.length; r += 2)
-                                TableRow(children: [
-                                  for (var i = r; i < r + 2; i++)
-                                    i < signalLevels.length
-                                        ? Padding(
-                                            padding: EdgeInsets.only(
-                                                right: i == r ? 14 : 0,
-                                                top: r == 0 ? 0 : 3),
-                                            child:
-                                                _item(i, rssi, theme, chrome),
-                                          )
-                                        : const SizedBox.shrink(),
-                                ]),
-                            ],
-                          ),
-                        ),
+                            style: PanelText.silkscreen(context)
+                                .copyWith(fontSize: 9.5, letterSpacing: 1.8)),
+                        const SizedBox(height: 4),
+                        // Two columns where they fit, else one, so the
+                        // words stay full size on a narrow phone.
+                        LayoutBuilder(builder: (context, box) {
+                          final cols = box.maxWidth >=
+                                  MediaQuery.textScalerOf(context).scale(250)
+                              ? 2
+                              : 1;
+                          return FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Table(
+                              defaultColumnWidth: const IntrinsicColumnWidth(),
+                              defaultVerticalAlignment:
+                                  TableCellVerticalAlignment.middle,
+                              children: [
+                                for (var r = 0;
+                                    r < signalLevels.length;
+                                    r += cols)
+                                  TableRow(children: [
+                                    for (var i = r; i < r + cols; i++)
+                                      i < signalLevels.length
+                                          ? Padding(
+                                              padding: EdgeInsets.only(
+                                                  right: i == r && cols > 1
+                                                      ? 14
+                                                      : 0,
+                                                  top: r == 0 ? 0 : 4),
+                                              child: _item(i, rssi, c),
+                                            )
+                                          : const SizedBox.shrink(),
+                                  ]),
+                              ],
+                            ),
+                          );
+                        }),
                         if (widget.showRelayedNote)
-                          Text('Large dot: direct · Small dot: relayed',
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: chrome.onOverlayMuted)),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                                'Large dot: direct · Small dot: relayed',
+                                style: PanelText.body(context, color: c.muted)
+                                    .copyWith(fontSize: 11.5)),
+                          ),
                       ],
                     ),
             ),
@@ -145,39 +159,38 @@ class _SignalLegendState extends ConsumerState<SignalLegend> {
   }
 
   /// Swatch, name and (margin mode) dB edges of level [i].
-  Widget _item(int i, bool rssi, ThemeData theme, MapChrome chrome) {
+  Widget _item(int i, bool rssi, PanelColors c) {
     final l = signalLevels[i];
-    final text = theme.textTheme.bodyMedium;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _swatch(l, rssi, chrome),
+        _swatch(l, rssi, c),
         const SizedBox(width: 4),
-        Text(l.$1,
-            style: text?.copyWith(
-                color: chrome.onOverlay, fontWeight: FontWeight.w600)),
+        Text(l.$1.toUpperCase(), style: PanelText.legend(context, size: 12)),
         // dB edges in margin mode; RSSI has none.
         if (!rssi) ...[
-          const SizedBox(width: 4),
+          const SizedBox(width: 5),
           Text(MarginBand.values[i].shortRange,
-              style: text?.copyWith(color: chrome.onOverlayMuted)),
+              style: PanelText.silkscreen(context)
+                  .copyWith(fontSize: 11, letterSpacing: 0.4)),
         ],
       ],
     );
   }
 
-  Widget _swatch((String, double, int) level, bool rssi, MapChrome chrome) {
+  /// The band's colour as a round lamp (the map's dots are round).
+  Widget _swatch((String, double, int) level, bool rssi, PanelColors c) {
     final color = rssi
         ? SignalColorMapper.fromRssi(level.$3)
         : SignalColorMapper.fromMargin(level.$2);
     return Container(
-      width: 16,
-      height: 16,
-      margin: const EdgeInsets.only(right: 2),
+      width: 14,
+      height: 14,
+      margin: const EdgeInsets.only(right: 3),
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        border: Border.all(color: chrome.onOverlayMuted, width: 1),
+        border: Border.all(color: c.keyEdge, width: 1),
       ),
     );
   }

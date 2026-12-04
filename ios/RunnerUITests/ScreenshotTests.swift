@@ -32,16 +32,15 @@ final class ScreenshotTests: XCTestCase {
     app.terminate()
   }
 
+  /// The 1.1 store set: Survey first, then the Link test.
   func testScreenshots() {
-    capture("map", as: "01-live-map")
-    capture("charts", as: "02-live-charts")
-    capture("coverage", as: "03-signal-map", wait: 45)
-    capture("pings", as: "04-pings-map", wait: 75)
-    capture("radio", as: "05-node-setup", wait: 8)
+    capture("network-live", as: "01-survey-live", wait: 45)
+    capture("network", as: "02-survey-map", wait: 45)
+    // The Link test's maps are on Terrain (the demo's saved map style).
+    capture("map", as: "03-link-test-live")
+    capture("coverage", as: "04-signal-map", wait: 45)
+    capture("session", as: "05-session-details", wait: 12)
     capture("report-compare", as: "06-field-report", wait: 20)
-    // Last of the default set: it leaves the map on Terrain for later
-    // launches.
-    capture("terrain", as: "07-terrain-map", wait: 60)
   }
 
   /// The test mesh and Network Mode screens. Their launches keep the

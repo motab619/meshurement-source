@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/radio/mesh_radio.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// Oldest firmware that supports everything the app relies on (PKI direct
 /// messages, key exchange for pings).
@@ -70,18 +70,33 @@ class _RadioFirmwareLineState extends State<RadioFirmwareLine> {
         final version = snap.data?.firmwareVersion ?? '';
         if (version.isEmpty) return const SizedBox.shrink();
         final protocol = snap.data?.protocol ?? RadioProtocol.meshtastic;
-        final theme = Theme.of(context);
+        final c = PanelColors.of(context);
+        final old = firmwareTooOld(version, protocol: protocol);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Firmware $version'),
-            if (firmwareTooOld(version, protocol: protocol))
+            // The version as a mono readout; a lamp flags an old one.
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: Text('Firmware $version',
+                    style: PanelText.forNumber(
+                        PanelText.value(context,
+                                size: 13, color: old ? c.fix : c.display)
+                            .copyWith(fontWeight: FontWeight.w400),
+                        version)),
+              ),
+              if (old) ...[
+                const SizedBox(width: 6),
+                KeyLed(on: true, color: c.fix),
+              ],
+            ]),
+            if (old)
               Text(
                   protocol == RadioProtocol.meshcore
                       ? meshCoreFirmwareWarning
                       : firmwareWarning,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.status.warning)),
+                  style: PanelText.body(context, color: c.fix)
+                      .copyWith(fontSize: 12.5)),
           ],
         );
       },

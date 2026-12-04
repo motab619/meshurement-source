@@ -469,6 +469,52 @@ class MeshCorePresets {
     vietnamDeprecated,
   ];
 
+  /// What a MeshCore companion runs out of the box or after a factory
+  /// reset: the firmware's build defaults (`platformio.ini` LORA_FREQ
+  /// 869.618, LORA_BW 62.5, LORA_SF 8; `MyMesh.h` LORA_CR 5 in
+  /// meshcore-dev/MeshCore companion-v1.18.0). No community preset uses
+  /// this combination (EU/UK Narrow is 4/8), so a node on it has not been
+  /// given a region yet: 869.618 MHz is illegal in the Americas.
+  static bool isFirmwareDefault({
+    required int frequencyKHz,
+    required int bandwidthHz,
+    required int spreadingFactor,
+    required int codingRate,
+  }) =>
+      (frequencyKHz - 869618).abs() <= 1 &&
+      (bandwidthHz - 62500).abs() <= 1 &&
+      spreadingFactor == 8 &&
+      codingRate == 5;
+
+  /// The community preset for the phone's country ([countryCode], ISO
+  /// 3166 alpha-2), as a first pick for a new node; USA when unknown
+  /// (the Meshtastic region guess does the same).
+  static MeshCorePreset guessFor(String? countryCode) {
+    final cc = countryCode?.toUpperCase();
+    return switch (cc) {
+      'CA' => canada,
+      'AU' => australia,
+      'NZ' => newZealandNarrow,
+      'BR' => brazil,
+      'CR' => costaRica,
+      'VN' => vietnamNarrow,
+      'CZ' => czechNarrow,
+      'HU' => hungary,
+      'NL' => netherlands,
+      'PT' => portugal868,
+      'SK' => slovakia,
+      'CH' => switzerland,
+      _ when cc != null && _europe.contains(cc) => euUkNarrow,
+      _ => usa,
+    };
+  }
+
+  static const _europe = {
+    'AT', 'BE', 'BG', 'HR', 'CY', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', //
+    'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'PL', 'RO', 'SI', 'ES', 'SE', //
+    'GB', 'NO', 'IS', 'LI',
+  };
+
   /// The preset with [id], or null.
   static MeshCorePreset? byId(String id) {
     for (final p in all) {

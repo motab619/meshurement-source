@@ -572,6 +572,27 @@ class MeshCoreCommands {
   static Uint8List sendStatusRequest(Uint8List publicKey) =>
       _cmdWithKey(MeshCoreCmd.sendStatusReq, publicKey);
 
+  /// CMD_SEND_CONTROL_DATA with a NODE_DISCOVER_REQ (docs/design/meshcore.md
+  /// §11): `[55][flags 0x80 | prefix_only][filter][tag u32][since u32]`
+  /// (companion MyMesh.cpp:2015-2022, repeater MyMesh.cpp:789-817). The
+  /// companion sends it zero-hop; repeaters in direct range answer
+  /// zero-hop. [prefixOnly] asks for an 8-byte key prefix instead of the
+  /// whole key (shorter answers on air); [filter] is a bit per node type,
+  /// repeaters by default. `since` 0 = every repeater. Replies OK.
+  static Uint8List discoverRepeaters({
+    required int tag,
+    bool prefixOnly = true,
+    int filter = 1 << MeshCoreAdvType.repeater,
+  }) {
+    final w = _Writer()
+      ..u8(MeshCoreCmd.sendControlData)
+      ..u8(MeshCoreDiscover.request | (prefixOnly ? 1 : 0))
+      ..u8(filter)
+      ..u32(tag)
+      ..u32(0);
+    return w.take();
+  }
+
   /// CMD_SEND_SELF_ADVERT: `[7][1 = flood | 0 = zero hop]`
   /// (MyMesh.cpp:1297-1316).
   static Uint8List sendSelfAdvert({bool flood = false}) =>

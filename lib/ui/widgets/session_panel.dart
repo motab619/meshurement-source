@@ -10,44 +10,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/database/app_database.dart';
 import '../../data/radio/mesh_radio.dart';
 import '../../providers.dart';
-import '../../services/airtime_model.dart';
 import '../../services/base_node.dart';
-import '../../services/diag_log.dart';
-import '../../services/live_activity_service.dart';
 import '../../services/gps_service.dart';
 import '../../services/pro_entitlement.dart';
-import '../../services/radio_profile_service.dart';
 import '../../services/radio_roles.dart';
 import '../../services/rig_math.dart';
 import '../../services/session_manager.dart';
-import '../../services/session_radio_settings.dart';
-import '../protocol_text.dart';
 import '../screens/guided/guided_test_flow.dart';
 import '../screens/pro_paywall_screen.dart';
-import '../theme/app_theme.dart';
 import '../../utils/constants.dart';
 import '../../utils/user_errors.dart';
 import 'airtime_explainer.dart';
 import 'beacon_status.dart';
-import 'pro_tag.dart';
-import 'session_stats_grid.dart';
-import 'relay_path_summary.dart';
-import 'session_verdict.dart';
 import 'session_radios.dart';
 import '../screens/radio_setup_screen.dart';
 import '../screens/rig_profiles_screen.dart';
 import 'create_map_dialog.dart';
-import 'field_report/field_report_sheet.dart';
 import 'get_started_card.dart' show onLastGetStartedStep;
 import '../../utils/app_info.dart';
-import '../../utils/platform_text.dart';
 import '../screens/base_logger_screen.dart';
-import '../../data/radio/hop_probe.dart' show ProbeMode;
-import '../../services/base_logger_providers.dart';
-import '../../data/database/network_queries.dart';
 import 'network/network_providers.dart';
-import 'network/network_recording_summary.dart';
 import 'network/network_start_form.dart';
+import 'connection_banner.dart' show showConnectDialog;
+import '../live/details/end_session.dart' show endedSessionIdProvider;
+import '../live/details/ended_session_report.dart';
+import '../live/details/live_details_content.dart';
+import '../../services/live/live_mode.dart' show chosenStartModeProvider;
+import '../panel/panel.dart';
+import '../panel_screens/start/node_lcd.dart';
+import '../panel_screens/start/start_kit.dart';
 
 /// Sessions of a map, newest first (for the "earlier sessions used another
 /// base" note).
@@ -85,13 +76,34 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
   /// Why the last Start Session tap failed (shown under the button).
   String? _startError;
 
-  /// The session just ended here: the start form offers its field report
-  /// until a new session starts or the offer is closed.
-  int? _endedSessionId;
+  /// The start form's mode: Link test (our base node on MeshTest) or
+  /// Survey (listen to the mesh, `NetworkStartForm`). Kept apart (D5);
+  /// the shared [chosenStartModeProvider] (remembered in
+  /// [startModePrefKey]), so the Live screen and the panel agree.
+  bool get _networkMode =>
+      ref.watch(chosenStartModeProvider) == StartMode.survey;
 
-  /// The start form's mode: Base (our base node on MeshTest) or Network
-  /// (listen to the mesh, `NetworkStartForm`). Kept apart (D5).
-  bool _networkMode = false;
+  /// What the node can do right now, for the Ready block and the mode the
+  /// panel opens on.
+  StartSuggestion _suggestion() {
+    final radio = ref.read(meshRadioProvider);
+    final connected = ref.read(meshLinkStateProvider).valueOrNull ==
+        RadioConnectionState.ready;
+    final roles = ref.read(radioRolesProvider);
+    final myNum = radio.myNodeId;
+    final baseNum = _chosenBaseNum;
+    return suggestStart(
+      connected: connected,
+      onPublicChannel: connected && radio.onPublicChannel,
+      baseKnown: baseNum != null,
+      onBase: connected &&
+          myNum != null &&
+          (baseNum == myNum || roles.roleOfNode(myNum) == RadioRole.base),
+    );
+  }
+
+  /// The hardware profile pickers are open (folded until asked for).
+  bool _showRigs = false;
 
   @override
   void dispose() {
@@ -114,63 +126,61 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(activeSessionProvider).valueOrNull;
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
+
+    // Recording: the one live details view (live view 1.1), the same
+    // content the Live screen's details sheet shows.
+    if (session != null) {
+      if (widget.docked) return LiveDetailsContent(onClose: widget.onClose);
+      return DraggableScrollableSheet(
+        initialChildSize: 0.5,
+        minChildSize: 0.3,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (context, scrollController) =>
+            LiveDetailsContent(scrollController: scrollController),
+      );
+    }
 
     Widget content(ScrollController? scrollController) {
-      final list = ListView(
+      // Not a lazy ListView: the whole start flow is two panels, and the
+      // procedure under the mode panel must exist even below the fold.
+      return SingleChildScrollView(
         controller: scrollController,
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (widget.docked)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Session Controls',
-                    style: theme.textTheme.titleLarge,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!widget.docked)
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.hairline,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                IconButton(
-                  key: const ValueKey('session-panel-close'),
-                  tooltip: 'Close',
-                  icon: const Icon(Icons.close),
-                  onPressed: widget.onClose,
-                ),
-              ],
-            )
-          else ...[
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.outline,
-                  borderRadius: BorderRadius.circular(2),
-                ),
               ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Silkscreen('Start a test',
+                      key: ValueKey('session-panel-title')),
+                ),
+                if (widget.docked)
+                  IconButton(
+                    key: const ValueKey('session-panel-close'),
+                    tooltip: 'Close',
+                    icon: Icon(Icons.close, color: c.silkscreen),
+                    onPressed: widget.onClose,
+                  ),
+              ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Session Controls',
-              style: theme.textTheme.titleLarge,
-            ),
-          ],
-          const SizedBox(height: 16),
-          if (session != null)
-            ..._activeSession(context, session)
-          else
+            const SizedBox(height: 10),
             ..._startForm(context),
-        ],
-      );
-      if (session == null) return list;
-      // While recording, End session is pinned to the sheet's bottom
-      // edge, visible at any sheet height and scroll position (new-user
-      // walkthrough 2026-11-08: it was below the fold at half height).
-      return Column(
-        children: [
-          Expanded(child: list),
-          _endSessionBar(context),
-        ],
+          ],
+        ),
       );
     }
 
@@ -184,476 +194,28 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
     );
   }
 
-  Widget _endSessionBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = theme.status;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border:
-            Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('end-session'),
-              style: FilledButton.styleFrom(
-                backgroundColor: status.danger,
-                foregroundColor: status.onDanger,
-              ),
-              onPressed: _busy ? null : _confirmEndSession,
-              icon: const Icon(Icons.stop),
-              label: const Text('End session'),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   // ─── Status lines ────────────────────────────────────
 
   Widget _statusLine(String text,
       {bool problem = false, Key? key, Color? color}) {
-    final theme = Theme.of(context);
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        text,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: color ??
-              (problem
-                  ? theme.status.warning
-                  : theme.colorScheme.onSurfaceVariant),
-        ),
-      ),
-    );
-  }
-
-  /// Whether a base logger answers the pings (two-way probe), in words;
-  /// with "Direct only" on and no logger, that it can't work.
-  Widget? _probeModeLine() {
-    final mode = ref.watch(probeModeProvider);
-    final directOnly = ref.watch(probeDirectOnlyProvider);
-    final status = context.status;
-    return switch (mode) {
-      null => null,
-      ProbeMode.detecting => _statusLine(
-          'Looking for a base logger…',
-          key: const ValueKey('probe-mode'),
-        ),
-      ProbeMode.hop => _statusLine(
-          'Base logger answering: each ping shows out (you → base) and '
-          'back (base → you)${directOnly ? ', direct only' : ''}.',
-          key: const ValueKey('probe-mode'),
-          color: status.ok,
-        ),
-      ProbeMode.classic => _statusLine(
-          directOnly
-              ? 'No base logger answering. Direct only needs one: with a '
-                  'bare base node, pings may still go through a relay (the '
-                  'firmware ignores hop limit 0 on a ping that asks for a '
-                  'receipt).'
-              : 'No base logger answering: pings measure the round trip. '
-                  'Start "Be the base logger" on a device at the base to '
-                  'see both directions.',
-          key: const ValueKey('probe-mode'),
-          problem: directOnly,
-        ),
-    };
+    final c = PanelColors.of(context);
+    return PanelLine(text,
+        key: key, color: color ?? (problem ? c.fix : c.muted));
   }
 
   GpsState get _gps =>
       ref.watch(gpsStatusProvider).valueOrNull ??
       ref.read(gpsServiceProvider).state;
 
-  /// "GPS: fix ±5 m" green within 10 m, amber looser, red without a fix.
-  Widget _gpsLine() {
-    final gps = _gps;
-    final line = gpsStatusLine(gps);
-    return _statusLine(line.text,
-        problem: line.problem,
-        color: gpsStateColor(context.status, gps),
-        key: const ValueKey('gps-status'));
-  }
-
-  /// What the out-of-range monitor did this session, e.g.
-  /// "Range: out 12:32 → back 12:37", so a missed alert still shows.
-  Widget? _rangeEventsLine() {
-    final events = ref.watch(rangeEventsProvider).valueOrNull ?? const [];
-    final shown = events
-        .where((e) =>
-            e.state == RangeState.outOfRange ||
-            e.state == RangeState.radioLost ||
-            e.state == RangeState.inRange)
-        .toList();
-    // Skip the initial "in range" — only transitions worth knowing about.
-    if (shown.isEmpty || shown.every((e) => e.state == RangeState.inRange)) {
-      return null;
-    }
-    String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:'
-        '${t.minute.toString().padLeft(2, '0')}';
-    final parts = <String>[];
-    for (final e in shown) {
-      final word = switch (e.state) {
-        RangeState.outOfRange => 'out',
-        RangeState.radioLost => 'Bluetooth lost',
-        RangeState.inRange => parts.isEmpty ? null : 'back',
-        RangeState.unknown => null,
-      };
-      if (word != null) parts.add('$word ${hm(e.at.toLocal())}');
-    }
-    final tail = parts.length > 6 ? parts.sublist(parts.length - 6) : parts;
-    final last = shown.last.state;
-    return _statusLine('Range: ${tail.join(' → ')}',
-        problem: last != RangeState.inRange);
-  }
-
-  /// Live Activity state, iOS only ([problem] from LiveActivityService).
-  Widget? _liveActivityLine() {
-    if (!LiveActivityService.deviceSupported) return null;
-    final problem = ref.watch(liveActivityProblemProvider).valueOrNull;
-    if (problem == null) {
-      return _statusLine('Live Activity: shows on the lock screen and '
-          'Dynamic Island once you leave the app.');
-    }
-    if (problem == 'pro') {
-      // No paywall unasked: a line saying what Pro adds, and a link.
-      return Row(
-        key: const ValueKey('live-activity-pro'),
-        children: [
-          Expanded(
-            child: _statusLine('Live Activity (the recording on the lock '
-                'screen and Dynamic Island) comes with ${AppInfo.proName}.'),
-          ),
-          TextButton(
-            onPressed: () =>
-                showProPaywall(context, feature: ProFeature.liveActivity),
-            child: const Text('See Pro'),
-          ),
-        ],
-      );
-    }
-    final text = switch (problem) {
-      'disabled' =>
-        'Live Activity is off for ${AppInfo.displayName}. Turn it on in '
-            'iOS Settings → ${AppInfo.displayName} → Live Activities, then start a new '
-            'session.',
-      'unsupported' =>
-        'Live Activity could not start (needs iOS 16.2 or later).',
-      'background' => 'Live Activity starts next time the app is in front.',
-      _ => 'Live Activity could not start '
-          '(${problem.startsWith('error: ') ? problem.substring(7) : problem}).',
-    };
-    return _statusLine(text, problem: true);
-  }
-
-  // ─── Recording ───────────────────────────────────────
-
-  List<Widget> _activeSession(BuildContext context, Session session) {
-    if (session.isNetwork) return [NetworkRecordingSummary(session: session)];
-    final maps = ref.watch(coverageMapsProvider).valueOrNull ?? const [];
-    final mapName = maps
-            .where((m) => m.id == session.coverageMapId)
-            .map((m) => m.name)
-            .firstOrNull ??
-        '';
-    final linkState = ref.watch(meshLinkStateProvider).valueOrNull;
-    final reconnectNotice = ref.watch(autoReconnectNoticeProvider);
-    final started = session.startedAt.toLocal();
-    final theme = Theme.of(context);
-    final status = theme.status;
-    // MeshCore: the ping is a trace, and it is also the base beacon.
-    final meshCore = sessionProtocol(session) == RadioProtocol.meshcore;
-    final gps = _gps;
-    final liveActivityProblem = LiveActivityService.deviceSupported &&
-        ref.watch(liveActivityProblemProvider).valueOrNull != null;
-
-    // Setup facts: known before the walk, so folded away (new-user
-    // walkthrough 2026-11-08: thirteen lines in one block).
-    final setup = <Widget>[
-      SessionRadios(baseNodeNum: _sessionBaseNum(session)),
-      const SizedBox(height: 6),
-      Text('Map: $mapName'),
-      if (RigSpec.decode(session.mobileRigJson) case final r?)
-        Text('Mobile hardware: ${r.name} (${formatGainDb(r.netGainDb)})'),
-      if (RigSpec.decode(session.baseRigJson) case final r?)
-        Text('Base hardware: ${r.name} (${formatGainDb(r.netGainDb)})'),
-      Text('Started: ${started.hour.toString().padLeft(2, '0')}:'
-          '${started.minute.toString().padLeft(2, '0')}'),
-      if (session.loraPreset.isNotEmpty)
-        Text('Range setting: ${anyPresetDisplayName(session.loraPreset)}'),
-      if (session.radioSettingsLine case final line when line.isNotEmpty)
-        Text(line),
-      Text(session.pingIntervalSec > 0
-          ? '${meshCore ? 'Checking the link to the base every ' : 'Pinging the base node every '}'
-              '${AppConstants.formatSeconds(session.pingIntervalSec)}'
-              '${session.pingIntervalSec < ref.read(sessionManagerProvider).recommendedPingIntervalSec() ? ' (faster than recommended)' : ''}'
-          : meshCore
-              ? 'Passive (no link checks)'
-              : 'Passive (no pings)'),
-      if (session.pingIntervalSec > 0 && session.packetAirtimeMs > 0)
-        Text('≈${session.packetAirtimeMs.round()} ms of airtime per '
-            '${meshCore ? 'check' : 'ping'}'),
-      if (!liveActivityProblem)
-        if (_liveActivityLine() case final line?) line,
-    ];
-
-    return [
-      Row(
-        children: [
-          Icon(Icons.fiber_manual_record, color: status.danger, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              session.name.isNotEmpty ? session.name : 'Recording',
-              style: theme.textTheme.titleMedium,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      SessionStatsGrid(session: session),
-      // Problems stay in view, under the numbers.
-      if (linkState != RadioConnectionState.ready)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            'Node not connected over Bluetooth — nothing is being '
-            'recorded until it reconnects.',
-            style: TextStyle(color: status.warning),
-          ),
-        ),
-      if (linkState != RadioConnectionState.ready && reconnectNotice != null)
-        _statusLine(reconnectNotice, problem: true),
-      if (session.pingIntervalSec > 0 &&
-          ref.watch(pingBlockedReasonProvider).valueOrNull != null)
-        _statusLine(
-            meshCore
-                ? 'Link checks paused: your node is on the public mesh '
-                    'settings. Run Node Setup to put it back on the private '
-                    'test frequency.'
-                : 'Pings paused: your node is on the public channel. Run '
-                    'Node Setup to put it back on the private test channel.',
-            problem: true),
-      if (!meshCore && session.pingIntervalSec > 0)
-        if (_probeModeLine() case final line?) line,
-      // The GPS cell says "No fix"; the line says why.
-      if (gps.status != GpsStatus.fix || gps.approximate) _gpsLine(),
-      BeaconAbsentNotice(sessionBeaconKind: session.beaconKind),
-      const BaseBeaconAgeNotice(),
-      if (_rangeEventsLine() case final line?) line,
-      if (liveActivityProblem)
-        if (_liveActivityLine() case final line?) line,
-      if (ref.watch(notificationsAllowedProvider).valueOrNull == false)
-        _statusLine('Notifications are off, so out-of-range alerts won\'t '
-            'reach the lock screen (${PlatformText.appNotifications}).'),
-      const SizedBox(height: 4),
-      _disclosure(
-        key: const ValueKey('session-setup'),
-        title: 'Setup',
-        subtitle: [
-          if (mapName.isNotEmpty) mapName,
-          if (session.loraPreset.isNotEmpty)
-            anyPresetDisplayName(session.loraPreset),
-        ].join(' · '),
-        children: setup,
-      ),
-    ];
-  }
-
-  /// A collapsed-by-default section (Setup, Hardware profiles).
-  Widget _disclosure({
-    required Key key,
-    required String title,
-    String subtitle = '',
-    bool initiallyExpanded = false,
-    required List<Widget> children,
-  }) {
-    final theme = Theme.of(context);
-    return Theme(
-      // No divider lines above and below the expanded tile.
-      data: theme.copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        key: key,
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: 8),
-        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        expandedAlignment: Alignment.centerLeft,
-        initiallyExpanded: initiallyExpanded,
-        title: Text(title, style: theme.textTheme.titleSmall),
-        subtitle: subtitle.isEmpty
-            ? null
-            : Text(subtitle,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        children: children,
-      ),
-    );
-  }
-
-  Future<void> _confirmEndSession() async {
-    final status = context.status;
-    final end = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('End session?'),
-        content: const Text('The session ends; its data is kept.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Continue session'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: status.danger,
-              foregroundColor: status.onDanger,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('End'),
-          ),
-        ],
-      ),
-    );
-    if (end == true && mounted) await _endSession();
-  }
-
-  Future<void> _endSession() async {
-    setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final service = ref.read(radioProfileServiceProvider);
-    final beaconOn = ref.read(radioRolesProvider).baseBeacon;
-    final meshCore =
-        ref.read(meshRadioProvider).protocol == RadioProtocol.meshcore;
-    final ending = ref.read(activeSessionProvider).valueOrNull;
-    final endingId = ending?.id;
-    // A network drive has no base: no base report, no beacon to stop.
-    final network = ending?.isNetwork ?? false;
-    try {
-      await ref.read(sessionManagerProvider).endSession();
-      if (mounted && !network) setState(() => _endedSessionId = endingId);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (network) return;
-    // The base keeps sending (airtime, battery) until told to stop. A
-    // pulled beacon (MeshCore) stops with the session.
-    if (!meshCore &&
-        beaconOn != null &&
-        beaconOn.kind != BeaconKind.none &&
-        beaconOn.kind != BeaconKind.trace &&
-        beaconOn.intervalSec > 0) {
-      _showTimed(
-        messenger,
-        SnackBar(
-          duration: const Duration(seconds: 12),
-          showCloseIcon: true,
-          content: const Text('The base is still sending its beacon.'),
-          action: SnackBarAction(
-            label: 'Stop beacon…',
-            onPressed: () => _confirmStopBaseBeacon(messenger, service),
-          ),
-        ),
-      );
-    }
-  }
-
-  /// Show [bar] and make sure it goes away after its duration. With an
-  /// action, Flutter keeps a snackbar up for ever when iOS accessibility
-  /// navigation is on (VoiceOver, Switch Control, Full Keyboard Access),
-  /// and a stuck "Stop it" bar covers the Settings rows.
-  void _showTimed(ScaffoldMessengerState? messenger, SnackBar bar) {
-    final shown = messenger?.showSnackBar(bar);
-    if (shown == null) return;
-    Future<void>.delayed(bar.duration, shown.close);
-  }
-
-  /// "Stop it" on a passing snackbar read like "dismiss this" and switched
-  /// the base's beacon off with one tap (bench, 2026-10-26: the next
-  /// sessions then ran with no beacon and nothing said so). Ask first.
-  Future<void> _confirmStopBaseBeacon(
-      ScaffoldMessengerState? messenger, RadioProfileService service) async {
-    final ctx = messenger?.context;
-    if (ctx == null || !ctx.mounted) return;
-    final stop = await showDialog<bool>(
-      context: ctx,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Stop the base beacon?'),
-        content: const Text(
-            'The base keeps sending its beacon until told to stop. Stopping '
-            'saves its battery and airtime, but the next session records '
-            'nothing from the base until the beacon is started again '
-            '(Node Setup, or the beacon card when connected to the base).'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep it on')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Stop beacon')),
-        ],
-      ),
-    );
-    if (stop == true) await _stopBaseBeacon(messenger, service);
-  }
-
-  /// Stop the base's beacon over a temporary connection to it. The error,
-  /// if any, stays up long enough to read and offers a retry (the usual
-  /// cause is the base being out of Bluetooth range).
-  Future<void> _stopBaseBeacon(
-      ScaffoldMessengerState? messenger, RadioProfileService service) async {
-    try {
-      await service.stopBaseBeacon();
-      messenger
-          ?.showSnackBar(const SnackBar(content: Text('Base beacon stopped.')));
-    } catch (e) {
-      DiagLog.instance.log('beacon', 'stop base beacon failed: $e');
-      _showTimed(
-        messenger,
-        SnackBar(
-          duration: const Duration(seconds: 15),
-          showCloseIcon: true,
-          content: Text('Couldn\'t stop the base beacon: ${userMessage(e)} '
-              'The phone needs to be within Bluetooth range of the base.'),
-          action: SnackBarAction(
-            label: 'Retry',
-            onPressed: () => _stopBaseBeacon(messenger, service),
-          ),
-        ),
-      );
-    }
-  }
-
-  /// Mesh node number of a recording session's base radio: its own, else
-  /// (sessions from before schema v8) its map's.
-  int? _sessionBaseNum(Session session) {
-    final maps = ref.watch(coverageMapsProvider).valueOrNull ?? const [];
-    final nodes = ref.watch(nodesProvider).valueOrNull ?? const [];
-    final localId = session.baseNodeId ??
-        maps
-            .where((m) => m.id == session.coverageMapId)
-            .map((m) => m.baseNodeId)
-            .firstOrNull;
-    return nodes.where((n) => n.id == localId).map((n) => n.nodeId).firstOrNull;
-  }
-
   /// The base radio the next session will use: the Radio Setup base, else
   /// the one picked by hand.
   int? get _chosenBaseNum =>
       ref.read(radioRolesProvider).nodeOf(RadioRole.base) ?? _pickedBaseNum;
 
-  /// Base radio row for the start form: the Radio Setup base read-only, or
-  /// (none set up) a warning and a picker of known radios.
-  Widget _baseRadioSection(MeshRadio radio) {
+  /// The base picker for when Node Setup recorded no base: known nodes,
+  /// grouped (your base, heard directly, others). Empty when none is known.
+  Widget? _basePicker(MeshRadio radio) {
     final roles = ref.watch(radioRolesProvider);
-    final setupBase = roles.nodeOf(RadioRole.base);
-    final status = context.status;
-    if (setupBase != null) return SessionRadios(baseNodeNum: setupBase);
-
     final nodes = ref.watch(nodesProvider).valueOrNull ?? const [];
     final mobileNum = roles.nodeOf(RadioRole.mobile);
     final options = buildBaseNodeOptions(
@@ -664,91 +226,69 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
       excludeNums: {if (mobileNum != null) mobileNum},
     );
     if (!options.any((o) => o.nodeNum == _pickedBaseNum)) _pickedBaseNum = null;
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SessionRadios(baseNodeNum: _pickedBaseNum),
-        // Only until a base is picked (A16 first run: the warning stayed
-        // under a picked base and sat on the field's floating label).
-        if (_pickedBaseNum == null) ...[
-          const SizedBox(height: 4),
-          Text(
-            'No base node set up — run Settings → Node Setup',
-            key: const ValueKey('no-setup-base'),
-            style: TextStyle(color: status.warning),
-          ),
-        ],
-        if (options.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          DropdownButtonFormField<int>(
-            key: ValueKey('base-pick-${options.length}'),
-            initialValue: _pickedBaseNum,
-            isExpanded: true,
-            itemHeight: null,
-            decoration: const InputDecoration(
-              labelText: 'Or pick the base node (the one that stays put)',
-            ),
-            // The closed field shows the name only: the menu entries' second
-            // line (id, last heard) spilled below the field's border.
-            selectedItemBuilder: (context) => [
-              for (final (i, o) in options.indexed) ...[
-                if (i == 0 || options[i - 1].group != o.group)
-                  const SizedBox.shrink(),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(o.label,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ],
-            ],
-            items: [
-              for (final (i, o) in options.indexed) ...[
-                if (i == 0 || options[i - 1].group != o.group)
-                  DropdownMenuItem<int>(
-                    enabled: false,
-                    child: Text(
-                      switch (o.group) {
-                        BaseNodeGroup.yourBase => 'YOUR BASE',
-                        BaseNodeGroup.direct => 'HEARD DIRECTLY',
-                        BaseNodeGroup.other => 'OTHER NODES ON THE MESH',
-                      },
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ),
-                // Two lines, not one wrapped one: on a phone every entry
-                // ("Name  (SHRT · !id · direct · 22d ago)") broke mid-detail
-                // and the menu read as a wall of text (first run on the A16).
-                DropdownMenuItem(
-                  value: o.nodeNum,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(o.label,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        if (o.detail.isNotEmpty)
-                          Text(
-                            o.detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-            onChanged: (v) => setState(() => _pickedBaseNum = v),
+    if (options.isEmpty) return null;
+    final c = PanelColors.of(context);
+    return DropdownButtonFormField<int>(
+      key: ValueKey('base-pick-${options.length}'),
+      initialValue: _pickedBaseNum,
+      isExpanded: true,
+      itemHeight: null,
+      decoration: const InputDecoration(
+        labelText: 'Or pick the base node (the one that stays put)',
+      ),
+      // The closed field shows the name only: the menu entries' second
+      // line (id, last heard) spilled below the field's border.
+      selectedItemBuilder: (context) => [
+        for (final (i, o) in options.indexed) ...[
+          if (i == 0 || options[i - 1].group != o.group)
+            const SizedBox.shrink(),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(o.label, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ],
       ],
+      items: [
+        for (final (i, o) in options.indexed) ...[
+          if (i == 0 || options[i - 1].group != o.group)
+            DropdownMenuItem<int>(
+              enabled: false,
+              child: Text(
+                switch (o.group) {
+                  BaseNodeGroup.yourBase => 'YOUR BASE',
+                  BaseNodeGroup.direct => 'HEARD DIRECTLY',
+                  BaseNodeGroup.other => 'OTHER NODES ON THE MESH',
+                },
+                style: PanelText.silkscreen(context, color: c.muted),
+              ),
+            ),
+          // Two lines, not one wrapped one: on a phone every entry
+          // ("Name  (SHRT · !id · direct · 22d ago)") broke mid-detail
+          // and the menu read as a wall of text (first run on the A16).
+          DropdownMenuItem(
+            value: o.nodeNum,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(o.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (o.detail.isNotEmpty)
+                    Text(
+                      o.detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PanelText.body(context, color: c.muted)
+                          .copyWith(fontSize: 12),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+      onChanged: (v) => setState(() => _pickedBaseNum = v),
     );
   }
 
@@ -779,55 +319,212 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
         'Earlier sessions on this map used $label. Comparisons across '
         'sessions assume the same base position.',
         key: const ValueKey('base-mismatch'),
-        style: TextStyle(color: context.status.warning),
+        style: PanelText.body(context, color: PanelColors.of(context).fix),
       ),
     );
   }
 
   // ─── Start form ──────────────────────────────────────
 
-  /// Base / Network, at the top of the start form.
-  Widget _modeSwitch() => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: SegmentedButton<bool>(
-          key: const ValueKey('session-mode'),
-          segments: const [
-            ButtonSegment(
-                value: false,
-                icon: Icon(Icons.cell_tower),
-                label: Text('Base')),
-            ButtonSegment(
-                value: true, icon: Icon(Icons.hub), label: Text('Network')),
+  void _setMode(StartMode mode) =>
+      ref.read(chosenStartModeProvider.notifier).choose(mode);
+
+  /// The mode panel: what the connected node is on (LCD), F1 Survey /
+  /// F2 Link test, and F3 Plan a test (the guided test).
+  Widget _modePanel() {
+    final linkReady = ref.watch(meshLinkStateProvider).valueOrNull ==
+        RadioConnectionState.ready;
+    final isPro = ref.watch(isProProvider).valueOrNull ??
+        ref.read(proEntitlementProvider).isPro;
+    final survey = _networkMode;
+    return PanelSurface(
+      key: const ValueKey('start-mode-panel'),
+      headerLeft: AppInfo.displayName,
+      headerRight: linkReady ? 'Node · Live' : 'Node · Off',
+      footer: 'Select a mode, then follow the checklist',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          gutter(const NodeLcd()),
+          const SizedBox(height: 16),
+          ..._readyBlock(),
+          gutter(const Silkscreen('Mode')),
+          const SizedBox(height: 10),
+          gutter(KeyedSubtree(
+            key: const ValueKey('session-mode'),
+            child: PanelKeyRow(keys: [
+              PanelKey(
+                key: const ValueKey('session-mode-survey'),
+                legend: 'F1',
+                title: 'Survey',
+                description: 'Map a mesh. Drive and log every node you hear.',
+                selected: survey,
+                onPressed: () => _setMode(StartMode.survey),
+              ),
+              PanelKey(
+                key: const ValueKey('session-mode-link'),
+                legend: 'F2',
+                title: 'Link test',
+                description:
+                    'Test your own link. Base and mobile, private channel.',
+                selected: !survey,
+                onPressed: () => _setMode(StartMode.linkTest),
+              ),
+            ]),
+          )),
+          const SizedBox(height: 12),
+          // The guided test, a full key like the two modes and under the
+          // same name as on the Coverage tab. Pro: tagged for a free user.
+          gutter(PanelKey(
+            key: const ValueKey('guided-test-row'),
+            legend: 'F3',
+            title: 'Plan a test',
+            description: 'Compare antennas, range settings or nodes. '
+                'The app walks you through each step.',
+            trailing: isPro ? null : const PanelTag('Pro'),
+            onPressed: () => GuidedTestFlow.open(context, mapId: _mapId),
+          )),
+        ],
+      ),
+    );
+  }
+
+  /// "Ready now": what is set up, in one sentence, and the one key that
+  /// starts it. Empty when nothing can start yet without a choice (the
+  /// procedure below then says what to fix).
+  List<Widget> _readyBlock() {
+    ref.watch(meshLinkStateProvider);
+    ref.watch(radioRolesProvider);
+    final suggestion = _suggestion();
+    final radio = ref.read(meshRadioProvider);
+    final c = PanelColors.of(context);
+    Widget block(String sentence, {Widget? action, Color? color}) =>
+        KeyedSubtree(
+          key: const ValueKey('start-ready'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              gutter(const Silkscreen('Ready now')),
+              const SizedBox(height: 8),
+              gutter(PanelLine(sentence,
+                  key: const ValueKey('start-ready-line'), color: color)),
+              if (action != null) ...[
+                const SizedBox(height: 10),
+                gutter(action),
+              ],
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+    switch (suggestion) {
+      case StartSuggestion.connect:
+        return const [];
+      case StartSuggestion.onBase:
+        return [
+          block(
+              'This is your base node. Connect to the node you carry to '
+              'start a link test.',
+              color: c.fix),
+        ];
+      case StartSuggestion.setUpNodes:
+        return [
+          block(
+            'No base node yet. Set up a base and a mobile for a link test, '
+            'or choose Survey to map a mesh.',
+            action: Align(
+              alignment: Alignment.centerLeft,
+              child: PanelButton(
+                key: const ValueKey('start-ready-setup'),
+                label: 'Open Node Setup',
+                onPressed: _openRadioSetup,
+              ),
+            ),
+          ),
+        ];
+      case StartSuggestion.survey:
+        if (!_networkMode) {
+          return [
+            block(
+              'Your node is on a mesh\'s own channel. It can survey that '
+              'mesh now; a link test needs your private test channel.',
+              action: Align(
+                alignment: Alignment.centerLeft,
+                child: PanelButton(
+                  key: const ValueKey('start-ready-survey'),
+                  label: 'Survey this mesh',
+                  onPressed: () => _setMode(StartMode.survey),
+                ),
+              ),
+            ),
+          ];
+        }
+        return [
+          block('Your node is on a mesh\'s own channel: ready to survey it. '
+              'Check the list below and start the drive.'),
+        ];
+      case StartSuggestion.linkTest:
+        final maps = ref.watch(baseMapsProvider);
+        final mapId = maps.any((m) => m.id == _mapId)
+            ? _mapId
+            : (maps.isNotEmpty ? maps.last.id : null);
+        if (mapId == null) {
+          return [
+            block('Base and mobile are set up for a link test. Make a map '
+                '(step 4) and it can start.'),
+          ];
+        }
+        final mapName = maps.firstWhere((m) => m.id == mapId).name;
+        final preset = radio.currentPreset;
+        final relays =
+            RadioRoles.relayHopsIn(ref.read(sharedPreferencesProvider));
+        final what = [
+          'Base and mobile are set up',
+          if (preset != null) ' on ${preset.displayName}',
+          if (relays > 0) ', with $relays ${relays == 1 ? 'relay' : 'relays'}',
+          '. One tap records a link test on "$mapName".',
+        ].join();
+        return [
+          block(
+            what,
+            action: RecKey(
+              key: const ValueKey('start-quick'),
+              label: 'Start link test',
+              onPressed: _busy
+                  ? null
+                  : () {
+                      setState(() => _mapId = mapId);
+                      _setMode(StartMode.linkTest);
+                      _startSession();
+                    },
+            ),
+          ),
+          if (radio.protocol != RadioProtocol.meshcore) ...[
+            gutter(PanelKeySecondary(
+              key: const ValueKey('start-add-relay'),
+              legend: '+',
+              title: relays > 0 ? 'Add another relay' : 'Add a relay',
+              onPressed: _openRadioSetup,
+            )),
+            const SizedBox(height: 16),
           ],
-          selected: {_networkMode},
-          onSelectionChanged: (v) => setState(() => _networkMode = v.first),
-        ),
-      );
+        ];
+    }
+  }
 
   List<Widget> _startForm(BuildContext context) {
-    if (_networkMode) return [_modeSwitch(), const NetworkStartForm()];
-    return [_modeSwitch(), ..._baseStartForm(context)];
+    return [
+      _modePanel(),
+      const SizedBox(height: 20),
+      if (_networkMode)
+        const NetworkStartForm()
+      else
+        ..._baseStartForm(context),
+    ];
   }
 
   List<Widget> _baseStartForm(BuildContext context) {
+    final c = PanelColors.of(context);
     final radio = ref.read(meshRadioProvider);
-    final guidedRow = ListTile(
-      key: const ValueKey('guided-test-row'),
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.route),
-      title: const Text('Guided test'),
-      subtitle: const Text('Say what you want to find out; the app plans the '
-          'walks and talks you through them.'),
-      // Guided tests are Pro: mark the row like "Plan a test".
-      trailing: (ref.watch(isProProvider).valueOrNull ??
-              ref.read(proEntitlementProvider).isPro)
-          ? const Icon(Icons.chevron_right)
-          : const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [ProTag(), Icon(Icons.chevron_right)],
-            ),
-      onTap: () => GuidedTestFlow.open(context, mapId: _mapId),
-    );
     final connected = ref.watch(meshLinkStateProvider).valueOrNull ==
         RadioConnectionState.ready;
     final public = connected && radio.onPublicChannel;
@@ -841,14 +538,9 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
         .read(sessionManagerProvider)
         .effectivePingIntervalSec(_pingIntervalSec);
     final prefs = ref.read(sharedPreferencesProvider);
-    final relaysAllowed =
-        SessionManager.relaysAllowedFor(prefs, radio.protocol);
-    final recommendedSec =
-        ref.read(sessionManagerProvider).recommendedPingIntervalSec();
     // "Direct only" is offered with relays in the test mesh (Meshtastic).
     final relays = RadioRoles.relayHopsIn(prefs);
     final directOnly = AppConstants.probeDirectOnly(prefs);
-    final status = context.status;
     // MeshCore: the ping is a trace, and it is also the base beacon.
     final meshCore = radio.protocol == RadioProtocol.meshcore;
 
@@ -857,252 +549,394 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
     final rigs = ref.watch(rigProfilesProvider).valueOrNull ?? const [];
     String rigName(int? id) =>
         rigs.where((r) => r.id == id).map((r) => r.name).firstOrNull ?? 'None';
-    final rigSummary = _mobileRigId == null && _baseRigId == null
-        ? 'Antennas and cables, for comparing setups'
+    final rigsChosen = _mobileRigId != null || _baseRigId != null;
+    final rigSummary = !rigsChosen
+        ? 'Antennas and cables, for comparing setups.'
         : 'Mobile: ${rigName(_mobileRigId)} · Base: ${rigName(_baseRigId)}';
 
-    final endedId = _endedSessionId;
-    // First run, last step of the Get started card: say so here, where the
-    // card's "Go to Live" lands (first run 2026-11-07: "leaves you hanging").
-    final lastStep = onLastGetStartedStep(ref);
-    return [
-      if (lastStep)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.flag_outlined, size: 18, color: status.ok),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Last step: pick the map, leave the base behind, then tap '
-                  'Start session.',
-                  key: const ValueKey('start-last-step'),
-                  style: TextStyle(color: status.ok),
-                ),
-              ),
-            ],
-          ),
-        ),
-      if (endedId != null) ...[
-        Card(
-          key: const ValueKey('ended-session-report'),
-          margin: EdgeInsets.zero,
-          child: ListTile(
-            leading: const Icon(Icons.summarize_outlined),
-            // The verdict in the Compare screen's voice: "Base heard 41 %
-            // · farthest 2.2 mi · median +7 dB".
-            title: SessionVerdictText(sessionId: endedId),
-            subtitle: Column(
+    // The node, and whether the phone is on the base by mistake.
+    final roles = ref.watch(radioRolesProvider);
+    final myNum = radio.myNodeId;
+    final setupBase = roles.nodeOf(RadioRole.base);
+    final baseNum = _chosenBaseNum;
+    final onBase = connected &&
+        myNum != null &&
+        (baseNum == myNum || roles.roleOfNode(myNum) == RadioRole.base);
+    final nodes = ref.watch(nodesProvider).valueOrNull ?? const [];
+    final baseLabel = baseNum == null
+        ? null
+        : radioIdentityLabel(baseNum,
+            dbNode: nodes.where((n) => n.nodeId == baseNum).firstOrNull,
+            live: radio.nodes[baseNum]);
+
+    final nodeStep = ProcedureStep(
+      number: '1',
+      label: 'Node connected',
+      status: !connected
+          ? 'Fix'
+          : onBase
+              ? 'Check'
+              : 'OK',
+      statusKind:
+          connected && !onBase ? ProcedureStatus.ok : ProcedureStatus.fix,
+      subtitle: connected ? '${radio.displayName} over Bluetooth' : null,
+      action: !connected
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Test mesh: where the base was reached directly, only
-                // through a relay, or not at all.
-                RelayPathSummaryText(sessionId: endedId),
-                const Text('Session saved. Share a field report: a '
-                    'picture of how far the base reached, with your home '
-                    'area hidden.'),
+                PanelLine(
+                  'Connect your node first: tap No node at the top of this '
+                  'screen, or the key below.',
+                  color: c.fix,
+                ),
+                PanelButton(
+                  key: const ValueKey('start-connect'),
+                  label: 'Connect a node',
+                  onPressed: () => showConnectDialog(context),
+                ),
               ],
-            ),
-            trailing: IconButton(
-              tooltip: 'Close',
-              icon: const Icon(Icons.close),
-              onPressed: () => setState(() => _endedSessionId = null),
-            ),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: const ValueKey('share-field-report'),
-            onPressed: () => showSessionFieldReport(context, endedId),
-            icon: const Icon(Icons.ios_share),
-            label: const Text('Share field report'),
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
-      // Blockers first, then the form (new-user walkthrough 2026-11-08).
-      if (!connected)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(
-            'Connect to your node first (tap Connect a node at the top of the map).',
-            style: TextStyle(color: status.warning),
-          ),
-        )
-      else if (public)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                meshCore
+            )
+          : onBase
+              ? PanelLine(
+                  'Your phone is connected to the base node. Connect to the '
+                  'node you carry before recording.',
+                  color: c.fix)
+              : null,
+    );
+
+    final channelStep = !connected
+        ? const ProcedureStep(
+            number: '2',
+            label: 'Test channel',
+            status: 'Wait',
+            statusKind: ProcedureStatus.wait,
+          )
+        : public
+            ? ProcedureStep(
+                number: '2',
+                label: 'Test channel',
+                status: 'Fix',
+                statusKind: ProcedureStatus.fix,
+                subtitle: meshCore
                     ? 'Your node is on the public mesh settings. Run Node '
                         'Setup to put both nodes on a private test '
                         'frequency first.'
                     : 'Your node is on the public channel. Run Node Setup '
                         'to put both nodes on the private test channel '
                         'first.',
-                style: TextStyle(color: status.warning),
-              ),
-              TextButton(
-                onPressed: _openRadioSetup,
-                child: const Text('Open Node Setup'),
-              ),
-            ],
-          ),
-        )
-      else
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _baseRadioSection(radio),
-              if (_baseMismatchNote(_mapId, _chosenBaseNum) case final note?)
-                note,
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('Range setting: '
-                        '${radio.currentPreset?.displayName ?? 'not known yet'}'),
-                  ),
-                  TextButton(
-                    onPressed: _openRadioSetup,
-                    child: const Text('Change'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      Row(
-        children: [
-          Expanded(
-            child: maps.isEmpty
-                ? const Text('No coverage maps yet. Make one to start.')
-                : DropdownButtonFormField<int>(
-                    initialValue: _mapId,
-                    isExpanded: true,
-                    itemHeight: null,
-                    decoration:
-                        const InputDecoration(labelText: 'Coverage map'),
-                    items: [
-                      for (final m in maps)
-                        DropdownMenuItem(
-                            value: m.id, child: Text(m.name, softWrap: true)),
+                action: PanelButton(
+                  key: const ValueKey('start-open-node-setup'),
+                  label: 'Open Node Setup',
+                  onPressed: _openRadioSetup,
+                ),
+              )
+            : ProcedureStep(
+                number: '2',
+                label: 'Test channel',
+                status: 'OK',
+                statusKind: ProcedureStatus.ok,
+                subtitle: 'Range setting: '
+                    '${radio.currentPreset?.displayName ?? 'not known yet'}',
+                action: PanelButton(
+                  key: const ValueKey('start-change-range'),
+                  label: 'Change',
+                  onPressed: _openRadioSetup,
+                ),
+              );
+
+    final picker = ready && setupBase == null ? _basePicker(radio) : null;
+    final mismatch = ready ? _baseMismatchNote(_mapId, baseNum) : null;
+    final baseStep = !ready
+        ? const ProcedureStep(
+            number: '3',
+            label: 'Base node',
+            status: 'Wait',
+            statusKind: ProcedureStatus.wait,
+          )
+        : ProcedureStep(
+            number: '3',
+            label: 'Base node',
+            status: baseNum == null ? 'Fix' : 'OK',
+            statusKind:
+                baseNum == null ? ProcedureStatus.fix : ProcedureStatus.ok,
+            subtitle: baseLabel,
+            action: (baseNum == null || picker != null || mismatch != null)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Only until a base is picked (A16 first run: the
+                      // warning stayed under a picked base).
+                      if (baseNum == null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            'No base node set up — run Settings → Node Setup',
+                            key: const ValueKey('no-setup-base'),
+                            style: PanelText.body(context, color: c.fix),
+                          ),
+                        ),
+                      if (picker != null) ...[
+                        const SizedBox(height: 8),
+                        picker,
+                      ],
+                      if (mismatch != null) mismatch,
                     ],
-                    onChanged: (v) => setState(() => _mapId = v),
-                  ),
-          ),
-          TextButton.icon(
-            onPressed: !ready
-                ? null
-                : () async {
-                    final id = await showCreateMapDialog(context, ref);
-                    if (id != null && mounted) setState(() => _mapId = id);
-                  },
-            icon: const Icon(Icons.add),
-            label: const Text('New map'),
+                  )
+                : null,
+          );
+
+    final mapStep = ProcedureStep(
+      number: '4',
+      label: 'Map',
+      status: _mapId != null ? 'OK' : 'New',
+      statusKind: _mapId != null ? ProcedureStatus.ok : ProcedureStatus.fix,
+      subtitle:
+          maps.isEmpty ? 'No coverage maps yet. Make one to start.' : null,
+      action: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (maps.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            DropdownButtonFormField<int>(
+              key: const ValueKey('start-map-pick'),
+              initialValue: _mapId,
+              isExpanded: true,
+              itemHeight: null,
+              decoration: const InputDecoration(labelText: 'Coverage map'),
+              items: [
+                for (final m in maps)
+                  DropdownMenuItem(
+                      value: m.id, child: Text(m.name, softWrap: true)),
+              ],
+              onChanged: (v) => setState(() => _mapId = v),
+            ),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PanelButton(
+              key: const ValueKey('start-new-map'),
+              label: 'New map',
+              onPressed: !ready
+                  ? null
+                  : () async {
+                      final id = await showCreateMapDialog(context, ref);
+                      if (id != null && mounted) setState(() => _mapId = id);
+                    },
+            ),
           ),
         ],
       ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _nameController,
-        decoration: const InputDecoration(
-          labelText: 'Session name (optional)',
-          hintText: 'e.g., Walk to the park',
-        ),
+    );
+
+    final gps = _gps;
+    final gpsLine = gpsStatusLine(gps);
+    final gpsStep = ProcedureStep(
+      number: '5',
+      label: 'GPS fix',
+      status: switch (gps.status) {
+        GpsStatus.fix => gpsLine.problem ? 'Check' : 'OK',
+        GpsStatus.searching || GpsStatus.unknown => 'Wait',
+        GpsStatus.notAsked => 'Ask',
+        GpsStatus.denied || GpsStatus.off => 'Fix',
+      },
+      statusKind: switch (gps.status) {
+        GpsStatus.fix =>
+          gpsLine.problem ? ProcedureStatus.fix : ProcedureStatus.ok,
+        GpsStatus.searching ||
+        GpsStatus.unknown ||
+        GpsStatus.notAsked =>
+          ProcedureStatus.wait,
+        GpsStatus.denied || GpsStatus.off => ProcedureStatus.fix,
+      },
+      action: Text(
+        gpsStepText(gpsLine.text),
+        key: const ValueKey('gps-status'),
+        style: PanelText.body(context, color: gpsLine.problem ? c.fix : null),
       ),
-      const SizedBox(height: 8),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(meshCore ? 'Check the link to the base' : 'Ping the base'),
-        subtitle: Text(
-          '${meshCore ? 'Sends the base a link check every ${AppConstants.formatSeconds(effectiveSec)} and records '
-              'whether it came back and how well each node heard the other; '
-              'on MeshCore this is also the base beacon (interval is in '
-              'Settings).' : 'Sends a small test message to the base every ${AppConstants.formatSeconds(effectiveSec)} and '
-              'records whether its reply came back, which needs the link to '
-              'work both ways (interval is in Settings).'}'
-          '${meshCore && !_ping ? ' Off: nothing from the base is recorded.' : ''}'
-          '${effectiveSec > _pingIntervalSec ? ' Raised from '
-              '${AppConstants.formatSeconds(_pingIntervalSec)}, the shortest '
-              'allowed for your radio\'s range setting.' : ''}'
-          '${_ping && effectiveSec < recommendedSec ? ' Faster than '
-              'recommended (≈${(AirtimeModel.exchangeDutyFor(radio.currentPreset, effectiveSec, protocol: radio.protocol, relaysAllowed: relaysAllowed) * 100).toStringAsFixed(0)}% '
-              'airtime; Settings → Active probing).' : ''}',
-          style:
-              (_ping && effectiveSec < recommendedSec) || (meshCore && !_ping)
-                  ? TextStyle(color: status.warning)
-                  : null,
-        ),
-        value: _ping,
-        onChanged: (v) => setState(() => _ping = v),
+    );
+
+    final hardwareStep = ProcedureStep(
+      number: '6',
+      label: 'Hardware profile',
+      status: rigsChosen ? 'Set' : 'Optional',
+      statusKind: rigsChosen ? ProcedureStatus.info : ProcedureStatus.wait,
+      subtitle: rigSummary,
+      action: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!_showRigs && !rigsChosen)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PanelButton(
+                key: const ValueKey('hardware-profiles'),
+                label: 'Choose profiles',
+                color: c.body,
+                onPressed: () => setState(() => _showRigs = true),
+              ),
+            )
+          else ...[
+            const SizedBox(height: 8),
+            ...rigPickers,
+          ],
+        ],
       ),
-      if (_ping && !meshCore && relays > 0)
-        SwitchListTile(
-          key: const ValueKey('direct-only'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Direct only'),
-          subtitle: Text('Pings may not pass through your '
-              '${relays == 1 ? 'relay' : '$relays relays'}, so only direct '
-              'contact with the base counts. Needs a base logger: a bare '
-              'base node\'s pings can still be relayed.'),
-          value: directOnly,
-          onChanged: (v) async {
-            await prefs.setBool(AppConstants.prefProbeDirectOnly, v);
-            if (mounted) setState(() {});
-          },
-        ),
-      if (_ping && connected) AirtimeExplainer.forRadio(radio.currentPreset),
-      _disclosure(
-        key: const ValueKey('hardware-profiles'),
-        title: 'Hardware profiles (optional)',
-        subtitle: rigSummary,
-        // Open when one is picked, so the choice isn't hidden.
-        initiallyExpanded: _mobileRigId != null || _baseRigId != null,
-        children: rigPickers,
-      ),
-      _gpsLine(),
-      const BaseBeaconAgeNotice(),
-      if (ref.watch(notificationsAllowedProvider).valueOrNull != true)
-        _statusLine('Out-of-range alerts need notifications.'),
-      const SizedBox(height: 12),
-      FilledButton.icon(
-        onPressed: (!ready || _mapId == null || _busy) ? null : _startSession,
-        icon: const Icon(Icons.fiber_manual_record),
-        label: const Text('Start session'),
-      ),
-      if (_startError case final error?)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            error,
-            key: const ValueKey('start-error'),
-            style: TextStyle(color: status.warning),
+    );
+
+    // The ping switch's sentence, with what changed it.
+    final pingWarn = meshCore && !_ping;
+    final pingDetail =
+        '${meshCore ? 'A link check every ${AppConstants.formatSeconds(effectiveSec)}: did it come back, and '
+            'how well each node heard the other. On MeshCore it is also the '
+            'base beacon.' : 'A small test message every ${AppConstants.formatSeconds(effectiveSec)}; its reply needs the '
+            'link to work both ways.'}'
+        '${meshCore && !_ping ? ' Off: nothing from the base is recorded.' : ''}'
+        ' Interval is in Settings.';
+    final pingLabel = meshCore ? 'Check the link to the base' : 'Ping the base';
+    final optionsSummary = [
+      if (_nameController.text.trim().isNotEmpty)
+        _nameController.text.trim()
+      else
+        'Name',
+      _ping
+          ? '${meshCore ? 'Link check' : 'Ping'} every ${AppConstants.formatSeconds(effectiveSec)}'
+          : (meshCore ? 'Link checks off' : 'Pings off'),
+      if (_ping && !meshCore && relays > 0 && directOnly) 'Direct only',
+    ].join(' · ');
+
+    final options = PanelDisclosure(
+      key: const ValueKey('session-options'),
+      title: 'Options',
+      summary: optionsSummary,
+      initiallyExpanded: pingWarn,
+      children: [
+        TextField(
+          controller: _nameController,
+          decoration: const InputDecoration(
+            labelText: 'Session name (optional)',
+            hintText: 'e.g., Walk to the park',
           ),
+          onChanged: (_) => setState(() {}),
         ),
-      Divider(height: 24, color: Theme.of(context).colorScheme.outlineVariant),
-      guidedRow,
-      if (!meshCore)
-        ListTile(
-          key: const ValueKey('base-logger-row'),
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.podcasts),
-          title: const Text('Be the base logger'),
-          subtitle: const Text('Use this device at the base instead: it '
-              'answers the walker\'s pings, so each one shows both '
-              'directions.'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => BaseLoggerScreen.open(context),
+        const SizedBox(height: 8),
+        PanelToggle(
+          key: const ValueKey('start-ping'),
+          label: pingLabel,
+          detail: pingDetail,
+          detailColor: pingWarn ? c.fix : null,
+          value: _ping,
+          onChanged: (v) => setState(() => _ping = v),
         ),
+        if (_ping && !meshCore && relays > 0)
+          PanelToggle(
+            key: const ValueKey('direct-only'),
+            label: 'Direct only',
+            detail: 'Pings may not pass through your '
+                '${relays == 1 ? 'relay' : '$relays relays'}, so only direct '
+                'contact with the base counts. Needs a base logger: a bare '
+                'base node\'s pings can still be relayed.',
+            value: directOnly,
+            onChanged: (v) async {
+              await prefs.setBool(AppConstants.prefProbeDirectOnly, v);
+              if (mounted) setState(() {});
+            },
+          ),
+        if (_ping && connected) AirtimeExplainer.forRadio(radio.currentPreset),
+      ],
+    );
+
+    // Required: steps 1 to 4. GPS asks for permission at the start, and
+    // its refusal is worded there (start-error).
+    final String? reason = !connected
+        ? 'Step 1 must read OK: connect your node.'
+        : onBase
+            ? 'Step 1: connect to the node you carry, not the base.'
+            : public
+                ? 'Step 2 must read OK: put the node on the test channel.'
+                : baseNum == null
+                    ? 'Step 3 must read OK: choose the base node.'
+                    : _mapId == null
+                        ? 'Step 4 must read OK: make a map.'
+                        : null;
+    final canStart = reason == null && !_busy;
+
+    final ended = ref.watch(endedSessionIdProvider) != null;
+    // First run, last step of the Get started card: say so here, where the
+    // card's "Go to Live" lands (first run 2026-11-07: "leaves you hanging").
+    final lastStep = onLastGetStartedStep(ref);
+    return [
+      if (ended) ...[
+        const EndedSessionReport(),
+        const SizedBox(height: 20),
+      ],
+      PanelSurface(
+        key: const ValueKey('link-test-procedure'),
+        headerLeft: 'Link test',
+        headerRight: 'Procedure 2 · Pre-test',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lastStep) ...[
+              gutter(const PanelNote(
+                key: ValueKey('start-last-step'),
+                title: 'Last step',
+                text: 'Pick the map, leave the base behind, then tap Start '
+                    'session.',
+              )),
+              const SizedBox(height: 14),
+            ],
+            ProcedureList(steps: [
+              nodeStep,
+              channelStep,
+              baseStep,
+              mapStep,
+              gpsStep,
+              hardwareStep,
+            ]),
+            const SizedBox(height: 10),
+            gutter(options),
+            gutter(const BaseBeaconAgeNotice()),
+            if (ref.watch(notificationsAllowedProvider).valueOrNull != true)
+              gutter(_statusLine('Out-of-range alerts need notifications.')),
+            const SizedBox(height: 18),
+            gutter(RecKey(
+              key: const ValueKey('start-session'),
+              label: 'Start session',
+              onPressed: canStart ? _startSession : null,
+            )),
+            if (reason != null)
+              gutter(Center(
+                child: PanelLine(reason,
+                    key: const ValueKey('start-reason'), small: true),
+              )),
+            if (_startError case final error?)
+              gutter(Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error,
+                  key: const ValueKey('start-error'),
+                  style: PanelText.body(context, color: c.fix),
+                ),
+              )),
+            if (!meshCore) ...[
+              const SizedBox(height: 14),
+              gutter(PanelKeySecondary(
+                key: const ValueKey('base-logger-row'),
+                legend: 'F4',
+                title: 'Be the base logger',
+                onPressed: () => BaseLoggerScreen.open(context),
+              )),
+              gutter(const PanelLine(
+                  'Use this device at the base instead: it answers the '
+                  'walker\'s pings, so each one shows both directions.',
+                  small: true)),
+            ],
+          ],
+        ),
+      ),
     ];
   }
 
@@ -1125,7 +959,8 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
 
     Widget picker(
         String label, String role, int? value, ValueChanged<int?> onChanged) {
-      return Expanded(
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
         child: DropdownButtonFormField<int?>(
           key: ValueKey('$role-$value-${rigs.length}'),
           initialValue: value,
@@ -1153,15 +988,10 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
     }
 
     return [
-      Row(
-        children: [
-          picker('Mobile hardware profile', rigRoleMobile, _mobileRigId,
-              (v) => setState(() => _mobileRigId = v)),
-          const SizedBox(width: 8),
-          picker('Base hardware profile', rigRoleBase, _baseRigId,
-              (v) => setState(() => _baseRigId = v)),
-        ],
-      ),
+      picker('Mobile hardware profile', rigRoleMobile, _mobileRigId,
+          (v) => setState(() => _mobileRigId = v)),
+      picker('Base hardware profile', rigRoleBase, _baseRigId,
+          (v) => setState(() => _baseRigId = v)),
       Align(
         alignment: Alignment.centerLeft,
         // Pro gate: creating a rig is Pro; picking existing rigs stays free.
@@ -1171,12 +1001,12 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
               (ref.watch(rigProfilesProvider).valueOrNull?.length ?? 0) <
                   freeHardwareProfiles,
           onUnlocked: _newRig,
-          builder: (context, unlocked, activate) => TextButton.icon(
+          builder: (context, unlocked, activate) => PanelButton(
+            key: const ValueKey('start-new-rig'),
             onPressed: activate,
-            icon: Icon(unlocked ? Icons.add : Icons.lock_outline),
-            label: Text(unlocked
+            label: unlocked
                 ? 'New hardware profile'
-                : 'New hardware profile (Pro)'),
+                : 'New hardware profile (Pro)',
           ),
         ),
       ),
@@ -1250,7 +1080,7 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
             mobileRigId: _mobileRigId,
             baseRigId: _baseRigId,
           );
-      _endedSessionId = null;
+      ref.read(endedSessionIdProvider.notifier).state = null;
       final prefs = ref.read(sharedPreferencesProvider);
       await _saveRigChoice(prefs, AppConstants.prefLastMobileRig, _mobileRigId);
       await _saveRigChoice(prefs, AppConstants.prefLastBaseRig, _baseRigId);

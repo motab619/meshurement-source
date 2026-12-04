@@ -33,13 +33,13 @@ void main() {
     ));
     expect(find.byKey(const ValueKey('stale-key-banner')), findsNothing);
 
-    await tester
-        .runAsync(() => StaleNodeKey.noteRefused(prefs, sender: 10, target: 20));
+    await tester.runAsync(
+        () => StaleNodeKey.noteRefused(prefs, sender: 10, target: 20));
     await tester.pump();
     expect(
         find.text('The base node refuses this mobile node\'s pings: it has '
             'an old key for it. Connect to the base node and run Node Setup '
-            'on it again. Tap to open Node Setup.'),
+            'on it again.'),
         findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('stale-key-banner')));
     expect(taps, 1);
@@ -47,6 +47,48 @@ void main() {
     await tester.runAsync(() => StaleNodeKey.noteAnswered(prefs, a: 10, b: 20));
     await tester.pump();
     expect(find.byKey(const ValueKey('stale-key-banner')), findsNothing);
+  });
+
+  testWidgets('closed on the Live map: stays away until the problem changes',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      baseNodePrefKey: 20,
+      RadioRoles.mobileNodeKey: 10,
+      StaleNodeKey.prefKey: '10:20',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: const MaterialApp(
+          home: Scaffold(body: StaleKeyBanner(dismissible: true))),
+    ));
+    expect(find.byKey(const ValueKey('stale-key-banner')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('stale-key-close')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('stale-key-banner')), findsNothing);
+
+    // Pings are now refused on air: a different problem, shown again.
+    await tester.runAsync(
+        () => StaleNodeKey.noteRefused(prefs, sender: 10, target: 20));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('stale-key-banner')), findsOneWidget);
+  });
+
+  testWidgets('Node Setup shows it without a close key', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      baseNodePrefKey: 20,
+      RadioRoles.mobileNodeKey: 10,
+      StaleNodeKey.prefKey: '10:20',
+      StaleKeyBanner.dismissedPrefKey: '10:20',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: const MaterialApp(home: Scaffold(body: StaleKeyBanner())),
+    ));
+    expect(find.byKey(const ValueKey('stale-key-banner')), findsOneWidget);
+    expect(find.byKey(const ValueKey('stale-key-close')), findsNothing);
   });
 
   testWidgets('a NAK between other nodes says nothing', (tester) async {

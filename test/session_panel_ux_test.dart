@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/radio/radio_types.dart';
-import 'package:mesh_analyzer/models/processed_signal_event.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/field_report/field_report_data.dart';
 import 'package:mesh_analyzer/services/field_report/field_report_loader.dart';
@@ -19,7 +18,6 @@ import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 import 'package:mesh_analyzer/ui/widgets/beacon_status.dart';
 import 'package:mesh_analyzer/ui/widgets/session_stats_grid.dart';
 import 'package:mesh_analyzer/ui/widgets/session_verdict.dart';
-import 'package:mesh_analyzer/ui/widgets/signal_display.dart';
 
 import 'field_report/fixtures.dart';
 
@@ -134,21 +132,5 @@ void main() {
       expect(sessionVerdict(d, session, miles: false),
           'Base node not heard · nothing from it was due in this session');
     });
-  });
-
-  test('the signal readout names where a reading came from', () {
-    ProcessedSignalEvent e(int from, {String dir = 'rx', String name = 'x'}) =>
-        ProcessedSignalEvent(
-            timestamp: DateTime(2026),
-            sourceNodeId: from,
-            sourceNodeName: name,
-            packetType: '',
-            direction: dir);
-    expect(signalOriginLabel(e(7), baseNodeNum: 7), 'Heard from base');
-    expect(signalOriginLabel(e(8), baseNodeNum: 7), 'Heard from another node');
-    expect(signalOriginLabel(e(7, dir: 'ack'), baseNodeNum: 7),
-        'Reply to your ping');
-    expect(signalOriginLabel(e(0, name: 'ping reply')), 'Reply to your ping');
-    expect(signalOriginLabel(e(0)), 'Heard');
   });
 }

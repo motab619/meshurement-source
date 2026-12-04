@@ -12,21 +12,29 @@ import '../../data/database/app_database.dart';
 import '../../data/database/network_queries.dart';
 import '../../providers.dart';
 import '../../services/network/network_drive_loader.dart';
+import '../../services/live/nodes_heard.dart';
+import '../../services/network/neighbor_links.dart';
 import '../../services/network/network_links.dart';
+import '../../services/network/network_meshes.dart';
 import '../../services/network/network_types.dart';
 import '../../services/network_map_data.dart';
 import '../../services/rig_math.dart';
 import '../../utils/constants.dart';
 import '../../utils/user_errors.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/survey-map/survey_panel_parts.dart';
 import '../protocol_text.dart';
 import '../widgets/base_map_layers.dart';
 import '../widgets/export_dialog.dart';
+import '../widgets/network/mesh_mark.dart';
 import '../widgets/network/network_links_card.dart';
 import '../widgets/network/network_map_layers.dart';
 import '../widgets/network/network_providers.dart';
 import '../widgets/network/network_share_sheet.dart';
+import '../widgets/network/network_ai_card.dart';
 import '../widgets/network/network_summary_card.dart';
+import 'all_drives_screen.dart';
 import 'coverage_map_list_screen.dart' show deleteMapConfirmed;
 
 /// A network map (Network Mode drives, `docs/design/network-mode.md`
@@ -128,6 +136,33 @@ class _NetworkMapDetailScreenState
   /// Phone layout: the results list is slid away (map full screen).
   bool _resultsHidden = false;
 
+  /// The details' share of the room under the app bar on a phone; the
+  /// caret strip drags it (pull up and the details cover most of the map).
+  double _detailsShare = _detailsShareDefault;
+  static const _detailsShareDefault = 0.4;
+  static const _detailsShareMax = 0.85;
+
+  /// Dragged below this height the details hide, as a tap on the strip does.
+  static const _detailsHideBelow = 72.0;
+
+  void _dragDetails(double dy, double room) {
+    if (room <= 0) return;
+    final from = _resultsHidden ? 0.0 : _detailsShare;
+    final share = (from - dy / room).clamp(0.0, _detailsShareMax);
+    setState(() {
+      _resultsHidden = false;
+      _detailsShare = share;
+    });
+  }
+
+  void _dragDetailsEnd(double room) {
+    if (_detailsShare * room >= _detailsHideBelow) return;
+    setState(() {
+      _resultsHidden = true;
+      _detailsShare = _detailsShareDefault;
+    });
+  }
+
   /// The unnamed relay drawn on the map (its row was tapped), by id byte.
   int? _relayShown;
 
@@ -198,10 +233,20 @@ class _NetworkMapDetailScreenState
     final async = ref.watch(networkMapDataProvider(mapId));
     final data = async.valueOrNull ?? NetworkMapData.empty;
     final report = ref.watch(networkReportProvider(mapId)).valueOrNull;
-    final densityOn =
-        ref.watch(networkDensityOnProvider) && (report?.proAvailable ?? false);
+    // Watched, not read on the tap: on a map with two meshes this is the
+    // main node's own report, which nothing else keeps alive, so a read
+    // found it still loading and the menu item did nothing (field test
+    // 2026-11-27).
+    final shareReport =
+        ref.watch(networkShareReportProvider(mapId)).valueOrNull;
+    final densityOn = ref.watch(networkDensityOnProvider) &&
+        (report?.densityAvailable ?? false);
     final blue = ref.watch(networkDensityBlueProvider);
     final filterNode = ref.watch(networkFilterProvider(mapId));
+    // Watched so the node sheet finds it loaded (rarely any: see the
+    // provider).
+    final neighbors = ref.watch(neighborLinksProvider(mapId)).valueOrNull ??
+        NeighborLinks.empty;
     final nodes = {
       for (final n in ref.watch(nodesProvider).valueOrNull ?? const <Node>[])
         n.nodeId: n
@@ -211,10 +256,13 @@ class _NetworkMapDetailScreenState
             .firstOrNull ??
         widget.map;
     _fitOnce(data);
-    final heard = <int>{
-      for (final d in report?.drives ?? const <NetworkDrive>[])
-        for (final r in d.receptions) r.fromNodeNum,
+    // Both meshes of a map recorded with two nodes, on the one map.
+    final meshOf = {
+      for (final e
+          in (report?.nodeMeshes ?? const <int, Set<String>>{}).entries)
+        e.key: e.value.first,
     };
+    final heard = meshOf.keys.toSet();
     final direct = report?.analysis.paintable.directNodes ?? const <int>{};
     final placed = [
       for (final n in heard)
@@ -236,6 +284,7 @@ class _NetworkMapDetailScreenState
         FlutterMap(
           mapController: _mapController,
           options: MapOptions(
+            interactionOptions: northUpInteraction,
             initialCenter: const LatLng(
                 AppConstants.defaultMapLat, AppConstants.defaultMapLon),
             initialZoom: AppConstants.defaultMapZoom,
@@ -283,6 +332,7 @@ class _NetworkMapDetailScreenState
                 heard: heard,
                 direct: direct,
                 nodes: nodes,
+                meshOf: meshOf,
                 colours: relayedNodeColours(report?.unnamed ?? const []),
                 onTap: (node, isDirect) {
                   _showNode(node, heardAt: [
@@ -302,6 +352,9 @@ class _NetworkMapDetailScreenState
                       readings: ref
                           .read(databaseProvider)
                           .nodeReadingsForMap(mapId, node.nodeId),
+                      neighbors: neighbors,
+                      nodes: nodes,
+                      ownNodes: ref.read(ownNodeNumsProvider),
                       imperial: ref.read(useMilesProvider));
                 },
               ),
@@ -321,21 +374,16 @@ class _NetworkMapDetailScreenState
           Positioned(
             left: 8,
             top: 8,
-            child: InputChip(
+            child: MapFocusKey(
               key: const ValueKey('network-focus-chip'),
-              avatar: Icon(
-                  shownRelay != null ? Icons.wifi_tethering : Icons.place,
-                  size: 18),
-              label: Text(shownRelay != null
-                  ? 'Where you heard …'
+              icon: shownRelay != null ? Icons.wifi_tethering : Icons.place,
+              label: shownRelay != null
+                  ? 'Heard …'
                       '${shownRelay.relayByte!.toRadixString(16).padLeft(2, '0')}'
-                  : 'Showing '
-                      '${networkNodeLabel(_nodeShown!, nodes[_nodeShown])}'),
-              deleteIcon: const Icon(Icons.close, size: 18),
+                  : networkNodeLabel(_nodeShown!, nodes[_nodeShown]),
               // Back to the whole drive.
-              onDeleted: _backToDrive,
-              onPressed: _backToDrive,
-              deleteButtonTooltipMessage: 'Back to the whole drive',
+              clearTooltip: 'Back to the whole drive',
+              onClear: _backToDrive,
             ),
           ),
         const Positioned(right: 8, bottom: 52, child: MapStyleButton()),
@@ -343,14 +391,15 @@ class _NetworkMapDetailScreenState
           Positioned(
             right: 8,
             bottom: 108,
-            child: FloatingActionButton.small(
+            child: MapKey(
               key: const ValueKey('network-fit-nodes'),
-              heroTag: 'network-fit-nodes',
               tooltip: _nodesInView
                   ? 'Back to the drive'
                   : 'Zoom out to the nodes you heard',
-              onPressed: () => _toggleNodes(placed, data),
-              child: Icon(_nodesInView ? Icons.route : Icons.cell_tower),
+              padding: EdgeInsets.zero,
+              onTap: () => _toggleNodes(placed, data),
+              child: Icon(_nodesInView ? Icons.route : Icons.cell_tower,
+                  color: PanelColors.of(context).legend),
             ),
           ),
         const Positioned(
@@ -363,18 +412,32 @@ class _NetworkMapDetailScreenState
         if (data.allCells.isNotEmpty || data.tracks.isNotEmpty)
           Positioned(
             left: 8,
+            // Clear of the layers key on the right, so the legend's keys
+            // wrap instead of running off a small phone.
+            right: 58,
             bottom: 40,
-            child: NetworkLegend(
-              collapsible: true,
-              hasEarlier: _showEarlier &&
-                  data.earlierCells.isNotEmpty &&
-                  filterNode == null,
-              density: densityOn,
-              blue: blue,
-              densityMax: report?.density.maxCount ?? 0,
-              hasRoute: report?.combined.coverage.segments.isNotEmpty ?? false,
-              densityLocked: !(report?.proAvailable ?? false),
-              onDensity: (on) => setNetworkDensity(context, ref, report, on),
+            // Below the chips at the top: an open key taller than this
+            // scrolls inside itself.
+            top: 64,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: NetworkLegend(
+                collapsible: true,
+                meshes: data.meshes,
+                hasEarlier: _showEarlier &&
+                    data.earlierCells.isNotEmpty &&
+                    filterNode == null,
+                density: densityOn,
+                blue: blue,
+                densityMax: report?.density.maxCount ?? 0,
+                hasRoute:
+                    report?.combined.coverage.segments.isNotEmpty ?? false,
+                densityLocked: !(report?.proAvailable ?? false),
+                // Offered only where some square holds several nodes.
+                onDensity: (report?.densityUseful ?? false)
+                    ? (on) => setNetworkDensity(context, ref, report, on)
+                    : null,
+              ),
             ),
           ),
       ],
@@ -402,8 +465,12 @@ class _NetworkMapDetailScreenState
         title: Row(
           children: [
             Flexible(child: Text(map.name, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 8),
-            const NetworkMapTag(),
+            // The details panel says SURVEY too: on a small phone the name
+            // gets the room.
+            if (MediaQuery.sizeOf(context).width >= 360) ...[
+              const SizedBox(width: 8),
+              const NetworkMapTag(),
+            ],
           ],
         ),
         actions: [
@@ -419,15 +486,27 @@ class _NetworkMapDetailScreenState
             onSelected: (v) {
               switch (v) {
                 case 'card':
-                  if (report != null) {
+                  // The card is about one mesh, as before both meshes
+                  // shared the map: the main node's.
+                  if (shareReport != null) {
+                    // Only that mesh's drives (its range setting, its
+                    // hardware), not the other node's.
+                    final inReport = {
+                      for (final d in shareReport.drives) d.sessionId
+                    };
                     showNetworkShareCard(context,
-                        report: report,
-                        sessions: data.sessions,
+                        report: shareReport,
+                        sessions: [
+                          for (final s in data.sessions)
+                            if (inReport.contains(s.id)) s
+                        ],
                         nodeNames: {
                           for (final n in nodes.values)
                             if (n.shortName.isNotEmpty) n.nodeId: n.shortName
                         });
                   }
+                case 'all':
+                  openAllDrives(context);
                 case 'rename':
                   _rename(map);
                 case 'blue':
@@ -440,8 +519,12 @@ class _NetworkMapDetailScreenState
               PopupMenuItem(
                   key: const ValueKey('network-map-share-card'),
                   value: 'card',
-                  enabled: report != null && data.sessions.isNotEmpty,
+                  enabled: shareReport != null && data.sessions.isNotEmpty,
                   child: const Text('Share drive report…')),
+              const PopupMenuItem(
+                  key: ValueKey('network-map-all-drives'),
+                  value: 'all',
+                  child: Text('Show all drives')),
               const PopupMenuItem(
                   key: ValueKey('network-map-rename'),
                   value: 'rename',
@@ -467,65 +550,98 @@ class _NetworkMapDetailScreenState
                 SizedBox(width: 400, child: results),
               ],
             )
-          : Column(
-              children: [
-                Expanded(flex: 3, child: mapStack),
-                // The caret slides the results away so the map has the
-                // whole screen, and brings them back.
-                Material(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  child: InkWell(
-                    key: const ValueKey('network-results-toggle'),
+          : LayoutBuilder(builder: (context, box) {
+              final room = box.maxHeight - _DetailsCaret.height;
+              return Column(
+                children: [
+                  Expanded(child: mapStack),
+                  // The caret slides the results away so the map has the
+                  // whole screen, and brings them back; dragging it sets
+                  // how much of the screen the details take.
+                  _DetailsCaret(
+                    hidden: _resultsHidden,
                     onTap: () =>
                         setState(() => _resultsHidden = !_resultsHidden),
-                    child: SizedBox(
-                      height: 32,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                              _resultsHidden
-                                  ? Icons.keyboard_arrow_up
-                                  : Icons.keyboard_arrow_down,
-                              size: 22),
-                          const SizedBox(width: 4),
-                          Text(_resultsHidden ? 'Show details' : 'Hide details',
-                              style: Theme.of(context).textTheme.labelMedium),
-                        ],
-                      ),
-                    ),
+                    onDrag: (dy) => _dragDetails(dy, room),
+                    onDragEnd: () => _dragDetailsEnd(room),
                   ),
-                ),
-                if (!_resultsHidden) Expanded(flex: 2, child: results),
-              ],
-            ),
+                  if (!_resultsHidden)
+                    SizedBox(
+                      height: (_detailsShare * room).clamp(0.0, room),
+                      child: results,
+                    ),
+                ],
+              );
+            }),
     );
   }
 }
 
-/// The "Network" tag on a network map (map list, map detail).
+/// The caret strip between the map and the details on a phone: slides
+/// the details away so the map has the whole screen, and back.
+class _DetailsCaret extends StatelessWidget {
+  const _DetailsCaret({
+    required this.hidden,
+    required this.onTap,
+    required this.onDrag,
+    required this.onDragEnd,
+  });
+  final bool hidden;
+  final VoidCallback onTap;
+
+  /// A vertical drag on the strip, in pixels (up is negative).
+  final ValueChanged<double> onDrag;
+  final VoidCallback onDragEnd;
+
+  static const height = 48.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
+    return GestureDetector(
+      onVerticalDragUpdate: (d) => onDrag(d.delta.dy),
+      onVerticalDragEnd: (_) => onDragEnd(),
+      child: Material(
+        color: c.faceTop,
+        child: InkWell(
+          key: const ValueKey('network-results-toggle'),
+          onTap: onTap,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              border: Border.symmetric(
+                  horizontal: BorderSide(color: c.edge, width: 1.5)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                    hidden
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 24,
+                    color: c.accentInk),
+                const SizedBox(width: 6),
+                Text(hidden ? 'SHOW DETAILS' : 'HIDE DETAILS',
+                    semanticsLabel: hidden ? 'Show details' : 'Hide details',
+                    style: PanelText.legend(context, size: 13)
+                        .copyWith(letterSpacing: 2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The "Survey" tag on a network map (map list, map detail).
 class NetworkMapTag extends StatelessWidget {
   const NetworkMapTag({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      key: const ValueKey('network-map-tag'),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: scheme.tertiaryContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        'NETWORK',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: scheme.onTertiaryContainer,
-              letterSpacing: 0.8,
-            ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const PanelTag('Survey', key: ValueKey('network-map-tag'));
 }
 
 class _Results extends ConsumerWidget {
@@ -557,109 +673,150 @@ class _Results extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final dim = theme.colorScheme.onSurfaceVariant;
     final sessions = data.sessions.reversed.toList(); // newest first
+    // The one count (live view 1.1): every node heard on every drive and
+    // mesh, "17 nodes (5 direct)".
+    final heard =
+        ref.watch(mapNodesHeardProvider(map.id)).valueOrNull ?? NodesHeard.none;
+    final all = heard.total;
+    final gap = WindowClass.of(context).isWide ? 24.0 : 20.0;
     return ListView(
       key: const ValueKey('network-results'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
       children: [
-        if (error != null)
-          Text(userMessage(error!, doing: 'loading the map'),
-              style: TextStyle(color: theme.colorScheme.error)),
-        Text(
-          sessions.isEmpty
-              ? 'No drives yet'
-              : () {
-                  // Every node heard, relayed ones included (the count of
-                  // direct nodes alone read as "2 nodes" on a drive that
-                  // heard 69, 2026-11-26).
-                  final c = report?.mapNodeCounts;
-                  final all =
-                      c == null ? data.nodesHeard : c.direct + c.viaRelay;
-                  return '$all node${all == 1 ? '' : 's'} heard on '
-                      '${sessions.length} '
-                      'drive${sessions.length == 1 ? '' : 's'}';
-                }(),
-          key: const ValueKey('network-summary'),
-          style: theme.textTheme.titleLarge,
-        ),
-        Text(
-          sessions.isEmpty
-              ? 'Start a network session on the Live tab (Session → '
-                  'Network) and choose this map to continue it.'
-              : 'Tap a square or a tower on the map for details.',
-          style: theme.textTheme.bodyMedium?.copyWith(color: dim),
-        ),
-        if (data.notPainted > 0 && (report?.unnamed.isEmpty ?? true))
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '${data.notPainted} relayed packet'
-              '${data.notPainted == 1 ? '' : 's'} came through a relay that '
-              "couldn't be named, so they're kept but not drawn.",
-              key: const ValueKey('network-not-painted'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: dim),
-            ),
-          ),
-        if (links.isNotEmpty || (report?.unnamed.isNotEmpty ?? false))
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: NetworkLinksCard(
-              key: const ValueKey('network-links-card'),
-              links: links,
-              unnamed: report?.unnamed ?? const [],
-              bestConnected: report?.bestConnected,
-              hopLimits: report?.hopLimits ?? (atMax: 0, known: 0),
-              onRelay: onRelay,
-              miles: miles,
-              nodes: nodes,
-              onNode: onNode,
-            ),
-          ),
+        if (error != null) ...[
+          PanelNote(
+              kind: PanelNoteKind.warning,
+              text: userMessage(error!, doing: 'loading the map')),
+          const SizedBox(height: 12),
+        ],
         if (report case final r? when sessions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: NetworkSummaryCard(
-              key: const ValueKey('network-summary-card'),
-              title: sessions.length == 1
-                  ? 'This drive'
-                  : 'All ${sessions.length} drives',
-              summary: r.combined,
-              nodeCounts: r.mapNodeCounts,
-              hardware: hardwareNames(
-                  data.sessions, (s) => RigSpec.decode(s.mobileRigJson)?.name),
-              mapId: map.id,
-              report: r,
+          NetworkSummaryCard(
+            key: const ValueKey('network-summary-card'),
+            title: sessions.length == 1
+                ? 'This drive'
+                : 'All ${sessions.length} drives',
+            summary: r.combined,
+            nodeCounts: r.mapNodeCounts,
+            hardware: hardwareNames(
+                data.sessions, (s) => RigSpec.decode(s.mobileRigJson)?.name),
+            mapId: map.id,
+            report: r,
+            headline: true,
+            drives: sessions.length,
+            footer: 'Tap a square or a tower on the map',
+          )
+        else
+          PanelSurface(
+            headerLeft: 'Survey',
+            headerRight: sessions.isEmpty ? 'No drives yet' : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LcdReadout(
+                    key: const ValueKey('network-summary'),
+                    big: '$all',
+                    bigUnit: all == 1 ? 'NODE HEARD' : 'NODES HEARD',
+                    semanticLabel: sessions.isEmpty
+                        ? 'No drives yet'
+                        : '${heard.label} heard on '
+                            '${sessions.length} '
+                            'drive${sessions.length == 1 ? '' : 's'}',
+                    lines: [
+                      if (all > 0) LcdLine('Direct', '${heard.direct}'),
+                      LcdLine('Drives', '${sessions.length}'),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    sessions.isEmpty
+                        ? 'Start a Survey on the Live tab and choose this map '
+                            'to continue it.'
+                        : 'Working out the coverage…',
+                    style: PanelText.body(context).copyWith(fontSize: 15),
+                  ),
+                ],
+              ),
             ),
           ),
-        if (data.sessions.length > 1)
-          SwitchListTile(
-            key: const ValueKey('network-show-earlier'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Show earlier drives'),
-            subtitle: const Text('Faint, under the newest drive'),
-            value: showEarlier,
-            onChanged: onShowEarlier,
+        if (report != null && sessions.isNotEmpty) ...[
+          SizedBox(height: gap),
+          NetworkAiCard(mapId: map.id, sessions: data.sessions),
+        ],
+        if (data.notPainted > 0 && (report?.unnamed.isEmpty ?? true)) ...[
+          const SizedBox(height: 12),
+          PanelNote(
+            key: const ValueKey('network-not-painted'),
+            text: '${data.notPainted} relayed packet'
+                '${data.notPainted == 1 ? '' : 's'} came through a relay that '
+                "couldn't be named: kept, not drawn.",
           ),
-        const SizedBox(height: 8),
-        for (final s in sessions)
-          _DriveTile(
-            session: s,
-            nodes: data.nodesHeardBySession[s.id] ?? 0,
-            current: s.id == data.currentSessionId,
-            mapId: map.id,
-            report: report,
-            onShareCard: report == null
-                ? null
-                : () => showNetworkShareCard(context,
-                    report: report!, sessions: data.sessions, sessionId: s.id),
-            onExport: () => showExportDialog(context, ref,
-                mapId: map.id,
-                mapName: map.name,
-                sessionId: s.id,
-                sessionTitle: driveTitle(s)),
+        ],
+        if (links.isNotEmpty || (report?.unnamed.isNotEmpty ?? false)) ...[
+          SizedBox(height: gap),
+          NetworkLinksCard(
+            key: const ValueKey('network-links-card'),
+            links: links,
+            unnamed: report?.unnamed ?? const [],
+            bestConnected: report?.bestConnected,
+            hopLimits: report?.hopLimits ?? (atMax: 0, known: 0),
+            onRelay: onRelay,
+            miles: miles,
+            nodes: nodes,
+            onNode: onNode,
+            neighbors: ref.watch(neighborLinksProvider(map.id)).valueOrNull ??
+                NeighborLinks.empty,
+            ownNodes: ref.watch(ownNodeNumsProvider),
           ),
+        ],
+        if (sessions.isNotEmpty) ...[
+          SizedBox(height: gap),
+          PanelSurface(
+            headerLeft: 'Drives',
+            headerRight: '${sessions.length}',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (data.sessions.length > 1) ...[
+                    PanelSwitchRow(
+                      key: const ValueKey('network-show-earlier'),
+                      title: 'Show earlier drives',
+                      subtitle: 'Faint, under the newest drive',
+                      value: showEarlier,
+                      onChanged: onShowEarlier,
+                    ),
+                    const PanelRule(),
+                  ],
+                  for (final (i, s) in sessions.indexed) ...[
+                    if (i > 0) const PanelRule(),
+                    _DriveTile(
+                      session: s,
+                      mesh: data.twoMeshes ? s.protocol : null,
+                      current: s.id == data.currentSessionId,
+                      mapId: map.id,
+                      report: report,
+                      onShareCard: report == null
+                          ? null
+                          : () => showNetworkShareCard(context,
+                              report: report!,
+                              sessions: data.sessions,
+                              sessionId: s.id),
+                      onExport: () => showExportDialog(context, ref,
+                          mapId: map.id,
+                          mapName: map.name,
+                          sessionId: s.id,
+                          sessionTitle: driveTitle(s)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -674,9 +831,15 @@ String driveTitle(Session s) {
       '${two(t.hour)}:${two(t.minute)}';
 }
 
-class _DriveTile extends ConsumerWidget {
+/// One drive as a row of the DRIVES panel: a lamp (lit = recording),
+/// its name, a line of readouts, the drive's menu, and a caret that opens
+/// its own summary.
+class _DriveTile extends ConsumerStatefulWidget {
   final Session session;
-  final int nodes;
+
+  /// The drive's mesh, on a map recorded with two nodes (null: one mesh,
+  /// nothing to tell apart).
+  final String? mesh;
   final bool current;
   final int mapId;
   final NetworkMapReport? report;
@@ -685,7 +848,7 @@ class _DriveTile extends ConsumerWidget {
 
   const _DriveTile({
     required this.session,
-    required this.nodes,
+    this.mesh,
     required this.current,
     required this.mapId,
     required this.report,
@@ -693,7 +856,15 @@ class _DriveTile extends ConsumerWidget {
     required this.onShareCard,
   });
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<_DriveTile> createState() => _DriveTileState();
+}
+
+class _DriveTileState extends ConsumerState<_DriveTile> {
+  bool _open = false;
+
+  Future<void> _delete(BuildContext context) async {
+    final session = widget.session;
     if (session.isActive) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Stop the drive first: it is recording.')));
@@ -722,68 +893,130 @@ class _DriveTile extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = session;
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
+    final s = widget.session;
     final end = s.endedAt ?? (s.isActive ? DateTime.now() : null);
     final minutes = end?.difference(s.startedAt).inMinutes;
     final rig = RigSpec.decode(s.mobileRigJson);
     final channel = s.channelName == null
         ? null
         : (s.channelName!.isEmpty ? 'Default channel' : s.channelName!);
-    final summary = report?.summaryFor(s.id);
-    return Card(
+    final summary = widget.report?.summaryFor(s.id);
+    final heard = ref.watch(sessionNodesHeardProvider(s.id)).valueOrNull ??
+        NodesHeard.none;
+    final mesh = widget.mesh;
+    final readout = [
+      heard.label,
+      if (minutes != null) '$minutes min',
+      if (s.isActive) 'rec' else if (widget.current) 'on top',
+    ].join(' · ');
+    final setting = [
+      if (channel != null) channel,
+      if (s.loraPreset.isNotEmpty) anyPresetDisplayName(s.loraPreset),
+      if (rig != null) 'Hardware: ${rig.name}',
+    ].join(' · ');
+    return Column(
       key: ValueKey('network-drive-${s.id}'),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          leading: Icon(s.isActive ? Icons.fiber_manual_record : Icons.route,
-              color: s.isActive ? Theme.of(context).colorScheme.error : null),
-          title: Text(driveTitle(s)),
-          subtitle: Text([
-            '$nodes node${nodes == 1 ? '' : 's'} heard',
-            if (minutes != null) '$minutes min',
-            if (current) 'on top',
-            if (channel != null) channel,
-            if (s.loraPreset.isNotEmpty) anyPresetDisplayName(s.loraPreset),
-            if (rig != null) 'Hardware: ${rig.name}',
-          ].join(' · ')),
-          trailing: PopupMenuButton<String>(
-            tooltip: 'Drive actions',
-            onSelected: (v) {
-              if (v == 'card') onShareCard?.call();
-              if (v == 'export') onExport();
-              if (v == 'delete') _delete(context, ref);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                  key: ValueKey('network-drive-share-card-${s.id}'),
-                  value: 'card',
-                  enabled: onShareCard != null && summary != null,
-                  child: const Text('Share drive report…')),
-              const PopupMenuItem(
-                  value: 'export', child: Text('Export this drive…')),
-              const PopupMenuItem(
-                  value: 'delete', child: Text('Delete this drive…')),
-            ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, right: 10),
+                  child: Semantics(
+                    label: s.isActive
+                        ? 'Recording'
+                        : (widget.current ? 'Drawn on top' : 'Earlier drive'),
+                    child: KeyLed(
+                        on: s.isActive || widget.current,
+                        color: s.isActive ? c.danger : null),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(driveTitle(s).toUpperCase(),
+                          style: PanelText.legend(context, size: 15)),
+                      if (mesh != null)
+                        Padding(
+                          key: ValueKey('network-drive-mesh-${s.id}'),
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(children: [
+                            MeshMarkIcon.of(mesh,
+                                size: 10,
+                                colour: c.silkscreen,
+                                border: c.silkscreen),
+                            const SizedBox(width: 5),
+                            Text(meshName(mesh).toUpperCase(),
+                                style: PanelText.silkscreen(context)
+                                    .copyWith(letterSpacing: 1)),
+                          ]),
+                        ),
+                      const SizedBox(height: 3),
+                      Text(readout,
+                          style: PanelText.value(context,
+                              size: 15, color: c.display)),
+                      if (setting.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(setting,
+                            style:
+                                PanelText.body(context, color: c.silkscreen)),
+                      ],
+                    ],
+                  ),
+                ),
+                Icon(_open ? Icons.expand_less : Icons.expand_more,
+                    color: c.silkscreen,
+                    semanticLabel: _open ? 'Hide summary' : 'Show summary'),
+                PopupMenuButton<String>(
+                  tooltip: 'Drive actions',
+                  icon: Icon(Icons.more_vert, color: c.legend),
+                  onSelected: (v) {
+                    if (v == 'card') widget.onShareCard?.call();
+                    if (v == 'export') widget.onExport();
+                    if (v == 'delete') _delete(context);
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                        key: ValueKey('network-drive-share-card-${s.id}'),
+                        value: 'card',
+                        enabled: widget.onShareCard != null && summary != null,
+                        child: const Text('Share drive report…')),
+                    const PopupMenuItem(
+                        value: 'export', child: Text('Export this drive…')),
+                    const PopupMenuItem(
+                        value: 'delete', child: Text('Delete this drive…')),
+                  ],
+                ),
+              ],
+            ),
           ),
-          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          children: [
-            if (summary != null)
-              NetworkSummaryCard(
-                key: ValueKey('network-summary-card-${s.id}'),
-                title: 'This drive',
-                summary: summary,
-                nodeCounts: report?.nodeCounts[s.id],
-                hardware: [if (rig != null) rig.name],
-                mapId: mapId,
-                report: report,
-              )
-            else
-              const Text('Analysing…'),
-          ],
         ),
-      ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: summary != null
+                ? NetworkSummaryCard(
+                    key: ValueKey('network-summary-card-${s.id}'),
+                    sessionId: s.id,
+                    title: 'This drive',
+                    summary: summary,
+                    nodeCounts: widget.report?.nodeCounts[s.id],
+                    hardware: [if (rig != null) rig.name],
+                    mapId: widget.mapId,
+                    report: widget.report,
+                    framed: false,
+                  )
+                : Text('Analysing…', style: PanelText.body(context)),
+          ),
+      ],
     );
   }
 }

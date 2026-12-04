@@ -24,7 +24,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
+    // A Link test chosen: the role shows after the name.
+    SharedPreferences.setMockInitialValues(
+        {'session_start_mode_v1': 'linkTest'});
     final prefs = await SharedPreferences.getInstance();
     final radio = FakeMeshRadio(
         myNodeId: 10,
@@ -70,7 +72,7 @@ void main() {
     await pump(tester,
         name: 'A very long node name that would never fit on the pill');
     expect(tester.takeException(), isNull);
-    expect(find.text(' · Mobile'), findsOneWidget);
+    expect(find.textContaining('  MOBILE', findRichText: true), findsOneWidget);
   });
 
   testWidgets('the radio sheet offers Switch radio, which opens the scan list',
@@ -80,40 +82,41 @@ void main() {
     await tester.pumpAndSettle();
     final switchKey = find.byKey(const ValueKey('sheet-switch-radio'));
     expect(switchKey, findsOneWidget);
-    expect(find.text('Disconnect'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sheet-disconnect')), findsOneWidget);
     await tester.tap(switchKey);
     // The scan dialog shows a spinner while scanning, so settle by hand.
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Connect to a node'), findsOneWidget);
+    expect(find.text('CONNECT TO A NODE'), findsOneWidget);
     expect(find.byKey(const ValueKey('sheet-switch-radio')), findsNothing);
   });
 
   testWidgets('no "· Mobile" when the name already says it', (tester) async {
     await pump(tester, name: 'MeshTest Mobile');
     expect(tester.takeException(), isNull);
-    expect(find.text('MeshTest Mobile'), findsOneWidget);
-    expect(find.text(' · Mobile'), findsNothing);
+    expect(find.textContaining('MeshTest Mobile', findRichText: true),
+        findsOneWidget);
+    expect(find.textContaining('  MOBILE', findRichText: true), findsNothing);
   });
 
-  testWidgets('with no radio it is a "Connect a radio" button',
-      (tester) async {
+  testWidgets('with no radio it is a "Connect a radio" button', (tester) async {
     await pump(tester, name: 'x', connected: false);
     final button = find.byKey(const ValueKey('connect-radio-button'));
     expect(button, findsOneWidget);
-    expect(find.text('Connect a node'), findsOneWidget);
-    expect(find.byType(FilledButton), findsOneWidget);
+    expect(find.text('CONNECT A NODE'), findsOneWidget);
+    expect(tester.getSemantics(button),
+        isSemantics(isButton: true, label: 'Connect a node'));
     await tester.tap(button);
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Connect to a node'), findsOneWidget);
+    expect(find.text('CONNECT TO A NODE'), findsOneWidget);
   });
 
-  testWidgets('connected, it keeps the pill look', (tester) async {
+  testWidgets('connected, it is the node entry (mesh, range, name)', (tester) async {
     await pump(tester, name: 'MeshTest Mobile');
     expect(find.byKey(const ValueKey('connect-radio-button')), findsNothing);
-    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byKey(const ValueKey('node-pill')), findsOneWidget);
   });
 }

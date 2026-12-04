@@ -41,7 +41,9 @@ void main() {
   late List<int?> hopLimits;
 
   Future<Session?> setUpWorld(WidgetTester tester,
-      {List<RelayNode> relays = const [], String? protocol}) async {
+      {List<RelayNode> relays = const [],
+      String? protocol,
+      String mode = 'base'}) async {
     await setWindow(tester, phone);
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
@@ -58,7 +60,10 @@ void main() {
       final base = await db.upsertNode(nodeId: baseNum, longName: 'Base');
       final mapId = await db.createCoverageMap(name: 'Park');
       final sid = await db.createSession(
-          coverageMapId: mapId, baseNodeId: base, protocol: protocol);
+          coverageMapId: mapId,
+          baseNodeId: base,
+          protocol: protocol,
+          mode: mode);
       return db.getSessionById(sid);
     }));
   }
@@ -154,6 +159,40 @@ void main() {
     await settle(tester);
     expect(find.textContaining('public channel'), findsOneWidget);
     expect(hopLimits, isEmpty);
+  });
+
+  testWidgets('Survey session: neither key (no base node to trace to)',
+      (tester) async {
+    final s = await setUpWorld(tester,
+        relays: const [RelayNode(nodeNum: solar, name: 'Solar', index: 1)],
+        protocol: 'meshtastic',
+        mode: 'network');
+    await pump(tester, s);
+    expect(find.byKey(const ValueKey('trace-route-now')), findsNothing);
+    expect(find.byKey(const ValueKey('im-at-relay')), findsNothing);
+    expect(find.textContaining('no base node'), findsNothing);
+  });
+
+  testWidgets('Link test keys are panel hard keys with labels',
+      (tester) async {
+    final s = await setUpWorld(tester,
+        relays: const [RelayNode(nodeNum: solar, name: 'Solar', index: 1)],
+        protocol: 'meshtastic');
+    await pump(tester, s);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('trace-route-now')),
+            matching: find.text('TRACE')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('im-at-relay')),
+            matching: find.text('AT RELAY')),
+        findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.bySemanticsLabel('Trace route now'), findsOneWidget);
+    expect(tester.getSize(find.byKey(const ValueKey('trace-route-now'))).height,
+        greaterThanOrEqualTo(56));
   });
 
   testWidgets('MeshCore session: neither button', (tester) async {

@@ -21,6 +21,7 @@ import '../data/radio/meshcore/meshcore_radio.dart';
 import '../data/radio/meshcore/meshcore_settings.dart';
 import '../data/radio/meshtastic/meshtastic_contacts.dart';
 import '../data/radio/meshtastic/meshtastic_presets.dart';
+import '../data/radio/meshtastic/meshtastic_radio.dart';
 import '../data/radio/switchable_radio.dart';
 import '../demo/demo_mode.dart';
 import '../providers.dart';
@@ -118,6 +119,12 @@ typedef Reader = T Function<T>(ProviderListenable<T> provider);
 ///   network.start {mapId?, newMapName?, name?} → session id (Network Mode)
 ///   network.state                     the automatic trace runner
 ///   network.paint {sessionId}         each reception and whom it paints for
+///   radio.traceroute {nodeNum?, hopLimit?, channel?, timeoutSec?}
+///                                     one Meshtastic trace route from the
+///                                     connected node (default: to the base
+///                                     role, hop limit 1, channel 0), as
+///                                     `MeshtasticRadio.traceroute` answers
+///                                     (bench scenario trace-route)
 ///
 /// MeshCore radios (a `companion_radio_ble` build is silent on USB) are
 /// verified from this side: `radio.snapshot` / `radio.settings` return what
@@ -982,6 +989,35 @@ class BenchServer {
                 'viaRelay': r.viaRelay,
               }
         ];
+
+      case 'radio.traceroute':
+        final m = radioAs<MeshtasticRadio>(radio) ??
+            (throw StateError('radio.traceroute: not a Meshtastic node'));
+        // Never from here on the public mesh (the bench runs on MeshTest).
+        if (m.onPublicChannel) {
+          throw StateError('radio.traceroute: on the public channel');
+        }
+        final target = (a['nodeNum'] as num?)?.toInt() ??
+            _read(radioRolesProvider).nodeOf(RadioRole.base) ??
+            (throw StateError('radio.traceroute: no nodeNum and no base'));
+        final r = await m.traceroute(
+          target,
+          hopLimit: (a['hopLimit'] as num?)?.toInt() ?? 1,
+          channel: (a['channel'] as num?)?.toInt() ?? 0,
+          timeout: Duration(
+              seconds: (a['timeoutSec'] as num?)?.toInt() ??
+                  MeshtasticRadio.tracerouteTimeout.inSeconds),
+        );
+        return {
+          'target': r.target,
+          'ok': r.ok,
+          'failureReason': r.failureReason,
+          'route': r.route,
+          'snrTowards': r.snrTowards,
+          'routeBack': r.routeBack,
+          'snrBack': r.snrBack,
+          'roundTripMs': r.roundTrip.inMilliseconds,
+        };
 
       // Read-only SQL for assertions (bench builds only): one SELECT.
       case 'db.query':

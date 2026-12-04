@@ -12,16 +12,17 @@ import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
-import 'package:mesh_analyzer/ui/widgets/other_radio_banner.dart';
+import 'package:mesh_analyzer/ui/live/live.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_location_backend.dart';
 import 'fakes/fake_mesh_radio.dart';
 
-/// The live-map banner for a radio other than the base, driven by a real
-/// session (SessionManager → PacketProcessor → OtherRadioMonitor) on a
-/// fake radio.
+/// The Live screen's "another node" alert (it was a banner of its own),
+/// driven by a real session (SessionManager → PacketProcessor →
+/// OtherRadioMonitor) on a fake radio. Shown as its card from the alert
+/// list, whatever else is active (a fake GPS has no fix).
 void main() {
   const stranger = 0x0a1b2c3d;
   late AppDatabase db;
@@ -44,6 +45,8 @@ void main() {
         meshRadioProvider.overrideWithValue(radio),
         gpsServiceProvider
             .overrideWithValue(GpsService(backend: FakeLocationBackend())),
+        // No 5 s alert ticker left running after the test.
+        liveTickProvider.overrideWith((ref) => Stream.value(DateTime.now())),
       ]);
       final base = await db.upsertNode(nodeId: 2);
       mapId = await db.createCoverageMap(name: 'Polo', baseNodeId: base);
@@ -75,7 +78,7 @@ void main() {
             // As on the map: in the left column, narrower than the screen.
             body: Align(
               alignment: Alignment.topLeft,
-              child: SizedBox(width: 300, child: OtherRadioBanner()),
+              child: SizedBox(width: 300, child: _AnotherNodeAlert()),
             ),
           ),
         ),
@@ -86,7 +89,7 @@ void main() {
     await setUpWorld(tester);
     await tester.pumpWidget(app());
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
 
     // Before the session starts the same packet is nobody's business.
     radio.nodes[stranger] = const RadioNode(
@@ -94,18 +97,18 @@ void main() {
     radio.pushPacket(ReceivedPacket(
         from: stranger, type: PacketType.telemetry, snr: 2, rssi: -100));
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
 
     await tester.runAsync(() => container
         .read(sessionManagerProvider)
         .startSession(coverageMapId: mapId, baseMeshNodeId: 2));
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
 
     radio.pushPacket(ReceivedPacket(
         from: stranger, type: PacketType.telemetry, snr: 2, rssi: -100));
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsOneWidget);
     expect(
         find.text('Another node is on the test channel: Spare Base (Heltec '
             'V3 · !2c3d). If it is a second base left on, turn it off; relayed answers do not '
@@ -113,15 +116,15 @@ void main() {
         findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const ValueKey('other-radio-dismiss')));
+    await tester.tap(find.byKey(const ValueKey('live-alert-close')));
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
 
     // Once per node per session: more of the same stays quiet.
     radio.pushPacket(ReceivedPacket(
         from: stranger, type: PacketType.telemetry, snr: 2, rssi: -100));
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
     await tearDownWorld(tester);
   });
 
@@ -146,7 +149,21 @@ void main() {
     await tester.runAsync(
         () => container.read(sessionManagerProvider).endSession());
     await settle(tester);
-    expect(find.byKey(const ValueKey('other-radio-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-anotherNode')), findsNothing);
     await tearDownWorld(tester);
   });
+}
+
+/// The "another node" alert's card, when active.
+class _AnotherNodeAlert extends ConsumerWidget {
+  const _AnotherNodeAlert();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final alert = ref
+        .watch(liveAlertsProvider)
+        .where((a) => a.id == LiveAlertId.anotherNode)
+        .firstOrNull;
+    return alert == null ? const SizedBox.shrink() : LiveAlertCard(alert: alert);
+  }
 }

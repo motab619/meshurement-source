@@ -28,7 +28,7 @@ void main() {
     await tester.pumpWidget(env.app(const CoverageMapListScreen()));
     await settle(tester);
     expect(find.byType(PlanATestKey), findsOneWidget);
-    await tester.tap(find.text('Plan a test'));
+    await tester.tap(find.text('PLAN A TEST'));
     await settle(tester);
     expect(find.byType(AskScreen), findsOneWidget);
     await unmount(tester);

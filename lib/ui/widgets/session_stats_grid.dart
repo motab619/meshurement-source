@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/database/app_database.dart';
 import '../../data/radio/mesh_radio.dart';
 import '../../providers.dart';
-import '../../services/airtime_model.dart';
 import '../../services/gps_service.dart';
 import '../../services/link_asymmetry.dart';
 import '../../services/ping_tries.dart';
@@ -19,7 +18,8 @@ import '../../utils/constants.dart';
 import '../protocol_text.dart';
 import '../theme/app_theme.dart';
 import 'beacon_status.dart';
-import 'radio_stats_readout.dart' show radioStatsMaxAge;
+import '../panel/panel.dart';
+import '../panel_screens/start/start_kit.dart';
 
 /// GPS accuracy at or under this is "good" (green); above it amber.
 const gpsGoodAccuracyM = 10.0;
@@ -106,13 +106,20 @@ final _sessionAsymmetryProvider =
       linkAsymmetryFromEvents(all.where((e) => e.sessionId == key.sessionId)));
 });
 
-/// One cell: small caps label, big mono value, small sub-label.
+/// One cell: a panel [ReadoutTile] (label, value, optional bar) with the
+/// small sub-label under it.
 class SessionStatCell extends StatelessWidget {
   final String label;
   final String value;
   final String? sub;
   final Color? valueColor;
   final Color? subColor;
+
+  /// 0..1 fill under the value (a share heard / answered).
+  final double? bar;
+
+  /// Draw as a little display window (live values).
+  final bool lcd;
 
   const SessionStatCell({
     super.key,
@@ -121,52 +128,35 @@ class SessionStatCell extends StatelessWidget {
     this.sub,
     this.valueColor,
     this.subColor,
+    this.bar,
+    this.lcd = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     return Semantics(
       label: '$label: $value${sub == null ? '' : ', $sub'}',
       excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label.toUpperCase(),
-                style: theme.readout.label.copyWith(color: muted)),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                maxLines: 1,
-                style: theme.readout.valueLarge.copyWith(
-                    fontSize: 22,
-                    color: valueColor ?? theme.colorScheme.onSurface),
-              ),
-            ),
-            if (sub != null)
-              Text(
-                sub!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: subColor ?? muted),
-              ),
-          ],
+      child: StatTile(
+        tile: ReadoutTile(
+          label: label,
+          value: value,
+          valueColor: valueColor,
+          barColor: valueColor,
+          bar: bar,
+          lcd: lcd,
         ),
+        caption: sub,
+        captionColor: subColor,
       ),
     );
   }
 }
 
-/// The recording panel's 2×3 stat grid (new-user walkthrough 2026-11-08,
-/// #1): Readings · Beacons · Round trips / GPS · Airtime · Elapsed. The
-/// numbers that matter during a walk, apart from the setup facts. A ping
+/// The details sheet's 2×2 stat grid for a Link test (new-user walkthrough
+/// 2026-11-08, #1; live view 1.1): Readings · Beacons / Round trips · GPS.
+/// Totals only: airtime has its own section and the elapsed time is on
+/// the Live screen's mode line (one home for each fact). A ping
 /// (or link check) is a round trip: the reply needs both directions. On
 /// MeshCore a line under the grid compares the two legs' SNR.
 class SessionStatsGrid extends ConsumerStatefulWidget {
@@ -231,6 +221,7 @@ class _SessionStatsGridState extends ConsumerState<SessionStatsGrid> {
         label: kind == BeaconKind.trace ? 'Link checks' : 'Beacons',
         value: '${stats.heard}/${approx ? '~' : ''}$expected',
         valueColor: heardBandColor(status, pct),
+        bar: pct / 100,
         sub: '$pct % ${kind == BeaconKind.trace ? 'answered' : 'heard'}',
       );
     }
@@ -261,6 +252,7 @@ class _SessionStatsGridState extends ConsumerState<SessionStatsGrid> {
         label: pingLabel,
         value: p == null ? '—' : '${tally.answered}/${tally.sent}',
         valueColor: p == null ? null : heardBandColor(status, p),
+        bar: p == null ? null : p / 100,
         sub: p == null
             ? 'every ${AppConstants.formatSeconds(session.pingIntervalSec)}'
             : '$p % came back'
@@ -304,73 +296,24 @@ class _SessionStatsGridState extends ConsumerState<SessionStatsGrid> {
       },
     );
 
-    // Airtime: our own estimate, the radio's measurement under it.
-    final duty = ref.watch(airtimeDutyProvider).valueOrNull ?? 0;
-    final warn = duty > AirtimeModel.warnDuty;
-    final radioStats = ref.watch(radioChannelStatsProvider).valueOrNull;
-    final fresh = radioStats != null &&
-        DateTime.now().difference(radioStats.measuredAt) <= radioStatsMaxAge;
-    final busy = fresh &&
-        radioStats.channelUtilizationPercent >
-            AirtimeModel.channelPoliteLimitPercent;
-    final retried = retriedNote(tries);
-    final airtime = Tooltip(
-      message: 'Airtime of your node\'s radio over the last minute (our '
-          'estimate)'
-          '${fresh ? '. Under it, what the radio measured: how much of the '
-              'last hour it transmitted and how busy the channel was' : ''}'
-          '${warn ? ' (high: pings may be throttled)' : ''}'
-          // Our estimate charges one send per ping; say so when they retry.
-          '${retried == null ? '' : '. Note: $retried'}',
-      child: SessionStatCell(
-        key: const ValueKey('stat-airtime'),
-        label: 'Airtime',
-        value: '${(duty * 100).toStringAsFixed(1)} %',
-        valueColor: warn ? status.warning : null,
-        sub: fresh
-            ? 'radio TX ${radioStats.airUtilTxPercent.toStringAsFixed(1)} %/h'
-                ' · channel ${radioStats.channelUtilizationPercent.round()} %'
-            : 'last minute',
-        subColor: busy ? status.warning : null,
-      ),
-    );
-
-    // Elapsed.
-    final elapsed = SessionStatCell(
-      key: const ValueKey('stat-elapsed'),
-      label: 'Elapsed',
-      value: formatElapsed(DateTime.now().difference(session.startedAt)),
-      sub: 'recording',
-    );
-
-    Widget row(List<Widget> cells) => Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [for (final c in cells) Expanded(child: c)],
-        );
-    return Container(
+    return Column(
       key: const ValueKey('session-stats-grid'),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(AppTheme.radius),
-      ),
-      child: Column(
-        children: [
-          row([readings, beacons, pingsCell]),
-          row([gpsCell, airtime, elapsed]),
-          if (asymmetry != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-              child: Text(
-                linkAsymmetryText(asymmetry,
-                    noun: probeNoun(sessionProtocol(session), plural: true)),
-                key: const ValueKey('stat-asymmetry'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatTileGrid(
+            columns: 2, tiles: [readings, beacons, pingsCell, gpsCell]),
+        if (asymmetry != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              linkAsymmetryText(asymmetry,
+                  noun: probeNoun(sessionProtocol(session), plural: true)),
+              key: const ValueKey('stat-asymmetry'),
+              style:
+                  PanelText.body(context, color: PanelColors.of(context).muted),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

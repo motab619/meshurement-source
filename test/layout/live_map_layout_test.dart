@@ -72,7 +72,7 @@ void main() {
     await settle(tester);
   }
 
-  final sessionButton = find.text('Session');
+  final sessionButton = find.byKey(const ValueKey('session-key'));
   final docked = find.byKey(const ValueKey('session-panel-docked'));
   final sheet = find.byType(DraggableScrollableSheet);
 
@@ -85,7 +85,7 @@ void main() {
     await settle(tester);
     expect(sheet, findsOneWidget);
     expect(docked, findsNothing);
-    expect(find.text('Session Controls'), findsOneWidget);
+    expect(find.text('START A TEST'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -102,7 +102,7 @@ void main() {
       await settle(tester);
       expect(docked, findsOneWidget);
       expect(sheet, findsNothing, reason: 'no floating sheet');
-      expect(find.text('Session Controls'), findsOneWidget);
+      expect(find.text('START A TEST'), findsOneWidget);
       final map = tester.getRect(find.byType(FlutterMap));
       final panel = tester.getRect(docked);
       expect(panel.top, greaterThanOrEqualTo(map.bottom - 1));
@@ -132,7 +132,7 @@ void main() {
       await settle(tester);
       expect(docked, findsOneWidget);
       expect(sheet, findsNothing);
-      expect(find.text('Session Controls'), findsOneWidget);
+      expect(find.text('START A TEST'), findsOneWidget);
       // The map shrank beside the panel but kept its place and zoom.
       final mapBox = tester.getSize(find.byType(FlutterMap));
       expect(mapBox.width, lessThan(size.width - 300));

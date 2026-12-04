@@ -11,6 +11,7 @@ import '../../services/link_asymmetry.dart';
 import '../../services/range_stats.dart';
 import '../../utils/link_margin.dart';
 import '../../utils/signal_color_mapper.dart';
+import '../panel/panel.dart';
 
 /// Ring spacings tried in order, metres.
 const _ringSteps = [100.0, 200.0, 250.0, 500.0, 1000.0, 2000.0, 2500.0, 5000.0];
@@ -59,8 +60,8 @@ enum PolarColorMode {
   const PolarColorMode(this.label);
 }
 
-const polarAckedColor = SignalColorMapper.inRange;
-const polarMissedColor = SignalColorMapper.outOfRange;
+Color get polarAckedColor => SignalColorMapper.good;
+Color get polarMissedColor => SignalColorMapper.bad;
 const polarImplicitColor = Color(0xFFE0A100);
 
 /// [scale] is the side's preset (link-margin colours, as on the maps).
@@ -68,7 +69,9 @@ Color polarPingColor(PingPoint p, PolarColorMode mode,
     {MarginScale scale = MarginScale.fallback}) {
   if (mode == PolarColorMode.snr) {
     final m = p.snr == null ? null : scale.marginDb(snr: p.snr, rssi: p.rssi);
-    return m == null ? SignalColorMapper.noData : SignalColorMapper.fromMargin(m);
+    return m == null
+        ? SignalColorMapper.noData
+        : SignalColorMapper.fromMargin(m);
   }
   if (p.acked) return polarAckedColor;
   return p.implicit ? polarImplicitColor : polarMissedColor;
@@ -145,8 +148,9 @@ class _RangePolarPlotState extends State<RangePolarPlot> {
                     color: widget.accent, shape: BoxShape.circle)),
             const SizedBox(width: 6),
             Expanded(
-                child: Text(s.name,
-                    style: text.titleSmall, overflow: TextOverflow.ellipsis)),
+                child: Text(s.name.toUpperCase(),
+                    style: PanelText.legend(context, size: 13),
+                    overflow: TextOverflow.ellipsis)),
           ],
         ),
         const SizedBox(height: 4),
@@ -179,7 +183,12 @@ class _RangePolarPlotState extends State<RangePolarPlot> {
           height: 34,
           child: Text(
             sel == null ? 'Tap a dot for its readout.' : _readout(sel),
-            style: text.bodySmall,
+            style: sel == null
+                ? PanelText.body(context, color: PanelColors.of(context).muted)
+                    .copyWith(fontSize: 12)
+                : PanelText.value(context,
+                        size: 12, color: PanelColors.of(context).display)
+                    .copyWith(fontWeight: FontWeight.w400, letterSpacing: 0),
           ),
         ),
       ],

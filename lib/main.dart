@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+import 'utils/signal_color_mapper.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -41,9 +42,17 @@ void main() async {
     SharedPreferences.setMockInitialValues({});
   }
   final prefs = await SharedPreferences.getInstance();
+  // Signal colours (default or colour-blind safe) before the first frame.
+  SignalColorMapper.load(prefs);
   // "Faster than recommended" is gone (Meshtastic LLC, 2026-11-25): drop
   // the old switch so nothing can bring it back.
   unawaited(prefs.remove(AppConstants.prefFasterThanRecommended));
+  // Pings default to 30 s (2026-11-29): drop an interval picked before, once
+  // (old choices went down to 12 s).
+  if (!(prefs.getBool(AppConstants.prefPingInterval30Done) ?? false)) {
+    unawaited(prefs.remove(AppConstants.prefPingIntervalSec));
+    unawaited(prefs.setBool(AppConstants.prefPingInterval30Done, true));
+  }
 
   // The MeshTest channel key lives in the Keychain / Keystore. Loaded (and
   // moved out of a pre-1.0 pref) before anything reads it. Demo mode keeps
@@ -112,7 +121,29 @@ void _logUncaughtErrors() {
       (stack?.toString() ?? '').split('\n').take(8).join(' / ');
 
   final previous = FlutterError.onError;
+  // Map tiles that fail to load (offline on a drive) come one error per
+  // tile: 95 lines in one second pushed the drive out of the log
+  // (2026-11-28). One line a minute, with the count.
+  var tileFailures = 0;
+  DateTime? tileLogged;
   FlutterError.onError = (details) {
+    if (details.library == 'image resource service') {
+      tileFailures++;
+      final now = DateTime.now();
+      if (tileLogged == null ||
+          now.difference(tileLogged!) >= const Duration(minutes: 1)) {
+        final n = tileFailures;
+        tileFailures = 0;
+        tileLogged = now;
+        final what = details.exceptionAsString();
+        scheduleMicrotask(() => DiagLog.instance.log(
+            'tiles',
+            '$n image(s) failed to load: '
+                '${what.length > 120 ? what.substring(0, 120) : what}'));
+      }
+      (previous ?? FlutterError.presentError)(details);
+      return;
+    }
     // Logged after the current frame: DiagLog updates a notifier, which
     // must not happen in the middle of a build.
     final line = '${details.exceptionAsString()} | ${brief(details.stack)}';

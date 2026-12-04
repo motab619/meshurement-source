@@ -11,7 +11,7 @@ import '../../../services/guided/plan_builder.dart' show variantName;
 import '../../../services/guided/plan_models.dart';
 import '../../../services/pro_entitlement.dart' show ProFeature;
 import '../pro_paywall_screen.dart' show ProGate, showProPaywall;
-import '../../theme/app_theme.dart';
+import '../../panel/panel.dart';
 import '../../widgets/guided/guided_styles.dart';
 import '../../widgets/guided/step_track.dart';
 import 'ask_screen.dart' show presetLadder;
@@ -217,7 +217,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
     final steps = _steps;
     final intent = _plan.intent;
     final draft = _plan.status == PlanStatus.draft;
@@ -240,101 +240,117 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       : ListView(
                           padding: const EdgeInsets.all(16),
                           children: [
-                            Row(
+                            GuidedPanel(
+                              headerLeft: 'Guided test',
+                              headerRight: draft
+                                  ? 'Procedure · plan'
+                                  : 'Procedure · paused',
                               children: [
-                                _Readout(
-                                    value:
-                                        '${PlanCopy.totalMinutes(steps, intent)}',
-                                    label: 'MINUTES'),
-                                const SizedBox(width: 18),
-                                _Readout(
-                                    value: '${steps.length}', label: 'STEPS'),
-                                const SizedBox(width: 18),
-                                _Readout(
-                                    value: '${PlanCopy.walkCount(steps)}',
-                                    label: 'WALKS'),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Text(PlanCopy.why(_plan),
-                                style: context.guidedSoft),
-                            const SizedBox(height: 10),
-                            StepTrack(
-                              steps: steps,
-                              // Step text uses display names ("Long Fast",
-                              // "20 dBm"), so match on those.
-                              variants: [
-                                for (var i = 0; i < intent.variants.length; i++)
-                                  variantName(intent, i)
-                              ],
-                              onVariantTap: draft ? _rename : null,
-                              onMinutesTap: draft ? _changeMinutes : null,
-                            ),
-                            if (_canAddSetup)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: ProGate(
-                                  feature: ProFeature.guidedTests,
-                                  onUnlocked: _addSetup,
-                                  builder: (context, unlocked, activate) {
-                                    // Guided tests are Pro.
-                                    final locked = !unlocked;
-                                    return TextButton.icon(
-                                      key: const ValueKey('add-setup'),
-                                      onPressed: activate,
-                                      icon: Icon(locked
-                                          ? Icons.lock_outline
-                                          : Icons.add),
-                                      label: Text(locked
-                                          ? 'Add a setup (Pro)'
-                                          : 'Add a setup'),
-                                    );
-                                  },
-                                ),
-                              ),
-                            if (intent.template != PlanTemplate.reach) ...[
-                              const SizedBox(height: 6),
-                              GuidedCard(
-                                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-                                child: Row(
+                                Row(
                                   children: [
                                     Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text('Second pass, other order',
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                          Text(
-                                            '+${PlanCopy.secondPassMinutes(intent)} '
-                                            'min · cancels out changes over time '
-                                            '(battery, people, weather)',
-                                            style: context.guidedFine,
-                                          ),
-                                        ],
-                                      ),
+                                      child: ReadoutTile(
+                                          label: 'Minutes',
+                                          value:
+                                              '${PlanCopy.totalMinutes(steps, intent)}'),
                                     ),
-                                    Switch(
-                                      key: const ValueKey('repeat-switch'),
-                                      value: intent.repeat,
-                                      onChanged: draft
-                                          ? (v) {
-                                              GuidedHaptics.tap();
-                                              _update(
-                                                  intent.copyWith(repeat: v));
-                                            }
-                                          : null,
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ReadoutTile(
+                                          label: 'Steps',
+                                          value: '${steps.length}'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ReadoutTile(
+                                          label: 'Walks',
+                                          value:
+                                              '${PlanCopy.walkCount(steps)}'),
                                     ),
                                   ],
                                 ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            Text(PlanCopy.note(_plan),
-                                style: context.guidedFine),
+                                const SizedBox(height: 14),
+                                Text(PlanCopy.why(_plan),
+                                    style: context.guidedSoft),
+                                const SizedBox(height: 18),
+                                const Silkscreen('Procedure'),
+                                const SizedBox(height: 10),
+                                StepTrack(
+                                  steps: steps,
+                                  // Step text uses display names ("Long
+                                  // Fast", "20 dBm"), so match on those.
+                                  variants: [
+                                    for (var i = 0;
+                                        i < intent.variants.length;
+                                        i++)
+                                      variantName(intent, i)
+                                  ],
+                                  onVariantTap: draft ? _rename : null,
+                                  onMinutesTap: draft ? _changeMinutes : null,
+                                ),
+                                if (_canAddSetup) ...[
+                                  const SizedBox(height: 12),
+                                  ProGate(
+                                    feature: ProFeature.guidedTests,
+                                    onUnlocked: _addSetup,
+                                    builder: (context, unlocked, activate) {
+                                      // Guided tests are Pro.
+                                      final locked = !unlocked;
+                                      return PanelKeySecondary(
+                                        key: const ValueKey('add-setup'),
+                                        title: locked
+                                            ? 'Add a setup (Pro)'
+                                            : 'Add a setup',
+                                        onPressed: activate,
+                                      );
+                                    },
+                                  ),
+                                ],
+                                if (intent.template != PlanTemplate.reach) ...[
+                                  const SizedBox(height: 18),
+                                  const Silkscreen('Option'),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text('Second pass, other order',
+                                                style: PanelText.body(context,
+                                                        color: c.legend)
+                                                    .copyWith(
+                                                        fontSize: 14,
+                                                        fontWeight:
+                                                            FontWeight.w700)),
+                                            Text(
+                                              '+${PlanCopy.secondPassMinutes(intent)} '
+                                              'min · cancels out changes over time '
+                                              '(battery, people, weather)',
+                                              style: context.guidedFine,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Switch(
+                                        key: const ValueKey('repeat-switch'),
+                                        value: intent.repeat,
+                                        onChanged: draft
+                                            ? (v) {
+                                                GuidedHaptics.tap();
+                                                _update(
+                                                    intent.copyWith(repeat: v));
+                                              }
+                                            : null,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                PanelNote(text: PlanCopy.note(_plan)),
+                              ],
+                            ),
                           ],
                         ),
             ),
@@ -349,21 +365,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       ),
     );
   }
-}
-
-class _Readout extends StatelessWidget {
-  const _Readout({required this.value, required this.label});
-
-  final String value, label;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(value, style: context.readout.valueLarge),
-          Text(label, style: context.guidedMonoLabel),
-        ],
-      );
 }
 
 /// One-field dialog; null when cancelled.

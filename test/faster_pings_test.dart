@@ -42,15 +42,19 @@ void main() {
         .effectivePingIntervalSec(requested);
   }
 
-  test('pings are raised to the lowest allowed (15 s on Long Fast)', () async {
-    expect(await effective(false, 3),
-        AirtimeModel.lowestIntervalSecFor(MeshtasticPresets.longFast));
+  // Never faster than recommended (Andy 2026-11-30): 30 s on Long Fast,
+  // although the airtime floor alone would allow 15 s.
+  test('pings are raised to the recommendation (30 s on Long Fast)', () async {
+    expect(AirtimeModel.lowestIntervalSecFor(MeshtasticPresets.longFast), 15);
+    expect(await effective(false, 3), AppConstants.defaultPingIntervalSec);
+    expect(await effective(false, 15), AppConstants.defaultPingIntervalSec);
+    expect(await effective(false, 45), 45);
   });
 
   // "Faster than recommended" was removed at Meshtastic LLC's request
   // (2026-11-25): an old stored switch is ignored, with or without Pro.
   test('an old "Faster than recommended" pref changes nothing', () async {
-    final budget = AirtimeModel.lowestIntervalSecFor(MeshtasticPresets.longFast);
+    const budget = AppConstants.defaultPingIntervalSec;
     expect(await effective(true, 4), budget);
     expect(await effective(true, 1), budget);
     expect(await effective(true, 3, pro: false), budget);

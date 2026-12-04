@@ -21,7 +21,7 @@ import '../../services/rig_comparison.dart';
 import '../../utils/constants.dart';
 import '../screens/about_screen.dart' show supportUrl;
 import '../screens/pro_paywall_screen.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// "Reading it": an opt-in, Pro-gated plain-English read of a comparison,
 /// written by a language model from the digest of numbers (never positions).
@@ -186,155 +186,134 @@ class _AiAnalysisCardState extends ConsumerState<AiAnalysisCard> {
     if (!ref.watch(aiAnalysisAvailableProvider)) {
       return const SizedBox.shrink();
     }
-    final text = Theme.of(context).textTheme;
+    final c = PanelColors.of(context);
+    final body = PanelText.body(context);
+    final small =
+        PanelText.body(context, color: c.muted).copyWith(fontSize: 12);
     final r = _result;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                const Icon(Icons.auto_awesome, size: 18),
-                const SizedBox(width: 6),
-                Text('Reading it', style: text.titleSmall),
-              ]),
-              const SizedBox(height: 8),
-              if (_busy)
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _slow
-                          ? 'Still reading… the first read in a while wakes '
-                              'the analysis service, which can take up to '
-                              '30 seconds.'
-                          : 'Reading the numbers… (the first read in a while '
-                              'can take up to 30 seconds)',
-                      key: const ValueKey('ai-busy'),
-                    ),
-                  ),
-                ])
-              else if (r == null) ...[
-                Text(
-                  'Get a plain-English read of this comparison: what held '
-                  'up, what didn\'t, what to try next.',
-                  style: text.bodySmall,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Silkscreen('Reading it'),
+          const SizedBox(height: 10),
+          if (_busy)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: c.display)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _slow
+                      ? 'Still reading… the first read in a while wakes '
+                          'the analysis service, which can take up to '
+                          '30 seconds.'
+                      : 'Reading the numbers… (the first read in a while '
+                          'can take up to 30 seconds)',
+                  key: const ValueKey('ai-busy'),
+                  style: body,
                 ),
-                const SizedBox(height: 8),
-                _intentAndQuestion(text),
-                const SizedBox(height: 8),
-                _button('Analyze with AI', _run),
-              ] else ...[
-                if (r.isSample)
-                  Text(aiSampleLabel,
-                      key: const ValueKey('ai-sample-label'),
-                      style: text.labelLarge?.copyWith(
-                          color: Theme.of(context).colorScheme.secondary)),
-                Text(r.headline,
-                    style:
-                        text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                for (final b in r.bullets)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('•  '),
-                        Expanded(child: Text(b)),
-                      ],
-                    ),
-                  ),
-                if (r.caveats.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('Caveats', style: text.labelLarge),
-                  for (final c in r.caveats)
-                    Text('– $c', style: text.bodySmall),
-                ],
-                if (r.nextStep.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('Next step', style: text.labelLarge),
-                  Text(r.nextStep, style: text.bodyMedium),
-                ],
-                const SizedBox(height: 8),
-                Text(
-                  r.isSample
-                      ? aiSampleFootnote
-                      : 'Written by Claude Haiku from the numbers above; it '
-                          'can be wrong.',
-                  style: text.bodySmall?.copyWith(color: context.status.muted),
-                ),
-                const SizedBox(height: 6),
-                _intentAndQuestion(text),
-                Wrap(
-                  spacing: 4,
+              ),
+            ])
+          else if (r == null) ...[
+            Text(
+              'A plain-English read: what held up, what didn\'t, what to '
+              'try next.',
+              style: body,
+            ),
+            const SizedBox(height: 10),
+            _intentAndQuestion(),
+            const SizedBox(height: 12),
+            _button('Analyze with AI', _run),
+          ] else ...[
+            if (r.isSample)
+              Text(aiSampleLabel,
+                  key: const ValueKey('ai-sample-label'),
+                  style:
+                      PanelText.legend(context, size: 12.5, color: c.display)),
+            Text(r.headline, style: PanelText.legend(context, size: 15)),
+            const SizedBox(height: 6),
+            for (final b in r.bullets)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton(
-                        onPressed: _report,
-                        child: const Text('Report a problem')),
-                    _button('Analyze again', () => _run(refresh: true),
-                        tonal: false),
+                    Text('•  ', style: body),
+                    Expanded(child: Text(b, style: body)),
                   ],
                 ),
-              ],
-              if (_limit != null) ...[
-                const SizedBox(height: 8),
-                KeyedSubtree(
-                    key: _error == null ? _messageKey : null,
-                    child: _limitNote(text, _limit!)),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!,
-                    key: _messageKey,
-                    style: text.bodySmall
-                        ?.copyWith(color: Theme.of(context).colorScheme.error)),
-              ],
+              ),
+            if (r.caveats.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              PanelNote(
+                kind: PanelNoteKind.caution,
+                title: 'Caveats',
+                text: r.caveats.join('\n'),
+              ),
             ],
-          ),
-        ),
+            if (r.nextStep.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              PanelNote(title: 'Next step', text: r.nextStep),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              r.isSample
+                  ? aiSampleFootnote
+                  : 'Written by Claude Haiku from the numbers above; it '
+                      'can be wrong.',
+              style: small,
+            ),
+            const SizedBox(height: 10),
+            _intentAndQuestion(),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                PanelButton(
+                    label: 'Report a problem',
+                    color: c.silkscreen,
+                    onPressed: _report),
+                _button('Analyze again', () => _run(refresh: true),
+                    tonal: false),
+              ],
+            ),
+          ],
+          if (_limit != null) ...[
+            const SizedBox(height: 8),
+            KeyedSubtree(
+                key: _error == null ? _messageKey : null,
+                child:
+                    PanelNote(title: 'Analysis limit reached', text: _limit!)),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!,
+                key: _messageKey,
+                style: PanelText.body(context, color: c.danger)),
+          ],
+        ],
       ),
     );
   }
 
-  /// "Analysis limit reached" plus the server's line: muted, no error red.
-  Widget _limitNote(TextTheme text, String message) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.hourglass_empty, size: 16, color: context.status.muted),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Analysis limit reached', style: text.labelLarge),
-                Text(message,
-                    style:
-                        text.bodySmall?.copyWith(color: context.status.muted)),
-              ],
-            ),
-          ),
-        ],
-      );
-
   /// What the app thinks is being tested, plus the user's own question.
-  Widget _intentAndQuestion(TextTheme text) => Column(
+  Widget _intentAndQuestion() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_intentSummary != null)
             Text('Comparing: $_intentSummary',
-                style: text.bodySmall?.copyWith(color: context.status.muted)),
+                style: PanelText.body(context,
+                        color: PanelColors.of(context).muted)
+                    .copyWith(fontSize: 12)),
           const SizedBox(height: 6),
           TextField(
             controller: _question,
@@ -359,13 +338,13 @@ class _AiAnalysisCardState extends ConsumerState<AiAnalysisCard> {
         feature: ProFeature.aiAnalysis,
         onUnlocked: run,
         builder: (context, unlocked, activate) => tonal
-            // Full card width, so it doesn't sit alone at the left under
-            // the full-width question field.
-            ? SizedBox(
-                width: double.infinity,
-                child:
-                    FilledButton.tonal(onPressed: activate, child: Text(label)))
-            : TextButton(onPressed: activate, child: Text(label)),
+            // The one primary key of the card.
+            ? RecKey(
+                label: label,
+                kind: RecKeyKind.neutral,
+                onPressed: activate,
+              )
+            : PanelButton(label: label, onPressed: activate),
       );
 }
 
@@ -416,9 +395,9 @@ class _ConsentSheet extends StatelessWidget {
                     Text('Use the AI helpers?', style: text.titleMedium),
                     const SizedBox(height: 4),
                     Text(
-                        'Two things use them: Analyze on a comparison or a '
-                        'test result, and a test request you type when '
-                        'planning a test.',
+                        'Two things use them: Analyze on a comparison, a '
+                        'test result or a Survey, and a test request you '
+                        'type when planning a test.',
                         style: text.bodyMedium),
                     const SizedBox(height: 12),
                     Text('What is sent', style: text.titleSmall),
@@ -443,6 +422,15 @@ class _ConsentSheet extends StatelessWidget {
                         Icons.check,
                         'If shown, how each side did at different '
                         'distances from the base (distances only).'),
+                    item(
+                        Icons.check,
+                        'For a Survey: how many nodes you heard and how '
+                        '(directly or through relays), their signal levels '
+                        'and how far away they were, the length and time of '
+                        'your route, quiet stretches, trace route counts and '
+                        'any temperature, battery or channel readings nodes '
+                        'sent, and the nodes\' names. Never where a node is '
+                        'or where you heard it.'),
                     item(
                         Icons.check,
                         'The question or context you type in the box, '

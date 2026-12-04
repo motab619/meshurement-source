@@ -15,9 +15,8 @@ import '../../services/active_probe_service.dart';
 import '../../services/link_asymmetry.dart';
 import '../../utils/constants.dart';
 import '../protocol_text.dart';
-import '../theme/app_theme.dart';
-import 'radio_stats_readout.dart';
-import 'signal_display.dart' show AirtimeReadout;
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 // Chart tokens (dark surface; see the dataviz reference palette).
 const _surface = Color(0xFF1A1A19);
@@ -35,10 +34,14 @@ const _statusCritical = Color(0xFFD03B3B);
 /// sharing one time axis. Drag across the charts to read values. A ping
 /// is a round trip (it reaches the base and the reply comes back), so the
 /// strip shows whether replies came back, not whether the base heard us.
+///
+/// It needs a bounded height. In the live details sheet's Signal section
+/// [onClose] is null (no close key); the airtime readouts that used to sit
+/// under the title live in the sheet's airtime section now (one home).
 class SignalChartsPanel extends ConsumerStatefulWidget {
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
-  const SignalChartsPanel({super.key, required this.onClose});
+  const SignalChartsPanel({super.key, this.onClose});
 
   @override
   ConsumerState<SignalChartsPanel> createState() => _SignalChartsPanelState();
@@ -85,12 +88,14 @@ class _SignalChartsPanelState extends ConsumerState<SignalChartsPanel> {
         if (!p.sentAt.isBefore(start)) p,
     ];
 
-    final chrome = context.mapChrome;
+    // Always the Night panel: the charts float over the map in both
+    // appearances, drawn in their own fixed dark inks.
+    const panel = PanelColors.dark;
     return Material(
       color: _surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(chrome.radius),
-        side: BorderSide(color: chrome.hairline),
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: panel.edge, width: 2),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -150,10 +155,8 @@ class _SignalChartsPanelState extends ConsumerState<SignalChartsPanel> {
                       // more lines at large text sizes.
                       _PingStrip(
                         pings: pings,
-                        noun: probeNoun(
-                            ref.watch(meshRadioProvider).protocol,
-                            plural: true,
-                            capital: true),
+                        noun: probeNoun(ref.watch(meshRadioProvider).protocol,
+                            plural: true, capital: true),
                         start: start,
                         end: end,
                         cursor: _cursor,
@@ -178,24 +181,22 @@ class _SignalChartsPanelState extends ConsumerState<SignalChartsPanel> {
   }
 
   Widget _header() {
-    final text = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    // The window keys in the Night panel's colours, like the panel.
+    final nightKeys = theme.copyWith(extensions: [
+      for (final e in theme.extensions.values)
+        if (e is! PanelColors) e,
+      PanelColors.dark,
+    ]);
     return Row(
       children: [
-        // Title over the airtime readout: side by side they overflow
-        // next to the window chips.
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Signal from base',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.titleMedium?.copyWith(color: _inkPrimary)),
-              const AirtimeReadout(color: _inkSecondary, fontSize: 11),
-              const RadioStatsReadout(color: _inkSecondary, fontSize: 11),
-            ],
-          ),
+          // In the details' Signal section the section says "Signal".
+          child: Text(
+              widget.onClose == null ? 'BASE → YOU' : 'SIGNAL FROM BASE',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PanelText.legend(context, size: 13.5, color: _inkPrimary)),
         ),
         // Chips and close button shrink together at large text sizes
         // instead of pushing past the panel's edge.
@@ -204,25 +205,28 @@ class _SignalChartsPanelState extends ConsumerState<SignalChartsPanel> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final w in _windows)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: ChoiceChip(
-                      label: Text(_windowLabel(w)),
-                      selected: _window == w,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _window = w),
+            child: Theme(
+              data: nightKeys,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final w in _windows)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: LedKey(
+                        label: _windowLabel(w),
+                        selected: _window == w,
+                        onPressed: () => setState(() => _window = w),
+                      ),
                     ),
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: _inkSecondary),
-                  tooltip: 'Close charts',
-                  onPressed: widget.onClose,
-                ),
-              ],
+                  if (widget.onClose != null)
+                    IconButton(
+                      icon: const Icon(Icons.close, color: _inkSecondary),
+                      tooltip: 'Close charts',
+                      onPressed: widget.onClose,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -547,10 +551,7 @@ class _PingStrip extends StatelessWidget {
               const Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _Key(
-                      color: _statusGood,
-                      icon: Icons.check,
-                      label: 'replied'),
+                  _Key(color: _statusGood, icon: Icons.check, label: 'replied'),
                   _Key(
                       color: _statusWarning,
                       icon: Icons.swap_horiz,
@@ -609,10 +610,8 @@ class _Key extends StatelessWidget {
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 2),
           Text(label,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: _inkSecondary)),
+              style: PanelText.body(context, color: _inkSecondary)
+                  .copyWith(fontSize: 12)),
         ],
       ),
     );

@@ -59,6 +59,18 @@ class NetworkCell {
   /// Sessions with a painted reading in the cell.
   final Set<int> sessionIds;
 
+  /// The mesh of these readings (`sessions.protocol`); null when the
+  /// caller didn't say (one mesh). A square heard on both meshes is two
+  /// cells with the same [row] / [col], one per mesh.
+  final String? protocol;
+
+  /// Nothing here could be put on a node: every packet heard in the square
+  /// came through a relay we can't name (its relay byte matches no node
+  /// heard directly, or several). [bestMarginDb] is then that relay's
+  /// signal as it reached us, and [nodes] are the senders, by hops. Drawn
+  /// hollow: a signal reached you here.
+  final bool viaRelayOnly;
+
   const NetworkCell({
     required this.row,
     required this.col,
@@ -69,7 +81,12 @@ class NetworkCell {
     required this.bestMarginDb,
     required this.nodes,
     required this.sessionIds,
+    this.protocol,
+    this.viaRelayOnly = false,
   });
+
+  /// The square's key: the same for both meshes' cells of one square.
+  (int, int) get key => (row, col);
 
   double get centerLat => (south + north) / 2;
   double get centerLon => (west + east) / 2;
@@ -100,14 +117,20 @@ class NetworkGrid {
       ((lat / dLat).floor(), (lon / dLon).floor());
 }
 
-/// Aggregate receptions ([classifyReceptions]) per [NetworkGrid] cell.
+/// Aggregate receptions ([classifyReceptions]) per [NetworkGrid] cell and
+/// mesh ([NetworkReception.mesh]: one cell per mesh heard in a square, each
+/// tagged with its [NetworkCell.protocol]).
 ///
-/// A cell exists where at least one reading paints. Its colour is the best
-/// painted link margin. Its node rows hold every node involved in a reading
-/// there: the painted node (best SNR, hops 0, last heard) and, for a
-/// relayed packet, its originator (hops as carried, no SNR: the signal was
-/// the relay's). Readings that don't paint add their originator's row to a
-/// cell that exists, never a cell of their own.
+/// Where at least one reading paints, the cell's colour is the best painted
+/// link margin. Its node rows hold every node involved in a reading there:
+/// the painted node (best SNR, hops 0, last heard) and, for a relayed
+/// packet, its originator (hops as carried, no SNR: the signal was the
+/// relay's). Readings that don't paint add their originator's row to it.
+///
+/// Where nothing paints but a relayed packet was heard (Andy, 2026-11-28:
+/// "some indication I'm picking up a signal is important"), the square is a
+/// [NetworkCell.viaRelayOnly] cell: the best signal of those transmissions
+/// ([NetworkReception.heardMarginDb]) and their senders' rows.
 List<NetworkCell> aggregateNetworkCells(
   Iterable<NetworkReception> receptions, {
   NetworkGrid? grid,
@@ -116,20 +139,26 @@ List<NetworkCell> aggregateNetworkCells(
   if (all.isEmpty) return const [];
   final g = grid ?? NetworkGrid(refLat: all.first.lat);
 
-  final painted = <(int, int), _CellAcc>{};
+  final painted = <(String, int, int), _CellAcc>{};
   for (final r in all) {
     if (!r.paints) continue;
-    final key = g.cellOf(r.lat, r.lon);
-    (painted[key] ??= _CellAcc()).addPaint(r);
+    final (row, col) = g.cellOf(r.lat, r.lon);
+    (painted[(r.mesh, row, col)] ??= _CellAcc()).addPaint(r);
   }
+  final relayed = <(String, int, int), _CellAcc>{};
   for (final r in all) {
-    final acc = painted[g.cellOf(r.lat, r.lon)];
-    if (acc == null) continue;
-    acc.addOrigin(r);
+    final (row, col) = g.cellOf(r.lat, r.lon);
+    final key = (r.mesh, row, col);
+    final acc = painted[key];
+    if (acc != null) {
+      acc.addOrigin(r);
+    } else if (!r.paints && r.hops > 0) {
+      (relayed[key] ??= _CellAcc()).addRelayedOnly(r);
+    }
   }
 
   return [
-    for (final MapEntry(key: (row, col), value: acc) in painted.entries)
+    for (final MapEntry(key: (mesh, row, col), value: acc) in painted.entries)
       NetworkCell(
         row: row,
         col: col,
@@ -140,11 +169,27 @@ List<NetworkCell> aggregateNetworkCells(
         bestMarginDb: acc.bestMargin,
         nodes: acc.rows(),
         sessionIds: acc.sessions,
+        protocol: mesh.isEmpty ? null : mesh,
+      ),
+    for (final MapEntry(key: (mesh, row, col), value: acc) in relayed.entries)
+      NetworkCell(
+        row: row,
+        col: col,
+        south: row * g.dLat,
+        north: (row + 1) * g.dLat,
+        west: col * g.dLon,
+        east: (col + 1) * g.dLon,
+        bestMarginDb: acc.bestMargin,
+        nodes: acc.rows(),
+        sessionIds: acc.sessions,
+        protocol: mesh.isEmpty ? null : mesh,
+        viaRelayOnly: true,
       ),
   ];
 }
 
-/// The cell of [cells] that holds [lat]/[lon], or null.
+/// The cell of [cells] that holds [lat]/[lon], or null (the first one, on
+/// a square heard on both meshes: see [cellsAt]).
 NetworkCell? cellAt(Iterable<NetworkCell> cells, double lat, double lon) {
   for (final c in cells) {
     if (c.contains(lat, lon)) return c;
@@ -152,11 +197,18 @@ NetworkCell? cellAt(Iterable<NetworkCell> cells, double lat, double lon) {
   return null;
 }
 
-/// Distinct nodes that painted at least one cell: the "N nodes heard"
-/// count.
+/// Every cell of [cells] that holds [lat]/[lon]: one per mesh heard there.
+List<NetworkCell> cellsAt(
+        Iterable<NetworkCell> cells, double lat, double lon) =>
+    [
+      for (final c in cells)
+        if (c.contains(lat, lon)) c
+    ];
+
+/// Distinct nodes that painted at least one cell, per mesh and added up.
 int paintedNodeCount(Iterable<NetworkReception> receptions) => {
       for (final r in receptions)
-        if (r.paintsFor != null) r.paintsFor!
+        if (r.paintsFor != null) (r.mesh, r.paintsFor!)
     }.length;
 
 class _NodeAcc {
@@ -193,6 +245,15 @@ class _CellAcc {
     if (m != null && (n.bestMargin == null || m > n.bestMargin!)) {
       n.bestMargin = m;
     }
+  }
+
+  /// A relayed reading no node can be painted for: the signal is the
+  /// unnamed relay's, the row is the sender's.
+  void addRelayedOnly(NetworkReception r) {
+    sessions.add(r.sessionId);
+    final m = r.heardMarginDb;
+    if (m != null && (bestMargin == null || m > bestMargin!)) bestMargin = m;
+    addOrigin(r);
   }
 
   /// The originator of a relayed reading (painted or not): heard here

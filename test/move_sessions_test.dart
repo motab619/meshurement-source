@@ -16,6 +16,7 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/ui/screens/coverage_map_detail_screen.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mesh_analyzer/ui/panel_screens/coverage/session_show_key.dart';
 
 /// A session recorded on the wrong map can be moved to another one
 /// (feedback 2026-10-28).
@@ -168,16 +169,17 @@ void main() {
     await settle(tester, 20);
 
     // Raise the sheet so the session list is on screen.
-    await tester.drag(find.text('Signal (base → you)'), const Offset(0, -700));
+    await tester.drag(
+        find.byKey(const ValueKey('layer-signal')), const Offset(0, -700));
     await settle(tester);
     expect(find.text('walk 0'), findsOneWidget);
     expect(find.text('walk 1'), findsOneWidget);
 
-    await tester.tap(find.text('Select…'));
+    await tester.tap(find.text('SELECT…'));
     await settle(tester, 4);
     expect(find.byKey(const ValueKey('move-sessions')), findsOneWidget);
     // Pick the first session (the tiles become checkboxes).
-    await tester.tap(find.byType(CheckboxListTile).first);
+    await tester.tap(find.byType(SessionShowKey).first);
     await settle(tester, 4);
     await tester.tap(find.byKey(const ValueKey('move-sessions')));
     await settle(tester, 6);
@@ -192,7 +194,7 @@ void main() {
     expect(find.textContaining('moved to Right map'), findsOneWidget);
     // One session left on this map (its show/hide checkbox remains).
     expect(find.textContaining('walk '), findsOneWidget);
-    expect(find.byType(CheckboxListTile), findsOneWidget);
+    expect(find.byType(SessionShowKey), findsOneWidget);
     expect(all.where((s) => s.coverageMapId == map.id).map((s) => s.id),
         isNot(contains(moved.single.id)));
     expect(firstSession, isNotNull);

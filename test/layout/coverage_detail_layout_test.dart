@@ -128,7 +128,7 @@ void main() {
       await _open(tester, env, size);
       expect(_docked, findsOneWidget);
       expect(_sheet, findsNothing);
-      expect(find.text('Signal (base → you)'), findsOneWidget);
+      expect(find.text('SIGNAL'), findsOneWidget);
       expect(tester.getSize(find.byType(FlutterMap)).width,
           lessThan(size.width - 300));
       expect(_camera(tester).zoom, greaterThan(12),

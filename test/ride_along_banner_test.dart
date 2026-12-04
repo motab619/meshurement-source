@@ -17,6 +17,7 @@ import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_ride_along_detector.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
+import 'package:mesh_analyzer/ui/live/live.dart' show liveTickProvider;
 import 'package:mesh_analyzer/ui/screens/map_screen.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,7 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes/fake_location_backend.dart';
 import 'fakes/fake_mesh_radio.dart';
 
-/// The Live map's "base riding with you" banner: Stop & trim, Stop only,
+/// The Live alert slot's "base moving with you": Stop & trim, Stop only,
 /// Keep going.
 void main() {
   late AppDatabase db;
@@ -56,7 +57,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.runAsync(() async {
-      SharedPreferences.setMockInitialValues({'base_node_num': 2});
+      SharedPreferences.setMockInitialValues(
+          {'base_node_num': 2, AppConstants.prefMapTilesEnabled: false});
       final prefs = await SharedPreferences.getInstance();
       db = AppDatabase.forTesting(NativeDatabase.memory());
       container = ProviderContainer(overrides: [
@@ -66,6 +68,8 @@ void main() {
             FakeMeshRadio(currentPreset: MeshtasticPresets.longFast)),
         gpsServiceProvider
             .overrideWithValue(GpsService(backend: FakeLocationBackend())),
+        // No 5 s alert ticker left running after the test.
+        liveTickProvider.overrideWith((ref) => Stream.value(DateTime.now())),
       ]);
       final base = await db.upsertNode(nodeId: 2);
       final map = await db.createCoverageMap(name: 'Polo', baseNodeId: base);
@@ -107,41 +111,51 @@ void main() {
     expect(find.textContaining('drop the 3 points'), findsOneWidget);
   }
 
+  /// Unmount the screen and let its database streams close.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   bool recording() =>
       container.read(sessionManagerProvider).activeSession != null;
 
   testWidgets('Stop & trim ends the session and drops the tail',
       (tester) async {
     await pumpBanner(tester);
-    await tester.tap(find.byKey(const ValueKey('ride-along-trim')));
+    await tester.tap(find.byKey(const ValueKey('live-alert-stopAndTrim')));
     await settle(tester);
     expect(recording(), isFalse);
-    expect(find.byKey(const ValueKey('ride-along-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-baseMovingWithYou')), findsNothing);
     expect(find.text('Session stopped; 3 points dropped'), findsOneWidget);
     final left = await tester.runAsync(() => db.getEventsForSession(sessionId));
     expect(left, hasLength(2));
     expect(dots(tester), 2);
+    await unmount(tester);
   });
 
   testWidgets('Stop only ends the session and keeps everything',
       (tester) async {
     await pumpBanner(tester);
-    await tester.tap(find.byKey(const ValueKey('ride-along-stop')));
+    await tester.tap(find.byKey(const ValueKey('live-alert-stopOnly')));
     await settle(tester);
     expect(recording(), isFalse);
-    expect(find.byKey(const ValueKey('ride-along-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-baseMovingWithYou')), findsNothing);
     expect(find.text('Session stopped'), findsOneWidget);
     final left = await tester.runAsync(() => db.getEventsForSession(sessionId));
     expect(left, hasLength(5));
+    await unmount(tester);
   });
 
   testWidgets('Keep going hides the banner and keeps recording',
       (tester) async {
     await pumpBanner(tester);
-    await tester.tap(find.byKey(const ValueKey('ride-along-keep')));
+    await tester.tap(find.byKey(const ValueKey('live-alert-keepGoing')));
     await settle(tester);
     expect(recording(), isTrue);
-    expect(find.byKey(const ValueKey('ride-along-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('live-alert-baseMovingWithYou')), findsNothing);
     expect(container.read(baseRideAlongDetectorProvider).pending.value, isNull);
+    await unmount(tester);
   });
 }

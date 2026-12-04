@@ -37,7 +37,7 @@ enum ProStoreKind { appStore, googlePlay, none }
 /// must start with a lowercase letter or digit, so the App Store ids (with
 /// the capital A of `meshAnalyzer`) can't be reused there. Play setup:
 /// subscription [play] `.yearly` with base plan [playBasePlan] (1 year,
-/// auto-renewing, $6.99) and offer [playTrialOffer] (free trial phase of
+/// auto-renewing, $5.00) and offer [playTrialOffer] (free trial phase of
 /// 1 month, eligibility "new customer acquisition"); one-time product [play]
 /// `.lifetime`, never offered in the app, granted by Play promo codes.
 @immutable
@@ -60,6 +60,11 @@ class ProProductIds {
 
   /// Play offer id of the 1-month free trial on [playBasePlan] (as on iOS).
   static const playTrialOffer = 'free-month';
+
+  /// Play offer id of a paid introductory price on [playBasePlan] (e.g.
+  /// $2.99 for the first year), used instead of [playTrialOffer] when
+  /// that runs; other discounted offers (win-back) are never shown.
+  static const playIntroOffer = 'intro-price';
 
   /// Android application id, for Play's "manage this subscription" link.
   static const playPackageName = 'com.plateaunerd.meshurement';
@@ -303,6 +308,7 @@ class ProOffer {
     required this.displayPrice,
     required this.periodLabel,
     this.trialLabel,
+    this.introPriceLabel,
   });
 
   final String id;
@@ -315,6 +321,13 @@ class ProOffer {
 
   /// Free trial the user is eligible for, e.g. "1 week free"; null if none.
   final String? trialLabel;
+
+  /// A paid introductory price the user is eligible for instead of a free
+  /// trial, e.g. "$2.99 for the first year"; null if none. Apple allows
+  /// one introductory offer per subscription at a time, so at most one of
+  /// [trialLabel] and this is set (Andy 2026-11-30: plumbing for a $2.99
+  /// first-year special, switched on in App Store Connect, not in the app).
+  final String? introPriceLabel;
 }
 
 /// Snapshot published on [ProEntitlement.statusStream].
@@ -498,6 +511,64 @@ String? introTrialLabel(ProductDetails product) {
     }
   }
   return null;
+}
+
+/// The paid introductory price the store advertises for [product], e.g.
+/// "$2.99 for the first year" (pay up front) or "$0.99 a month for the
+/// first 3 months" (pay as you go), or null when it has none or its offer
+/// is a free trial ([introTrialLabel]).
+String? introPriceLabel(ProductDetails product) {
+  if (product is! AppStoreProduct2Details) return playIntroPriceLabel(product);
+  final offers = product.sk2Product.subscription?.promotionalOffers ?? const [];
+  for (final o in offers) {
+    if (o.type != SK2SubscriptionOfferType.introductory ||
+        o.paymentMode == SK2SubscriptionOfferPaymentMode.freeTrial) {
+      continue;
+    }
+    final unit = switch (o.period.unit) {
+      SK2SubscriptionPeriodUnit.day => 'day',
+      SK2SubscriptionPeriodUnit.week => 'week',
+      SK2SubscriptionPeriodUnit.month => 'month',
+      SK2SubscriptionPeriodUnit.year => 'year',
+    };
+    final price = formatStorePrice(o.price,
+        currencyCode: product.currencyCode,
+        currencySymbol: product.currencySymbol);
+    return introPriceText(
+        price: price,
+        unit: unit,
+        unitsPerPeriod: o.period.value,
+        periods: o.periodCount,
+        upFront: o.paymentMode == SK2SubscriptionOfferPaymentMode.payUpFront);
+  }
+  return null;
+}
+
+/// [price] in the store's currency, e.g. "$2.99" or "¥400".
+String formatStorePrice(double price,
+    {required String currencyCode, String? currencySymbol}) {
+  try {
+    return NumberFormat.simpleCurrency(name: currencyCode).format(price);
+  } catch (_) {
+    return '${currencySymbol ?? currencyCode}${price.toStringAsFixed(2)}';
+  }
+}
+
+/// "$2.99 for the first year", "$2.99 for the first 2 years" (pay up
+/// front: one payment covers the whole intro) or "$0.99 a month for the
+/// first 3 months" (pay as you go: [price] each period).
+String introPriceText({
+  required String price,
+  required String unit,
+  int unitsPerPeriod = 1,
+  int periods = 1,
+  required bool upFront,
+}) {
+  String span(int n) => n == 1 ? unit : '$n ${unit}s';
+  final total = unitsPerPeriod * (periods < 1 ? 1 : periods);
+  if (upFront) return '$price for the first ${span(total)}';
+  final each = unitsPerPeriod == 1 ? 'a $unit' : 'every ${span(unitsPerPeriod)}';
+  return '$price $each for the first ${span(total)}';
 }
 
 /// Pro entitlement and purchases.
@@ -1069,6 +1140,7 @@ class ProEntitlement {
       displayPrice: playDisplayPrice(p),
       periodLabel: 'year',
       trialLabel: trialEligible ? introTrialLabel(p) : null,
+      introPriceLabel: trialEligible ? introPriceLabel(p) : null,
     );
   }
 

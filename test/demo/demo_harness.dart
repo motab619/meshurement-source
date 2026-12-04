@@ -26,6 +26,7 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_logger_providers.dart';
 import 'package:mesh_analyzer/services/radio_profile_service.dart';
 import 'package:mesh_analyzer/ui/demo_mesh_navigator.dart';
+import 'package:mesh_analyzer/ui/live/live.dart' show liveTickProvider;
 import 'package:mesh_analyzer/ui/screens/map_screen.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
@@ -95,6 +96,9 @@ Future<AppDatabase> pumpDemoScreen(WidgetTester tester, String screen,
   final container = ProviderContainer(overrides: [
     databaseProvider.overrideWithValue(db),
     sharedPreferencesProvider.overrideWithValue(prefs),
+    // The Live screen's 5 s alert ticker: one value, so no timer is left
+    // running after a test that records.
+    liveTickProvider.overrideWith((ref) => Stream.value(DateTime.now())),
   ]);
   _log('seeding $screen');
   await tester.runAsync(() async {

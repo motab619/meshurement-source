@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/database/app_database.dart';
 import '../../providers.dart';
 import '../../services/ping_path.dart';
+import '../panel/panel.dart';
 
 /// A finished session's relay summary ("Direct on 62 % of the route, only
 /// through Solar on 21 %, no contact on 17 %."), null when it had no relays
@@ -45,6 +46,6 @@ class RelayPathSummaryText extends ConsumerWidget {
     if (text == null) return const SizedBox.shrink();
     return Text(text,
         key: ValueKey('relay-summary-$sessionId'),
-        style: style ?? Theme.of(context).textTheme.bodyMedium);
+        style: style ?? PanelText.body(context));
   }
 }

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesh_analyzer/data/database/network_queries.dart';
 import 'package:mesh_analyzer/services/network/network_card.dart';
 import 'package:mesh_analyzer/services/network/network_coverage.dart';
 import 'package:mesh_analyzer/services/network/network_drive_loader.dart';
@@ -244,7 +245,7 @@ void main() {
     await open();
     final card = find.byType(NetworkShareCard);
     expect(card, findsOneWidget);
-    expect(find.text('Share'), findsOneWidget, reason: 'no Pro gate');
+    expect(find.text('SHARE'), findsOneWidget, reason: 'no Pro gate');
     Finder inCard(String text) =>
         find.descendant(of: card, matching: find.textContaining(text));
     expect(inCard('10.5 dB SNR, direct'), findsOneWidget);
@@ -257,7 +258,7 @@ void main() {
     final names = find.byKey(const ValueKey('network-card-names'));
     await tester.tap(names);
     await tester.pumpAndSettle();
-    expect(inCard('HILL · 10.5 dB SNR, direct'), findsOneWidget);
+    expect(inCard('Hilltop · 10.5 dB SNR, direct'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-card-hide-ends')));
     await tester.pumpAndSettle();
     expect(inCard('not shown'), findsNothing);
@@ -268,6 +269,43 @@ void main() {
     await open();
     expect(inCard('HILL'), findsNothing);
     expect(inCard('start and end of the route are not shown'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tearDownTree(tester);
+  });
+
+  testWidgets('map recorded with two nodes: the menu still opens the sheet',
+      (tester) async {
+    // Field test 2026-11-27: on a map with a Meshtastic and a MeshCore
+    // drive "Share drive report…" did nothing (the main mesh's report was
+    // read while nothing kept it loaded).
+    final db = await pumpDetail(tester, pro: false, recordedWithPro: false);
+    await tester.runAsync(() async {
+      final map = (await db.select(db.coverageMaps).get()).single;
+      await db.createSession(
+          coverageMapId: map.id,
+          mode: SessionMode.network,
+          channelName: '',
+          protocol: 'meshcore',
+          loraPreset: 'MC_SF7_BW62.5_CR5');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    tester.view.physicalSize = const Size(402, 1700) * 3;
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const ValueKey('network-map-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('network-map-share-card')));
+    await tester.pumpAndSettle();
+    final card = find.byType(NetworkShareCard);
+    expect(card, findsOneWidget);
+    // The main node's mesh only: its one drive, its range setting.
+    expect(
+        find.descendant(of: card, matching: find.textContaining('Long Fast')),
+        findsWidgets);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     await tearDownTree(tester);

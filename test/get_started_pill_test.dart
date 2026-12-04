@@ -17,6 +17,7 @@ import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/ui/widgets/get_started_card.dart';
 import 'package:mesh_analyzer/utils/user_errors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 
 Widget _app(SharedPreferences prefs, AppDatabase db, List<String> taps) =>
     ProviderScope(
@@ -86,12 +87,13 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(_app(prefs, db, []));
     await tester.pumpAndSettle();
-    expect(find.byType(Card), findsOneWidget);
+    expect(find.byType(GetStartedCard), findsOneWidget);
+    expect(find.byType(PanelSurface), findsOneWidget);
     // The pill's close button is the first "Hide checklist".
     await tester.tap(find.byTooltip('Hide checklist').first);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('get-started-pill')), findsNothing);
-    expect(find.byType(Card), findsNothing);
+    expect(find.byType(PanelSurface), findsNothing);
     expect(prefs.getBool(onboardingChecklistHiddenKey), isTrue);
     await _unmount(tester);
   });

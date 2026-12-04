@@ -8,8 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../services/guided/plan_models.dart';
-import '../../theme/app_theme.dart';
-import 'guided_styles.dart';
+import '../../panel/panel.dart';
 
 /// Distance for the compass readout: whole metres under 1 km, else km
 /// with one decimal.
@@ -30,18 +29,24 @@ class GoToCompass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final c = PanelColors.of(context);
     final dist = formatGoToDistance(state.distanceM);
     final unitAt = dist.indexOf(' ');
     final value = unitAt < 0 ? dist : dist.substring(0, unitAt);
     final unit = unitAt < 0 ? '' : dist.substring(unitAt);
     final hasFix = state.bearingDeg != null;
-    return GuidedCard(
+    return LcdReadout(
+      semanticLabel: hasFix
+          ? '$dist ${caption.toLowerCase()}'
+          : 'No GPS fix yet. ${caption.toLowerCase()}',
+      lamps: [
+        Lamp(
+            label: 'GPS', on: hasFix, semanticValue: hasFix ? 'fix' : 'no fix'),
+        Lamp(label: 'Here', on: state.arrived, color: c.lcdText),
+      ],
       child: SizedBox(
-        height: 150,
+        height: 120,
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
               width: 96,
@@ -49,33 +54,46 @@ class GoToCompass extends StatelessWidget {
               child: CustomPaint(
                 painter: _CompassPainter(
                   bearingDeg: state.bearingDeg ?? 0,
-                  ring: scheme.outlineVariant,
+                  ring: c.lcdTextDim,
                   arrow: hasFix
-                      ? (state.arrived ? theme.status.ok : scheme.primary)
-                      : theme.status.neutral,
+                      ? (state.arrived ? c.lcdText : c.accent)
+                      : c.lcdSegmentOff,
                 ),
               ),
             ),
-            const SizedBox(width: 20),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    text: value,
-                    style: context.readout.valueLarge.copyWith(fontSize: 40),
-                    children: [
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
                       TextSpan(
-                        text: unit,
-                        style: const TextStyle(fontSize: 18),
+                        text: value,
+                        style: PanelText.forNumber(
+                            PanelText.value(context,
+                                size: 40, color: c.lcdText),
+                            value),
+                        children: [
+                          TextSpan(
+                            text: unit,
+                            style: PanelText.value(context,
+                                    size: 18, color: c.lcdText)
+                                .copyWith(fontWeight: FontWeight.w400),
+                          ),
+                        ],
                       ),
-                    ],
+                      key: const ValueKey('goto-distance'),
+                    ),
                   ),
-                  key: const ValueKey('goto-distance'),
-                ),
-                Text(caption, style: context.guidedMonoLabel),
-              ],
+                  Text(caption,
+                      style: PanelText.silkscreen(context, color: c.lcdTextDim)
+                          .copyWith(fontSize: 11, letterSpacing: 1.4)),
+                ],
+              ),
             ),
           ],
         ),

@@ -16,6 +16,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesh_analyzer/services/network/network_density.dart'
+    show networkDensityMinNodes;
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/database/network_queries.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
@@ -138,8 +140,8 @@ Future<AppDatabase> pumpDetail(WidgetTester tester,
   await settle(tester);
   // The links card sits above the summary card: bring the summary into
   // view (finders skip what is scrolled off screen).
-  await tester.drag(find.byKey(const ValueKey('network-results')),
-      const Offset(0, -220));
+  await tester.drag(
+      find.byKey(const ValueKey('network-results')), const Offset(0, -220));
   await tester.pump();
   return db;
 }
@@ -150,6 +152,10 @@ Future<void> tearDownTree(WidgetTester tester) async {
 }
 
 void main() {
+  // Two-node fixtures: let density show (the app needs 3 in a square).
+  setUp(() => networkDensityMinNodes = 1);
+  tearDown(() => networkDensityMinNodes = 3);
+
   testWidgets('summary card: free, per map; nodes per mile, covered route',
       (tester) async {
     await pumpDetail(tester, pro: false, recordedWithPro: false);
@@ -162,21 +168,26 @@ void main() {
                 matching: find.byType(Scrollable))
             .first);
     expect(card, findsOneWidget);
-    expect(find.descendant(of: card, matching: find.textContaining('per mi')),
-        findsOneWidget);
+    // The written summary (live view 1.1): headline, paragraph, groups.
     expect(
-        find.descendant(of: card, matching: find.textContaining('% covered')),
+        find.descendant(
+            of: card,
+            matching: find.textContaining('You heard 2 nodes in 2.8 miles')),
         findsOneWidget);
     expect(
         find.descendant(
-            of: card, matching: find.textContaining('HILL · 10.5 dB SNR')),
-        findsOneWidget);
-    expect(find.descendant(of: card, matching: find.textContaining('Direct')),
+            of: card, matching: find.textContaining('% of the route')),
         findsOneWidget,
-        reason: 'hop mix');
+        reason: 'covered route, in words');
+    expect(find.descendant(of: card, matching: find.text('DIRECT (1)')),
+        findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('VIA A RELAY (1)')),
+        findsOneWidget);
+    expect(find.descendant(of: card, matching: find.textContaining('PER MI')),
+        findsOneWidget);
     expect(
         find.descendant(
-            of: card, matching: find.textContaining('1 only via a relay')),
+            of: card, matching: find.textContaining('Hilltop · 10.5 dB SNR')),
         findsOneWidget);
     // The covered route is drawn with its legend.
     // The key starts folded on the map detail.
@@ -189,19 +200,24 @@ void main() {
 
   testWidgets('summary card in km', (tester) async {
     await pumpDetail(tester, pro: false, recordedWithPro: false, miles: false);
-    expect(find.textContaining('per km'), findsOneWidget);
+    expect(find.textContaining('PER KM'), findsOneWidget);
     await tearDownTree(tester);
   });
 
   testWidgets('density: a drive recorded free opens the paywall',
       (tester) async {
     await pumpDetail(tester, pro: false, recordedWithPro: false);
-    expect(find.text('Signal + density · PRO'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('network-signal-density')),
+            matching: find.text('PRO')),
+        findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-signal-density')));
     await tester.pumpAndSettle();
     expect(find.byType(ProPaywallScreen), findsOneWidget);
-    expect(proIncludedFeatures,
-        containsAll([ProFeature.networkDensity, ProFeature.networkFilter]));
+    expect(proIncludedFeatures, contains(ProFeature.networkDensity));
+    // The node filter is free since 2026-11-30: not on the paywall.
+    expect(proIncludedFeatures, isNot(contains(ProFeature.networkFilter)));
     expect(ProFeature.values.indexOf(ProFeature.networkDensity),
         ProFeature.values.indexOf(ProFeature.baseLogImport) + 1,
         reason: 'appended, never reordered');
@@ -213,7 +229,12 @@ void main() {
       'density: a drive recorded with Pro keeps it after Pro lapses; '
       'toggle back to signal only', (tester) async {
     await pumpDetail(tester, pro: false, recordedWithPro: true);
-    expect(find.text('Signal + density'), findsOneWidget, reason: 'no tag');
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('network-signal-density')),
+            matching: find.text('PRO')),
+        findsNothing,
+        reason: 'no tag');
     expect(find.byKey(const ValueKey('network-density-cells')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('network-signal-density')));
     await settle(tester);
@@ -221,7 +242,7 @@ void main() {
     expect(find.byKey(const ValueKey('network-density-cells')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-legend-toggle')));
     await tester.pump();
-    expect(find.text('Depth = nodes heard within ~500 m'), findsOneWidget);
+    expect(find.text('Number = different nodes heard within ~250 m'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-signal-only')));
     await settle(tester);
     expect(find.byKey(const ValueKey('network-density-cells')), findsNothing);
@@ -235,12 +256,20 @@ void main() {
     final strongest = find.descendant(
         of: find.byKey(const ValueKey('network-summary-card')),
         matching: find.byKey(const ValueKey('network-summary-strongest')));
+    // One name per node on the card: the story's long name, not "HILL".
+    expect(
+        find.descendant(
+            of: strongest, matching: find.textContaining('Hilltop · ')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: strongest, matching: find.textContaining('HILL')),
+        findsNothing);
     await tester.ensureVisible(strongest);
     await tester.pump();
     await tester.tap(strongest);
     await settle(tester);
     expect(find.byKey(const ValueKey('network-filter-chip')), findsOneWidget);
-    expect(find.text('Only HILL'), findsOneWidget);
+    expect(find.text('ONLY HILLTOP'), findsOneWidget);
     final container = ProviderScope.containerOf(
         tester.element(find.byType(NetworkMapDetailScreen)));
     final mapId = (tester.widget<NetworkMapDetailScreen>(
@@ -255,7 +284,7 @@ void main() {
     await tearDownTree(tester);
   });
 
-  testWidgets('filter without Pro on a free drive: the paywall',
+  testWidgets('filter without Pro on a free drive: free, no paywall',
       (tester) async {
     await pumpDetail(tester, pro: false, recordedWithPro: false);
     final strongest = find
@@ -267,7 +296,7 @@ void main() {
     await tester.pump();
     await tester.tap(strongest);
     await tester.pumpAndSettle();
-    expect(find.byType(ProPaywallScreen), findsOneWidget);
+    expect(find.byType(ProPaywallScreen), findsNothing);
     await tearDownTree(tester);
   });
 
@@ -283,6 +312,14 @@ void main() {
     await settle(tester);
     final maps = await tester.runAsync(() => db.getAllCoverageMaps());
     expect(maps!.single.name, 'Canyon loop');
+    await tearDownTree(tester);
+  });
+
+  testWidgets('density is not offered while no square holds 3 nodes',
+      (tester) async {
+    networkDensityMinNodes = 3;
+    await pumpDetail(tester, pro: true, recordedWithPro: true);
+    expect(find.byKey(const ValueKey('network-density-toggle')), findsNothing);
     await tearDownTree(tester);
   });
 }

@@ -811,22 +811,39 @@ class AiAnalysisClient {
   /// The cached answer for this comparison, else one network call (billed).
   /// [refresh] skips the cache. Throws [AiAnalysisException].
   Future<AiAnalysisResult> analyze(SessionDigest digest,
-      {bool refresh = false}) async {
+          {bool refresh = false}) =>
+      analyzeJson(digest.toJson(), cacheKey: digest.cacheKey, refresh: refresh);
+
+  /// As [analyze] for any numbers-only request [json] (a Survey's digest):
+  /// the answer saved under [cacheKey], else one network call (billed).
+  /// [rewrite] changes the answer before it is saved and returned (labels
+  /// back to names). [refusedMessage] is said when the service does not
+  /// accept the request (a backend older than this kind of request).
+  /// Throws [AiAnalysisException].
+  Future<AiAnalysisResult> analyzeJson(
+    Map<String, dynamic> json, {
+    required String cacheKey,
+    bool refresh = false,
+    AiAnalysisResult Function(AiAnalysisResult)? rewrite,
+    String? refusedMessage,
+  }) async {
     if (refresh) {
-      await clearCached(digest.cacheKey);
-    } else if (cached(digest.cacheKey) case final hit?) {
+      await clearCached(cacheKey);
+    } else if (cached(cacheKey) case final hit?) {
       return hit;
     }
-    final json = digest.toJson();
     assertNoLocationData(json);
     try {
-      final result = await gateway
+      final answer = await gateway
           .analyze(json, deviceId: deviceId, appVersion: await _appVersion())
           .timeout(timeout);
+      // The demo's sample has no labels to put back.
+      final result =
+          rewrite == null || answer.isSample ? answer : rewrite(answer);
       try {
         // The demo's sample must never stand in for a real reading later.
         if (!result.isSample) {
-          await prefs.setString(digest.cacheKey, jsonEncode(result.toJson()));
+          await prefs.setString(cacheKey, jsonEncode(result.toJson()));
         }
       } catch (e) {
         debugPrint('AI analysis cache write failed: $e');
@@ -842,6 +859,9 @@ class AiAnalysisClient {
           'The service sent an answer the app could not read. Try again.');
     } on HttpStatusException catch (e) {
       if (e.statusCode == 429) throw AiAnalysisLimitException.fromServer();
+      if (e.statusCode == 400 && refusedMessage != null) {
+        throw AiAnalysisException(refusedMessage);
+      }
       throw AiAnalysisException(userMessage(e));
     } on SocketException catch (e) {
       throw AiAnalysisException(userMessage(e));

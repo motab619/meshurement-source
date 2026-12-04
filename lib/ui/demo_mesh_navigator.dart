@@ -21,6 +21,7 @@ import '../utils/link_margin.dart';
 import 'screens/base_logger_screen.dart';
 import 'screens/base_logs_screen.dart';
 import 'screens/coverage_map_detail_screen.dart';
+import 'screens/all_drives_screen.dart';
 import 'screens/network_map_detail_screen.dart';
 import 'screens/radio_setup_screen.dart';
 import 'screens/rig_comparison_screen.dart';
@@ -102,6 +103,9 @@ Future<void> openDemoMeshScreen(
       ref.read(networkDensityOnProvider.notifier).state =
           screen == 'network-density';
       push(NetworkMapDetailScreen(map: netMap));
+    case 'network-all':
+      tab(1);
+      push(const AllDrivesScreen());
     case 'network-live':
       tab(0); // the Live map, recording the second drive
     case 'report-mesh':

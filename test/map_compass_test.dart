@@ -208,25 +208,28 @@ void main() {
     expect(find.byType(ColorFiltered), findsNothing);
   });
 
-  testWidgets('the layers button says "Layers" until it has been opened',
+  testWidgets('the layers key says LAYERS until it has been opened',
       (tester) async {
     await pump(tester);
-    expect(find.text('Layers'), findsOneWidget);
-    await tester.tap(find.byTooltip('Map style'));
+    expect(find.text('LAYERS'), findsOneWidget);
+    await tester.tap(find.byTooltip('Map layers'));
     await settle(tester);
     expect(prefs.getBool(prefMapLayersOpened), isTrue);
-    // Close the menu: from now on the plain round icon.
-    await tester.tapAt(const Offset(20, 400));
+    // The sheet holds the map style and the colour key.
+    expect(find.byKey(const ValueKey('live-layers-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-night')), findsOneWidget);
+    // Close the sheet: from now on the plain icon.
+    await tester.tapAt(const Offset(20, 40));
     await settle(tester);
     await settle(tester);
-    expect(find.text('Layers'), findsNothing);
-    expect(find.byTooltip('Map style'), findsOneWidget);
+    expect(find.text('LAYERS'), findsNothing);
+    expect(find.byTooltip('Map layers'), findsOneWidget);
   });
 
-  testWidgets('once opened, the layers button is icon-only', (tester) async {
+  testWidgets('once opened, the layers key is icon-only', (tester) async {
     await pump(tester, initialPrefs: {prefMapLayersOpened: true});
-    expect(find.text('Layers'), findsNothing);
-    expect(find.byTooltip('Map style'), findsOneWidget);
+    expect(find.text('LAYERS'), findsNothing);
+    expect(find.byTooltip('Map layers'), findsOneWidget);
   });
 
   testWidgets('a twist by the user takes over: heading up off, map as turned',

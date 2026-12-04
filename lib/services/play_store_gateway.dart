@@ -163,6 +163,10 @@ List<ProductDetails> pickPlayOffers(List<ProductDetails> all) {
     if (offer == null) return 1; // one-time product
     if (offer.basePlanId != ProProductIds.playBasePlan) return 0;
     if (_hasFreePhase(offer)) return 3;
+    if (offer.offerId == ProProductIds.playIntroOffer &&
+        _introPhase(offer) != null) {
+      return 3;
+    }
     return offer.offerId == null ? 2 : 0;
   }
 
@@ -226,6 +230,36 @@ SubscriptionOfferDetailsWrapper? _offerOf(ProductDetails p) {
   final offers = p.productDetails.subscriptionOfferDetails;
   if (i == null || offers == null || i >= offers.length) return null;
   return offers[i];
+}
+
+/// The paid introductory phase of a Play offer (a discounted price before
+/// the recurring one), or null.
+PricingPhaseWrapper? _introPhase(SubscriptionOfferDetailsWrapper o) {
+  if (o.pricingPhases.length < 2) return null;
+  final first = o.pricingPhases.first;
+  if (first.priceAmountMicros == 0 ||
+      first.recurrenceMode == RecurrenceMode.infiniteRecurring) {
+    return null;
+  }
+  return first;
+}
+
+/// The paid introductory price of the chosen Play offer, e.g. "$2.99 for
+/// the first year", or null ([introPriceLabel] on the App Store).
+String? playIntroPriceLabel(ProductDetails product) {
+  final offer = _offerOf(product);
+  if (offer == null) return null;
+  final ph = _introPhase(offer);
+  if (ph == null) return null;
+  final period = parseIsoPeriod(ph.billingPeriod);
+  if (period == null) return null;
+  final upFront = ph.recurrenceMode == RecurrenceMode.nonRecurring;
+  return introPriceText(
+      price: ph.formattedPrice,
+      unit: period.$2,
+      unitsPerPeriod: period.$1,
+      periods: upFront || ph.billingCycleCount < 1 ? 1 : ph.billingCycleCount,
+      upFront: upFront);
 }
 
 bool _hasFreePhase(SubscriptionOfferDetailsWrapper o) =>

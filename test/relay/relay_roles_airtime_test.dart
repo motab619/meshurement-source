@@ -15,6 +15,7 @@ import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_presets.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
+import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/airtime_model.dart';
 import 'package:mesh_analyzer/services/data_erase_service.dart';
@@ -257,13 +258,15 @@ void main() {
     test('SessionManager passes the relays in RadioRoles, at most 3',
         () async {
       const lf = MeshtasticPresets.longFast;
-      expect(await effective(0, 1), AirtimeModel.lowestIntervalSecFor(lf));
-      expect(await effective(1, 1),
-          AirtimeModel.lowestIntervalSecFor(lf, relaysAllowed: 1));
-      expect(await effective(3, 1),
-          AirtimeModel.lowestIntervalSecFor(lf, relaysAllowed: 3));
-      expect(await effective(5, 1),
-          AirtimeModel.lowestIntervalSecFor(lf, relaysAllowed: 3));
+      // Never faster than recommended: the 30 s default, or the relays'
+      // longer airtime floor.
+      int floor(int relays) => max(AppConstants.defaultPingIntervalSec,
+          AirtimeModel.lowestIntervalSecFor(lf, relaysAllowed: relays));
+      expect(await effective(0, 1), floor(0));
+      expect(await effective(1, 1), floor(1));
+      expect(await effective(3, 1), floor(3));
+      expect(await effective(5, 1), floor(3));
+      expect(floor(3), greaterThan(AppConstants.defaultPingIntervalSec));
       // A longer request is kept.
       expect(await effective(1, 600), 600);
     });

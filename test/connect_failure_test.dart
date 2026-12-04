@@ -63,13 +63,13 @@ void main() {
     await tester
         .pumpWidget(MaterialApp(home: Scaffold(body: ConnectFailureView(f))));
     expect(find.text('Couldn\'t connect to Heltec'), findsOneWidget);
-    expect(find.text('Things to try'), findsOneWidget);
-    expect(find.text('1.'), findsOneWidget);
-    expect(find.text('3.'), findsOneWidget);
+    expect(find.text('THINGS TO TRY'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
     expect(find.text('Device is disconnected'), findsNothing);
-    await tester.tap(find.text('Details'));
+    await tester.tap(find.text('DETAILS'));
     await tester.pump();
     expect(find.text('Device is disconnected'), findsOneWidget);
-    expect(find.text('Hide details'), findsOneWidget);
+    expect(find.text('HIDE DETAILS'), findsOneWidget);
   });
 }

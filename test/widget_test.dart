@@ -17,6 +17,7 @@ import 'package:mesh_analyzer/app.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/pro_entitlement.dart';
+import 'package:mesh_analyzer/ui/layout/app_nav_shell.dart';
 import 'package:mesh_analyzer/ui/screens/onboarding/welcome_flow.dart';
 
 /// Keeps the smoke test off the StoreKit plugin.
@@ -66,18 +67,20 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.byType(NavigationBar), findsOneWidget);
-    for (final label in ['Live', 'Coverage', 'Settings']) {
+    expect(find.byType(PanelTabBar), findsOneWidget);
+    for (final label in ['Live', 'Results', 'Settings']) {
+      final tab = find.byKey(ValueKey('tab-${label.toLowerCase()}'));
       expect(
         find.descendant(
-            of: find.byType(NavigationBar), matching: find.text(label)),
+            of: find.byType(PanelTabBar),
+            matching: find.text(label.toUpperCase())),
         findsOneWidget,
         reason: 'destination "$label"',
       );
+      expect(tester.getSemantics(tab), isSemantics(label: label));
     }
 
-    await tester.tap(find.descendant(
-        of: find.byType(NavigationBar), matching: find.text('Settings')));
+    await tester.tap(find.byKey(const ValueKey('tab-settings')));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Node Setup'), findsWidgets);
 
@@ -124,13 +127,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.descendant(
-        of: find.byType(NavigationBar), matching: find.text('Settings')));
+    await tester.tap(find.byKey(const ValueKey('tab-settings')));
     await tester.pump(const Duration(milliseconds: 100));
     // The tab shell is an IndexedStack, so every screen stays in the tree:
     // the selected destination is the tell, not the visible text.
     int selectedTab() =>
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+        tester.widget<PanelTabBar>(find.byType(PanelTabBar)).selectedIndex;
     expect(selectedTab(), 2);
 
     // Back from Settings: Live again, nothing asked of the platform.
@@ -144,7 +146,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 100));
     expect(calls, contains('moveToBack'));
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(PanelTabBar), findsOneWidget);
 
     // Before the test ends: the binding checks foundation overrides are unset.
     debugDefaultTargetPlatformOverride = null;

@@ -13,8 +13,8 @@ import '../../../services/ai_analysis.dart';
 import '../../../services/privacy_settings.dart';
 import '../../../services/pro_entitlement.dart';
 import '../../screens/pro_paywall_screen.dart';
-import '../../theme/app_theme.dart';
 import '../ai_analysis_card.dart' show showAiConsentSheet;
+import '../../panel/panel.dart';
 import 'guided_styles.dart';
 
 /// "READING IT · AI": the result's plain-English read, written from the
@@ -114,14 +114,16 @@ class _PlanAiCardState extends ConsumerState<PlanAiCard> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        color: PanelColors.of(context).keyFace.withValues(alpha: 0.55),
+        border: Border.all(color: PanelColors.of(context).hairline),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('READING IT · AI',
-              style: context.guidedCaption.copyWith(color: scheme.secondary)),
+              style: context.guidedCaption
+                  .copyWith(color: PanelColors.of(context).display)),
           const SizedBox(height: 4),
           if (_busy)
             Row(children: [
@@ -147,7 +149,9 @@ class _PlanAiCardState extends ConsumerState<PlanAiCard> {
               feature: ProFeature.aiAnalysis,
               onUnlocked: _run,
               builder: (context, unlocked, activate) => GuidedTextLink(
-                unlocked ? 'Send summary & read it' : 'Send summary & read it (Pro)',
+                unlocked
+                    ? 'Send summary & read it'
+                    : 'Send summary & read it (Pro)',
                 onPressed: activate,
               ),
             ),
@@ -200,8 +204,7 @@ class _PlanAiCardState extends ConsumerState<PlanAiCard> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 6),
-            Text(_error!,
-                style: text.bodySmall?.copyWith(color: scheme.error)),
+            Text(_error!, style: text.bodySmall?.copyWith(color: scheme.error)),
           ],
         ],
       ),

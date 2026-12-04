@@ -5,109 +5,145 @@
 
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../data/database/app_database.dart';
+import '../../data/database/app_database.dart' show Session;
 import '../../data/database/network_queries.dart';
 import '../../data/radio/mesh_radio.dart';
+import '../../data/radio/nearby_trace.dart';
+import '../../data/radio/repeater_discovery.dart';
+import '../../data/radio/switchable_radio.dart' show radioAs;
 import '../../demo/demo_mode.dart';
 import '../../ui/protocol_text.dart' show presetForId;
-import '../../utils/constants.dart';
 import '../diag_log.dart';
 import '../trace_route_now.dart';
-import 'network_paintable.dart';
 import 'network_probe_planner.dart';
-import 'network_probe_service.dart';
 import 'network_types.dart';
+import 'repeater_discovery_planner.dart';
 
-/// Why automatic trace routes are not running for the session recording.
+/// Why nearby nodes are not being asked for the session recording.
 enum NetworkTraceBlock {
   /// No network session records.
   noSession,
 
-  /// "Trace routes when it goes quiet" is off.
+  /// The setting for this node's protocol is off ("Ask nearby nodes when
+  /// it goes quiet" on Meshtastic, "Ask nearby repeaters when it goes
+  /// quiet" on MeshCore).
   off,
 
-  /// The session is on a MeshCore node (no trace route to a stranger).
+  /// A MeshCore node that can't send a discovery request (no trace route
+  /// to a stranger on MeshCore either).
   meshCore,
+
+  /// A Meshtastic node that can't send the zero-hop broadcast trace route.
+  noNearbyTrace,
 
   /// Demo mode never transmits.
   demo,
 }
 
-/// Network Mode's automatic trace routes (`docs/design/network-mode.md`
-/// Phase 3, §4 Q1) for the session recording: runs [NetworkProbeService]
-/// with the session's range setting, fed with what [PacketProcessor] stores,
-/// and saves each answer as a `traceroute` row the way "Trace route now"
-/// does (`route_out`/`route_back`, `snr_*_hops`; how well a directly-heard
-/// target heard us in `uplink_snr`). Path nodes are logged, never painted.
+/// A Survey's "who's near me?" for the session recording: when no node has
+/// been heard directly for a while, one request that only nodes in direct
+/// range hear and answer ([RepeaterDiscoveryPlanner] decides when).
+/// - Meshtastic: a trace route to the broadcast address with hop limit 0
+///   ([NearbyTrace], 2026-11-29; replaced the automatic trace route to the
+///   strongest node, docs/design/network-mode.md "Asking nearby nodes"):
+///   every node that hears it answers. Same quiet window, 5 min gap and
+///   6 an hour as the traces it replaced.
+/// - MeshCore: zero-hop node discovery ([RepeaterDiscovery],
+///   docs/design/meshcore.md §11): repeaters in range answer.
+/// The answers come in as direct packets from the answering nodes (type
+/// `discover`, how they heard us in `uplink_snr`) and are recorded by
+/// [PacketProcessor] like any other; nothing is stored here.
 ///
-/// Only Network sessions on a Meshtastic node, never in demo mode; started
-/// and stopped by SessionManager.
+/// Only Network sessions, never in demo mode; started and stopped by
+/// SessionManager (main node) and SecondNode. "Trace route now" (Base
+/// Mode) is separate and unchanged.
 class NetworkTraceRunner extends ChangeNotifier {
-  /// "Trace routes when it goes quiet" (on by default).
+  /// "Ask nearby nodes when it goes quiet" (Meshtastic, on by default; was
+  /// "Trace routes when it goes quiet" until 2026-11-29, same key).
   static const prefEnabled = 'network_auto_trace';
 
+  /// "Ask nearby repeaters when it goes quiet" (MeshCore, on by default,
+  /// Andy 2026-11-29).
+  static const prefDiscovery = 'network_repeater_discovery';
+
+  /// When this protocol's requests went out in the last hour (epoch ms),
+  /// so a restart mid-drive keeps the gap and the hourly cap.
+  static String prefSentTimes(RadioProtocol protocol) =>
+      'network_ask_sent_${protocol.name}';
+
+  /// How often the planner is asked.
+  static const discoveryTick = Duration(seconds: 5);
+
+  /// The setting for [protocol]'s automatic sending.
+  static bool enabledFor(SharedPreferences prefs, RadioProtocol protocol) =>
+      prefs.getBool(
+          protocol == RadioProtocol.meshcore ? prefDiscovery : prefEnabled) ??
+      true;
+
   /// The user's quiet window in seconds; unset = automatic (from the range
-  /// setting).
+  /// setting). Meshtastic only.
   static const prefQuietSec = 'network_quiet_window_sec';
 
-  final AppDatabase _db;
   final MeshRadio _radio;
   final SharedPreferences _prefs;
   final Stream<NetReception> _receptions;
-  final NetworkTraceLink _link;
   final ({double lat, double lon, double? alt, double? accuracy})? Function()
       _position;
   final DateTime Function() _now;
   final Set<int> Function() _own;
 
   NetworkTraceRunner({
-    required AppDatabase db,
     required MeshRadio radio,
     required SharedPreferences prefs,
     required Stream<NetReception> receptions,
-    NetworkTraceLink? link,
     ({double lat, double lon, double? alt, double? accuracy})? Function()?
         position,
     DateTime Function()? clock,
     Set<int> Function()? own,
-  })  : _db = db,
-        _radio = radio,
+  })  : _radio = radio,
         _prefs = prefs,
         _receptions = receptions,
-        _link = link ?? RadioTraceLink(radio),
         _position = position ?? (() => null),
         _now = clock ?? DateTime.now,
         _own = own ?? (() => const {});
 
   Session? _session;
-  NetworkProbeService? _service;
   StreamSubscription<NetReception>? _recSub;
-  StreamSubscription<NetworkTraceOutcome>? _resSub;
-  StreamSubscription<ProbeDecision>? _decSub;
   NetworkTraceBlock? _blocked = NetworkTraceBlock.noSession;
-  Future<void> _writes = Future.value();
 
-  /// The last trace's answer this run, and its route line(s).
-  NetworkTraceOutcome? lastOutcome;
-  String? lastText;
-
-  /// The session automatic traces are for (null when none records).
+  /// The session requests are for (null when none records).
   Session? get session => _session;
 
-  /// Whether traces run now.
-  bool get running => _service?.running ?? false;
+  /// Whether requests run now.
+  bool get running => _discoveryTimer != null;
+
+  /// This node asks repeaters (MeshCore) rather than nearby Meshtastic
+  /// nodes.
+  bool get asksRepeaters => _radio.protocol == RadioProtocol.meshcore;
+
+  RepeaterDiscoveryPlanner? _discovery;
+  Timer? _discoveryTimer;
+  DiscoveryDecision? _discoveryDecision;
+  bool _asking = false;
+
+  /// Requests sent in the last hour.
+  int get requestsInLastHour => _discovery?.sentInLastHour(_now()) ?? 0;
+
+  /// The same (the bench and older callers read this name).
+  int get tracesInLastHour => requestsInLastHour;
+
+  /// The hourly cap of this node's protocol.
+  int get maxPerHour => asksRepeaters
+      ? RepeaterDiscoveryPlanner.maxPerHour
+      : NetworkProbePlanner.maxTracesPerHour;
 
   /// Why they don't (null while running).
   NetworkTraceBlock? get blocked => _blocked;
 
-  /// The planner's latest decision.
-  ProbeDecision? get decision => _service?.lastDecision;
-
-  bool get enabled => _prefs.getBool(prefEnabled) ?? true;
+  bool get enabled => enabledFor(_prefs, _radio.protocol);
 
   /// The user's quiet window; null = automatic.
   Duration? get quietOverride {
@@ -124,17 +160,17 @@ class NetworkTraceRunner extends ChangeNotifier {
   static Duration automaticQuietWindow(RadioPreset? preset) =>
       NetworkProbePlanner.quietWindowFor(preset);
 
-  /// Traces sent in the last hour (the cap is
-  /// [NetworkProbePlanner.maxTracesPerHour]).
-  int get tracesInLastHour => _service?.planner.tracesInLastHour(_now()) ?? 0;
-
   /// One sentence on what the planner does now.
   String get decisionText {
     switch (_blocked) {
       case NetworkTraceBlock.off:
-        return 'Automatic trace routes are off.';
+        return asksRepeaters
+            ? 'Asking nearby repeaters is off.'
+            : 'Asking nearby nodes is off.';
       case NetworkTraceBlock.meshCore:
-        return 'Automatic trace routes are for Meshtastic nodes.';
+        return 'This node can\'t ask repeaters to answer.';
+      case NetworkTraceBlock.noNearbyTrace:
+        return 'This node can\'t ask nearby nodes to answer.';
       case NetworkTraceBlock.demo:
         return 'Demo mode sends nothing.';
       case NetworkTraceBlock.noSession:
@@ -142,9 +178,10 @@ class NetworkTraceRunner extends ChangeNotifier {
       case null:
         break;
     }
-    return switch (decision) {
-      ProbeWait(:final text) => text,
-      ProbeTrace(:final target) => 'Tracing ${_name(target.node)}…',
+    return switch (_discoveryDecision) {
+      DiscoveryWait(:final text) => text,
+      DiscoverNow() =>
+        asksRepeaters ? 'Asking nearby repeaters…' : 'Asking nearby nodes…',
       null => 'Starting…',
     };
   }
@@ -153,8 +190,9 @@ class NetworkTraceRunner extends ChangeNotifier {
       (s.loraPreset.isEmpty ? null : presetForId(s.loraPreset)) ??
       _radio.currentPreset;
 
-  /// Start for [session] when it may: a Network session on Meshtastic,
-  /// not in demo mode, with the setting on. Otherwise [blocked] says why.
+  /// Start for [session] when it may: a Network session, not in demo mode,
+  /// with the setting on and a node that can ask. Otherwise [blocked] says
+  /// why.
   Future<void> start(Session session) async {
     await stop(notify: false);
     _session = session;
@@ -163,95 +201,168 @@ class NetworkTraceRunner extends ChangeNotifier {
       _blocked = NetworkTraceBlock.noSession;
     } else if (DemoMode.enabled) {
       _blocked = NetworkTraceBlock.demo;
-    } else if (session.protocol != RadioProtocol.meshtastic.name) {
-      _blocked = NetworkTraceBlock.meshCore;
-    } else if (!enabled) {
+    } else if (session.protocol == RadioProtocol.meshcore.name) {
+      if (radioAs<RepeaterDiscovery>(_radio) == null) {
+        _blocked = NetworkTraceBlock.meshCore;
+      } else if (!enabledFor(_prefs, RadioProtocol.meshcore)) {
+        _blocked = NetworkTraceBlock.off;
+      } else {
+        _blocked = null;
+        _startDiscovery(session, RadioProtocol.meshcore);
+      }
+    } else if (!enabledFor(_prefs, RadioProtocol.meshtastic)) {
       _blocked = NetworkTraceBlock.off;
+    } else if (radioAs<NearbyTrace>(_radio) == null) {
+      _blocked = NetworkTraceBlock.noNearbyTrace;
     } else {
       _blocked = null;
-      await _startService(session);
+      _startDiscovery(session, RadioProtocol.meshtastic);
     }
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _startService(Session session) async {
+  RadioProtocol? _askingProtocol;
+
+  void _startDiscovery(Session session, RadioProtocol protocol) {
     final own = {..._own(), if (_radio.myNodeId != null) _radio.myNodeId!};
     final now = _now();
-    // The map's earlier direct nodes resolve relays from the start.
-    final events = await _db.networkEventsForMap(session.coverageMapId);
-    final receptions = [
-      for (final e in events) NetReception.fromEvent(e),
-    ].nonNulls.toList();
-    final paintable = LiveNetworkPaintable(
-        seedDirect: directlyHeardNodes([
-          for (final r in receptions)
-            if (r.sessionId != session.id) r
-        ], exclude: own),
-        exclude: own);
-    final planner = NetworkProbePlanner(
-      startedAt: now,
-      preset: _presetOf(session),
-      quietWindowOverride: quietOverride,
-      ownNodeNum: _radio.myNodeId,
-    );
-    final service = NetworkProbeService(
-        planner: planner, link: _link, paintable: paintable, now: _now);
-    // Resumed (app restart, setting changed): the last hour's traces count
-    // towards the cap and cooldowns, and the last 5 min of this drive are
-    // what was heard recently.
-    for (final t in await _db.networkTraceRows(session.id)) {
-      if (now.difference(t.timestamp) >= const Duration(hours: 1)) continue;
-      final target = t.fromNodeNum;
-      if (target == null) continue;
-      planner.onTraceSent(target, t.timestamp);
-      planner.onTraceFinished();
+    final planner = protocol == RadioProtocol.meshcore
+        ? RepeaterDiscoveryPlanner(startedAt: now, own: own)
+        : RepeaterDiscoveryPlanner.meshtastic(
+            startedAt: now,
+            own: own,
+            preset: _presetOf(session),
+            quietWindowOverride: quietOverride,
+          );
+    // Requests of the last hour (app restart, setting changed) keep the
+    // gap and the hourly cap.
+    for (final ms in _prefs.getStringList(prefSentTimes(protocol)) ?? []) {
+      final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(ms) ?? 0);
+      final age = now.difference(at);
+      if (!age.isNegative && age < const Duration(hours: 1)) {
+        planner.onSentEarlier(at);
+      }
     }
-    for (final r in receptions) {
-      if (r.sessionId != session.id) continue;
-      if (now.difference(r.time) > NetworkProbePlanner.heardWithin) continue;
-      service.onReception(r);
-    }
-    if (_session?.id != session.id || _blocked != null) return;
-    _service = service;
-    _decSub = service.decisions.listen((_) {
-      if (!_disposed) notifyListeners();
-    });
-    _resSub = service.results.listen((o) => _store(session, o));
+    _discovery = planner;
+    _askingProtocol = protocol;
     _recSub = _receptions.listen((r) {
-      if (r.sessionId == session.id) service.onReception(r);
+      if (r.sessionId == session.id) planner.onReception(r);
     });
-    service.start();
+    _discoveryTimer = Timer.periodic(discoveryTick, (_) => _tickDiscovery());
     DiagLog.instance.log(
-        'network',
-        'auto trace on: quiet ${planner.quietWindow.inSeconds}s, '
-            '${paintable.directNodes.length} direct node(s) from earlier drives');
+        'discover',
+        'on for #${session.id} (${protocol.name}, quiet '
+            '${planner.quiet.inSeconds}s, '
+            '${planner.sentInLastHour(now)} sent this hour)');
   }
+
+  /// The radio's channel use, when it reported it recently enough to go by.
+  double? _channelUtil(DateTime now) {
+    final stats = _radio.lastChannelStats;
+    if (stats == null) return null;
+    final age = now.difference(stats.measuredAt);
+    if (age > NetworkProbePlanner.channelStatsMaxAge) return null;
+    return stats.channelUtilizationPercent;
+  }
+
+  Future<bool> _send(RadioProtocol protocol) async {
+    if (protocol == RadioProtocol.meshcore) {
+      final r = radioAs<RepeaterDiscovery>(_radio);
+      return r != null && await r.discoverRepeaters();
+    }
+    final r = radioAs<NearbyTrace>(_radio);
+    return r != null && await r.traceNearbyNodes();
+  }
+
+  Future<void> _tickDiscovery() async {
+    final planner = _discovery;
+    final protocol = _askingProtocol;
+    if (planner == null || protocol == null || _asking) return;
+    final here = _position();
+    final now = _now();
+    final d = planner.decide(
+      now: now,
+      lat: here?.lat,
+      lon: here?.lon,
+      channelUtilPercent: _channelUtil(now),
+    );
+    final changed = !_sameDecision(d, _discoveryDecision);
+    _discoveryDecision = d;
+    if (d is DiscoverNow && here != null) {
+      _asking = true;
+      try {
+        bool sent;
+        try {
+          sent = await _send(protocol);
+        } catch (e) {
+          sent = false;
+          DiagLog.instance.log('discover', 'send failed: $e');
+        }
+        // Counted even when refused, so a radio that says no isn't asked
+        // every 5 s.
+        planner.onSent(now, here.lat, here.lon);
+        unawaited(_prefs.setStringList(prefSentTimes(protocol), [
+          for (final t in planner.sentTimes(now)) '${t.millisecondsSinceEpoch}'
+        ]));
+        DiagLog.instance.log(
+            'discover',
+            '${protocol.name} ${sent ? 'asked' : 'not sent'}; '
+                '${planner.sentInLastHour(now)} this hour');
+      } finally {
+        _asking = false;
+      }
+      if (!_disposed) notifyListeners();
+      return;
+    }
+    if (changed && !_disposed) notifyListeners();
+  }
+
+  /// Run one planner tick now (tests).
+  @visibleForTesting
+  Future<void> tick() => _tickDiscovery();
+
+  static bool _sameDecision(DiscoveryDecision a, DiscoveryDecision? b) =>
+      switch ((a, b)) {
+        (DiscoveryWait(text: final x), DiscoveryWait(text: final y)) => x == y,
+        (DiscoverNow(), DiscoverNow()) => true,
+        _ => false,
+      };
 
   /// Stop (session end, or the setting turned off).
   Future<void> stop({bool notify = true}) async {
     // Nothing to stop (every Base session): no awaits, no rebuilds.
-    if (_service == null && _session == null) return;
-    final service = _service;
-    _service = null;
+    if (_discoveryTimer == null && _session == null) return;
+    _discoveryTimer?.cancel();
+    _discoveryTimer = null;
+    _discovery = null;
+    _discoveryDecision = null;
+    _askingProtocol = null;
     await _recSub?.cancel();
-    await _resSub?.cancel();
-    await _decSub?.cancel();
-    _recSub = _resSub = null;
-    _decSub = null;
-    if (service != null) await service.dispose();
-    await _writes;
+    _recSub = null;
     _session = null;
     _blocked = NetworkTraceBlock.noSession;
-    lastOutcome = null;
-    lastText = null;
     if (notify && !_disposed) notifyListeners();
   }
 
-  /// "Trace routes when it goes quiet" on or off, now and for later drives.
-  Future<void> setEnabled(bool on) async {
-    await _prefs.setBool(prefEnabled, on);
-    await _restart();
+  /// The automatic sending of this node's protocol on or off, now and for
+  /// later drives.
+  Future<void> setEnabled(bool on) => setEnabledFor(_radio.protocol, on);
+
+  /// The setting of [protocol] (this node's or the other mesh's, from the
+  /// start form before a second node records); restarts only when it is
+  /// this node's.
+  Future<void> setEnabledFor(RadioProtocol protocol, bool on) async {
+    await _prefs.setBool(
+        protocol == RadioProtocol.meshcore ? prefDiscovery : prefEnabled, on);
+    if (protocol == _radio.protocol) {
+      await _restart();
+    } else if (!_disposed) {
+      notifyListeners();
+    }
   }
+
+  /// "3 of 6 this hour" (Meshtastic) or "3 of 30 this hour" (MeshCore).
+  String get hourCountText => '$requestsInLastHour of $maxPerHour this hour';
 
   /// The quiet window ([prefQuietSec]); null = automatic.
   Future<void> setQuietWindow(Duration? window) async {
@@ -272,66 +383,6 @@ class NetworkTraceRunner extends ChangeNotifier {
     await start(s);
   }
 
-  String _name(int n) {
-    final node = _radio.nodes[n];
-    if (node != null && node.longName.isNotEmpty) return node.longName;
-    if (node != null && node.shortName.isNotEmpty) return node.shortName;
-    return '!${(n & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0')}';
-  }
-
-  void _store(Session session, NetworkTraceOutcome o) {
-    final r = o.result;
-    final out = r.ok ? traceRouteOutLine(r, _name) : null;
-    final back = r.ok ? traceRouteBackLine(r, _name) : null;
-    lastOutcome = o;
-    lastText = r.ok
-        ? [out, if (back != null) back].join('\n')
-        : networkTraceFailureText(r.failureReason, _name(o.target.node));
-    String hex(int? n) => n == null ? '?' : '!${n.toRadixString(16)}';
-    DiagLog.instance.log(
-        'network',
-        'auto trace ${hex(o.target.node)} (${o.target.kind.name}) '
-            '${r.ok ? 'ok' : r.failureReason} path '
-            '[${o.pathNodes.map(hex).join(' ')}]'
-            '${o.targetHeardUsSnr == null ? '' : ' heard us ${o.targetHeardUsSnr} dB'}');
-    final here = _position();
-    _writes = _writes.then((_) async {
-      final nodeRow = await _db.getNodeByMeshId(r.target) ??
-          await _db
-              .upsertNode(nodeId: r.target)
-              .then((_) => _db.getNodeByMeshId(r.target));
-      await _db.insertPacketEvent(PacketEventsCompanion.insert(
-        sessionId: session.id,
-        timestamp: o.sentAt,
-        direction: PacketDirection.rx,
-        sourceNodeId: nodeRow!.id,
-        packetType: PacketType.traceroute,
-        sourceKind: const Value(SourceKind.traceroute),
-        fromNodeNum: Value(r.target),
-        toNodeNum: Value(_radio.myNodeId),
-        hopCount: Value(r.ok ? r.hopsBack : 0),
-        uplinkHopCount: Value(r.ok ? r.hopsTowards : null),
-        uplinkSnr: Value(o.targetHeardUsSnr),
-        routeOut: Value(out),
-        routeBack: Value(back),
-        snrOutHops: Value(snrHopsText(r.snrTowards)),
-        snrBackHops: Value(snrHopsText(r.snrBack)),
-        traceError: Value(r.failureReason),
-        rxLat: Value(here?.lat),
-        rxLon: Value(here?.lon),
-        rxAlt: Value(here?.alt),
-        gpsAccuracy: Value(here?.accuracy),
-      ));
-    }).catchError((Object e) {
-      print('NetworkTraceRunner: trace not saved: $e');
-    });
-    if (!_disposed) notifyListeners();
-  }
-
-  /// Wait for the trace rows being written (tests).
-  @visibleForTesting
-  Future<void> get writesDone => _writes;
-
   bool _disposed = false;
 
   @override
@@ -346,5 +397,7 @@ class NetworkTraceRunner extends ChangeNotifier {
 String networkTraceFailureText(String? reason, String target) =>
     switch (reason) {
       'TIMEOUT' => 'No answer from $target (trace route timed out).',
+      'MAX_RETRANSMIT' =>
+        'No answer from $target (your node sent the trace route 3 times).',
       _ => traceFailureText(reason),
     };

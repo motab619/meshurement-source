@@ -362,3 +362,16 @@ Bench on 2026-10-29: Wio Tracker L1 and T1000-E (both nRF52, MeshCore companion 
 9. Backups: after Radio Setup, Settings → Radio Setup → Backups shows the radio's original settings (community frequency, name, Public channel). "Put this radio back the way it was" must return it to the community preset with repeat off and the MeshTest slot empty (check in the MeshCore app), with no reboot and the BLE link kept.
 
 Record results at the bottom of this file.
+
+## 11. Repeater discovery for Surveys (researched and built 2026-11-29, not tried on hardware)
+
+Why: a Survey on MeshCore only listens, so on a quiet mesh it maps nothing even with repeaters in range (11-28 drive: 9 packets in 25 min). Community practice (MeshCore Official group, 2026-11-29): zero-hop discovery pings, not adverts (an advert announces you and asks nothing; a flood advert crosses the whole mesh).
+
+Wire (`fw` at `81dbae5`):
+- Send `CMD_SEND_CONTROL_DATA` (55, v8+): `[55, flags, filter, u32 tag, u32 since]` with `flags = 0x80` (NODE_DISCOVER_REQ; `| 1` = prefix_only, the reply carries an 8-byte key prefix instead of 32 bytes); filter = bit per node type (`1 << ADV_TYPE_REPEATER`); `since` 0 = all. The companion sends it **zero-hop** only (`MM:2015-2022`); control packets are never forwarded (`fw:src/Mesh.cpp:70-75`).
+- Who answers: repeaters (`RM:789-817`) and sensors (`fw:examples/simple_sensor/SensorMesh.cpp`); not companions or room servers. A repeater stays silent when forwarding is off, when it is hidden (both advert intervals 0, `RM.h:190`), or past its limiter of **4 answers per 2 min** (`RM:868`), which every wardriver nearby shares. Replies are zero-hop after a random delay up to 4 × its retransmit delay (`RM:815`, `RM:547-550`), so listen several seconds.
+- Reply push `PUSH_CODE_CONTROL_DATA` 0x8E (`MM:810-829`): `[0x8E, int8 snr×4, int8 rssi, path_len, payload…]`, payload `[0x90 | node_type, int8 inbound snr×4, u32 tag, key (8 or 32 B)]`. Push SNR/RSSI = repeater → you; payload byte 1 = how the repeater heard you (you → repeater). Both directions from one exchange, like a trace, without knowing the target first.
+
+Prior art: MeshMapper (`mm` `bbd723b`, `lib/services/meshcore/connection.dart` `sendDiscoveryRequest`, `ping_service.dart`): filter repeater|room, full keys, every 30 s, 7 s listening window, skipped within 25 m of the last one. Its "Smart mode" is not in the public repo.
+
+Built (Andy 2026-11-29: on by default, an option): `MeshCoreCommands.discoverRepeaters` (prefix_only, repeaters), `MeshCoreRadio.discoverRepeaters` (`RepeaterDiscovery` via `radioAs`), answers parsed in `packetFromRxLog` → `discoverAnswerFrom` as a direct `PacketType.discover` packet from the repeater with `uplinkSnr`, stored by `PacketProcessor` (`packet_events.uplink_snr`) and painted like any direct packet. When: `RepeaterDiscoveryPlanner` (quiet 2 min with no node heard directly, ≥ 60 s and ≥ 250 m between requests, ≤ 30 an hour, none above 25 % channel use or without a fix), run by `NetworkTraceRunner` on MeshCore sessions (main node and second node), pref `network_repeater_discovery`. The 0x8E push is ignored (the 0x88 copy is the one recorded). Tests: `test/network/repeater_discovery_test.dart`. Hardware check: a drive past a MeshCore repeater (the bench has only companions).

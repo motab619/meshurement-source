@@ -7,29 +7,174 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/database/app_database.dart';
 import '../data/database/network_queries.dart';
 import '../data/radio/mesh_radio.dart';
-import '../models/processed_signal_event.dart';
 import '../ui/protocol_text.dart';
 import '../utils/constants.dart';
-import '../utils/link_margin.dart';
+import '../utils/signal_color_mapper.dart';
 import 'active_probe_service.dart';
-import 'out_of_range_monitor.dart';
 import 'diag_log.dart';
+import 'live/live_alert.dart';
+import 'live/live_reading.dart';
+import 'live/nodes_heard.dart';
+import 'live/second_node_status.dart';
+import 'out_of_range_monitor.dart';
 import 'packet_processor.dart';
 import 'session_manager.dart';
 
+// The Live Activity shows the same living element as the Live screen
+// (live view 1.1, package G): the same reading ([liveReadingProvider] /
+// [recentReadingsProvider]), the same node count ([NodesHeard.label]), the
+// same quiet spell and the same alerts, pushed in by [bindLiveActivityFeed].
+// It never counts nodes or picks "the last signal" on its own.
+//
+// What it shows (the widget extension draws it, `ios/MeshActivity/`):
+// - Link test: a state word (BASE HEARD / BASE LOST / LINK LOST / GPS…),
+//   the link margin as a meter with its band word ("GOOD +14"), "heard 8 s
+//   ago" (a timer the system runs), and pings answered "9/10".
+// - Survey: REC / LINK LOST, the last node heard and how ("Cedar Roof ·
+//   via relay") with its age, "17 nodes (5 direct)", "listening 10:04"
+//   before the first packet and in a quiet spell, and the second node's
+//   mesh as a tag (its link loss is a state).
+//
+// Updates: a state change goes at once; a new reading or count while the
+// state is steady at most every [LiveActivityService.minUpdateGap]; an
+// unchanged state is re-sent every [LiveActivityService.keepAlive] so the
+// lock screen doesn't grey out as stale. The timers run on the device.
+
+/// What the live view knows, pushed into the service by
+/// [bindLiveActivityFeed] (or by a test).
+@immutable
+class LiveActivityFeed {
+  /// [recentReadingsProvider]: newest first.
+  final List<LiveReading> readings;
+
+  /// [nodesHeardProvider] of the recording (null while idle or loading).
+  final NodesHeard? nodes;
+
+  /// [quietSpellProvider] (Survey only).
+  final QuietSpell? quiet;
+
+  /// [liveAlertsProvider] has the GPS alert (off, not allowed, no fix).
+  final bool gpsLost;
+
+  /// [liveAlertsProvider] has the second node's link-lost alert.
+  final bool secondLinkLost;
+
+  /// The second node's mesh, when one was picked.
+  final RadioProtocol? secondMesh;
+
+  const LiveActivityFeed({
+    this.readings = const [],
+    this.nodes,
+    this.quiet,
+    this.gpsLost = false,
+    this.secondLinkLost = false,
+    this.secondMesh,
+  });
+
+  static const empty = LiveActivityFeed();
+}
+
+/// The state word of the activity (`phase` in the ContentState).
+enum LiveActivityPhase {
+  /// Link test: the base was heard and the monitor says in range.
+  heard('heard', 'BASE HEARD'),
+
+  /// Link test: nothing from the base yet.
+  waiting('waiting', 'WAITING'),
+
+  /// Link test: the out-of-range monitor says the base is not heard.
+  baseLost('baseLost', 'BASE LOST'),
+
+  /// The Bluetooth link to the main node is down (either mode).
+  linkLost('linkLost', 'LINK LOST'),
+
+  /// No GPS position while recording.
+  gps('gps', 'GPS…'),
+
+  /// Survey: recording and hearing nodes.
+  rec('rec', 'REC'),
+
+  /// Survey: nothing heard yet, or a quiet spell.
+  listening('listening', 'LISTENING'),
+
+  /// Survey: the second node's Bluetooth link is down.
+  secondLost('secondLost', '2ND LOST');
+
+  const LiveActivityPhase(this.wire, this.word);
+
+  /// The value sent to the extension.
+  final String wire;
+
+  /// What the extension shows (kept here for tests and the docs; the
+  /// Swift side has the same words).
+  final String word;
+}
+
+/// Everything [LiveActivityService.encodeState] needs, so the payload is a
+/// pure function (tests build these directly).
+class LiveActivityInputs {
+  final bool survey;
+  final RadioConnectionState link;
+  final RangeState range;
+
+  /// [OutOfRangeMonitor.lastHeardBase] (Link test).
+  final DateTime? lastHeardBase;
+  final int pingsOk;
+  final int pingsTotal;
+  final LiveActivityFeed feed;
+  final DateTime now;
+
+  /// When the main node's Bluetooth link went down (null while it is up).
+  final DateTime? linkLostSince;
+
+  /// When the session started (the Survey's listening timer before the
+  /// first packet).
+  final DateTime? startedAt;
+
+  /// The main node's mesh.
+  final RadioProtocol mainMesh;
+
+  const LiveActivityInputs({
+    required this.survey,
+    required this.link,
+    required this.range,
+    this.lastHeardBase,
+    this.pingsOk = 0,
+    this.pingsTotal = 0,
+    this.feed = LiveActivityFeed.empty,
+    required this.now,
+    this.linkLostSince,
+    this.startedAt,
+    this.mainMesh = RadioProtocol.meshtastic,
+  });
+}
+
 /// Mirrors the recording session into an iOS Live Activity (Dynamic Island
-/// + lock screen) via the `mesh_analyzer/live_activity` channel.
+/// + lock screen, the CarPlay Dashboard and the Apple Watch Smart Stack)
+/// via the `mesh_analyzer/live_activity` channel.
 ///
 /// Runs while the app is backgrounded because a recording session keeps
-/// background location on. Updates are pushed on state changes and polled
-/// every few seconds for counters, and only sent when something changed.
+/// background location on.
 class LiveActivityService {
   static const _channel = MethodChannel('mesh_analyzer/live_activity');
   static const _poll = Duration(seconds: 5);
+
+  /// A new reading or count while the state is steady goes out at most
+  /// this often (Apple's driving-task rule; also ActivityKit's budget).
+  static const minUpdateGap = Duration(seconds: 10);
+
+  /// An unchanged state is re-sent this often, inside the bridge's 10 min
+  /// stale date, so a long quiet spell doesn't grey the activity out.
+  static const keepAlive = Duration(minutes: 5);
+
+  /// A Survey reading older than this, with no quiet spell known, reads as
+  /// listening (a quiet spell normally says so: [QuietSpell.isLong]).
+  static const listeningAfter = quietSpellAfter;
 
   /// Whether this device can show a Live Activity at all: iPhone only
   /// (not iPad, not Android). True on iOS until [checkDeviceSupport] asks
@@ -54,34 +199,26 @@ class LiveActivityService {
   final AppDatabase _db;
   final MeshRadio _radio;
   final SessionManager _sessions;
-  final PacketProcessor _packets;
   final ActiveProbeService _probe;
   final OutOfRangeMonitor _monitor;
+  final DateTime Function() _now;
 
   /// Pro turning on (bought from the session panel's "See Pro") starts the
   /// activity for the session already recording.
   final Stream<bool>? _proChanges;
 
   final List<StreamSubscription<dynamic>> _subs = [];
-  StreamSubscription<int>? _countSub;
   Timer? _pollTimer;
 
   int? _sessionId;
-  int? _baseMeshNodeId;
+  DateTime? _startedAt;
 
-  /// The session preset's margin scale, so the lock screen colours the
-  /// reading by the same link-margin bands as the map.
-  MarginScale _marginScale = MarginScale.fallback;
-  int _packetCount = 0;
-
-  /// A Network Mode drive: no base, so the activity shows nodes heard,
-  /// the last direct signal and packets instead of range and pings.
+  /// A Survey (Network Mode): no base; nodes heard and the last node.
   bool _network = false;
-  int _nodesHeard = 0;
-  DateTime? _lastHeardAny;
-  StreamSubscription<int>? _nodesSub;
-  ProcessedSignalEvent? _lastFromBase;
+  LiveActivityFeed _feed = LiveActivityFeed.empty;
+  DateTime? _linkLostSince;
   Map<String, Object?>? _lastSent;
+  DateTime? _lastSentAt;
   bool _running = false;
   bool _retryOnResume = false;
 
@@ -117,19 +254,48 @@ class LiveActivityService {
     required AppDatabase db,
     required MeshRadio radio,
     required SessionManager sessions,
-    required PacketProcessor packets,
+    // Kept for the provider's call; readings come from the feed now.
+    PacketProcessor? packets,
     required ActiveProbeService probe,
     required OutOfRangeMonitor monitor,
     bool Function()? allowed,
     Stream<bool>? proChanges,
+    DateTime Function()? clock,
   })  : allowed = allowed ?? (() => true),
         _proChanges = proChanges,
         _db = db,
         _radio = radio,
         _sessions = sessions,
-        _packets = packets,
         _probe = probe,
-        _monitor = monitor;
+        _monitor = monitor,
+        _now = clock ?? DateTime.now;
+
+  /// Brings the feed up to date; set by [bindLiveActivityFeed], called on
+  /// every poll. The live providers refresh when the app draws a frame,
+  /// and a backgrounded app draws none, so without this the activity kept
+  /// its last foreground reading until the app was opened again (device,
+  /// 2026-12-03: the lock screen stayed on +75 for a minute and a half
+  /// while replies came in).
+  void Function()? refreshFeed;
+
+  void _pollOnce() {
+    try {
+      refreshFeed?.call();
+    } catch (e) {
+      print('LiveActivity: refresh failed: $e');
+    }
+    _push();
+  }
+
+  /// What the feed last gave.
+  @visibleForTesting
+  LiveActivityFeed get currentFeed => _feed;
+
+  /// The live view's values changed ([bindLiveActivityFeed]).
+  void feed(LiveActivityFeed feed) {
+    _feed = feed;
+    _push();
+  }
 
   /// Begin following sessions. Picks up a session already in progress.
   void start() {
@@ -137,19 +303,6 @@ class LiveActivityService {
     _subs.add(_sessions.sessionStream.listen(_onSession));
     _subs.add(_radio.connectionState.listen((_) => _push()));
     _subs.add(_monitor.stateStream.listen((_) => _push()));
-    _subs.add(_packets.signalStream.listen((e) {
-      if (_network) {
-        // A drive: any node counts; the signal shown is the last one
-        // heard directly (a relayed packet's signal is its relay's).
-        if (e.direction != 'rx' || e.viaMqtt) return;
-        _lastHeardAny = e.timestamp;
-        if (e.isDirect && (e.rxSnr != null || e.rxRssi != null)) {
-          _lastFromBase = e;
-        }
-        return;
-      }
-      if (e.sourceNodeId == _baseMeshNodeId) _lastFromBase = e;
-    }));
     _proSub = _proChanges?.listen((pro) {
       if (pro && problem.value == 'pro') _onSession(_sessions.activeSession);
     });
@@ -170,33 +323,18 @@ class LiveActivityService {
     }
 
     _sessionId = session.id;
-    _marginScale = MarginScale.forPresetId(session.loraPreset);
-    // Network Mode (a drive): no base. The activity shows the nodes heard
-    // directly, the last direct signal and the packet count.
+    _startedAt = session.startedAt;
+    // A Survey (Network Mode): no base.
     final network = session.isNetwork;
-    final baseId =
-        network ? null : await _db.baseMeshNodeIdForSession(session);
+    final baseId = network ? null : await _db.baseMeshNodeIdForSession(session);
     if (gen != _gen) return; // overtaken; the newer call cleaned up
     _network = network;
-    _baseMeshNodeId = baseId;
-    _lastFromBase = null;
-    _lastHeardAny = null;
-    _nodesHeard = 0;
-    _packetCount = 0;
-    _countSub = _db.watchPacketCount(session.id).listen((n) {
-      _packetCount = n;
-    });
-    if (network) {
-      _nodesSub = _db.watchDirectNodeCount(session.id).listen((n) {
-        _nodesHeard = n;
-      });
-    }
 
-    final base = _baseMeshNodeId == null ? null : _radio.nodes[_baseMeshNodeId];
+    final base = baseId == null ? null : _radio.nodes[baseId];
     final baseName = base?.longName.isNotEmpty == true
         ? base!.longName
-        : _baseMeshNodeId != null
-            ? '!${_baseMeshNodeId!.toRadixString(16).padLeft(8, '0')}'
+        : baseId != null
+            ? '!${baseId.toRadixString(16).padLeft(8, '0')}'
             : 'Base';
     final state = _state();
     String status;
@@ -205,7 +343,7 @@ class LiveActivityService {
             'sessionName': session.name.isNotEmpty
                 ? session.name
                 : network
-                    ? 'Drive'
+                    ? 'Survey'
                     : 'Recording',
             'baseName': network ? '' : baseName,
             'mode': network ? 'network' : 'base',
@@ -213,8 +351,8 @@ class LiveActivityService {
             'preset': session.loraPreset.isEmpty
                 ? ''
                 : anyPresetDisplayName(session.loraPreset),
-            'probeLabel': probeNounFor(session.protocol,
-                plural: true, capital: true),
+            'probeLabel':
+                probeNounFor(session.protocol, plural: true, capital: true),
             ...state,
           }) ??
           'error: no reply';
@@ -242,69 +380,184 @@ class LiveActivityService {
     }
     _retryOnResume = false;
     _lastSent = state;
-    _pollTimer = Timer.periodic(_poll, (_) => _push());
+    _lastSentAt = _now();
+    _pollTimer = Timer.periodic(_poll, (_) => _pollOnce());
   }
 
   Map<String, Object?> _state() {
-    final link = switch (_radio.state) {
+    final now = _now();
+    if (_radio.state == RadioConnectionState.ready) {
+      _linkLostSince = null;
+    } else {
+      _linkLostSince ??= now;
+    }
+    return encodeState(LiveActivityInputs(
+      survey: _network,
+      link: _radio.state,
+      range: _monitor.state,
+      lastHeardBase: _monitor.lastHeardBase,
+      pingsOk: _probe.pingsOk,
+      pingsTotal: _probe.pingsAnswered,
+      feed: _feed,
+      now: now,
+      linkLostSince: _linkLostSince,
+      startedAt: _startedAt,
+      mainMesh: _radio.protocol,
+    ));
+  }
+
+  /// The ContentState sent to the extension. Every key the previous
+  /// extension read (`link`, `range`, `snr`, `rssi`, `margin`,
+  /// `lastHeardMs`, `pingsOk`, `pingsTotal`, `nodes`) keeps its meaning,
+  /// except `nodes`, which is now [NodesHeard.total] (was direct only).
+  /// The rest are new and optional on the Swift side.
+  static Map<String, Object?> encodeState(LiveActivityInputs i) {
+    final link = switch (i.link) {
       RadioConnectionState.ready => 'connected',
       RadioConnectionState.disconnected => 'disconnected',
       _ => 'reconnecting',
     };
-    final range = switch (_monitor.state) {
-      RangeState.inRange => 'in',
-      RangeState.outOfRange => 'out',
-      RangeState.radioLost => 'radioLost',
-      RangeState.unknown => 'unknown',
-    };
+    final range = i.survey
+        ? 'unknown'
+        : switch (i.range) {
+            RangeState.inRange => 'in',
+            RangeState.outOfRange => 'out',
+            RangeState.radioLost => 'radioLost',
+            RangeState.unknown => 'unknown',
+          };
+    final linkDown = i.link != RadioConnectionState.ready ||
+        (!i.survey && i.range == RangeState.radioLost);
 
-    if (_network) {
-      final snr = _lastFromBase?.rxSnr;
-      final rssi = _lastFromBase?.rxRssi;
+    // The reading this mode shows: the base's newest in a Link test (a
+    // stranger's packet is not the base), the newest of all in a Survey.
+    final reading = i.survey
+        ? i.feed.readings.firstOrNull
+        : i.feed.readings.where((r) => r.fromBase).firstOrNull;
+    final margin = reading?.marginDb;
+
+    if (i.survey) {
+      final quiet = i.feed.quiet;
+      final listening = reading == null ||
+          (quiet != null
+              ? quiet.isLong(i.now)
+              : reading.age(i.now) >= listeningAfter);
+      final phase = linkDown
+          ? LiveActivityPhase.linkLost
+          : i.feed.gpsLost
+              ? LiveActivityPhase.gps
+              : i.feed.secondLinkLost
+                  ? LiveActivityPhase.secondLost
+                  : listening
+                      ? LiveActivityPhase.listening
+                      : LiveActivityPhase.rec;
+      final since = switch (phase) {
+        LiveActivityPhase.linkLost => i.linkLostSince,
+        _ => listening ? (quiet?.since ?? reading?.time ?? i.startedAt) : null,
+      };
+      final nodes = i.feed.nodes ?? NodesHeard.none;
+      final two = i.feed.secondMesh != null;
       return {
         'link': link,
-        'range': 'unknown',
-        'snr': snr,
-        'rssi': rssi,
-        'margin': _marginScale.marginDb(snr: snr, rssi: rssi),
-        'lastHeardMs': _lastHeardAny?.millisecondsSinceEpoch,
-        'packets': _packetCount,
+        'range': range,
+        'snr': reading?.snr,
+        'rssi': reading?.rssi,
+        'margin': margin,
+        'lastHeardMs': reading?.time.millisecondsSinceEpoch,
         'pingsOk': 0,
         'pingsTotal': 0,
-        'nodes': _nodesHeard,
+        'nodes': nodes.total,
+        'phase': phase.wire,
+        'sinceMs': since?.millisecondsSinceEpoch,
+        'band': reading?.band?.label,
+        'marginColor': _colour(margin),
+        'lastName': reading?.nodeLabel,
+        'lastHow': reading == null ? null : howHeard(reading),
+        'lastMesh': two && reading != null ? meshTagOf(reading.protocol) : null,
+        'nodesLabel': nodes.label,
+        'nodesDirect': nodes.direct,
+        'mainMesh': two ? meshTagOf(i.mainMesh) : null,
+        'secondMesh': two ? meshTagOf(i.feed.secondMesh!) : null,
       };
     }
 
-    // Latest base → you signal: a received packet or a ping ACK.
-    double? snr = _lastFromBase?.rxSnr;
-    int? rssi = _lastFromBase?.rxRssi;
-    final ackAt = _probe.lastAckAt;
-    if (ackAt != null &&
-        (_lastFromBase == null || ackAt.isAfter(_lastFromBase!.timestamp))) {
-      snr = _probe.lastAckSnr ?? snr;
-      rssi = _probe.lastAckRssi ?? rssi;
-    }
-
+    final heardAt = _later(reading?.time, i.lastHeardBase);
+    final phase = linkDown
+        ? LiveActivityPhase.linkLost
+        : i.feed.gpsLost
+            ? LiveActivityPhase.gps
+            : i.range == RangeState.outOfRange
+                ? LiveActivityPhase.baseLost
+                : heardAt == null
+                    ? LiveActivityPhase.waiting
+                    : LiveActivityPhase.heard;
+    final since = switch (phase) {
+      LiveActivityPhase.linkLost => i.linkLostSince,
+      LiveActivityPhase.baseLost => heardAt,
+      _ => null,
+    };
     return {
       'link': link,
       'range': range,
-      'snr': snr,
-      'rssi': rssi,
-      // Hybrid SNR/RSSI link margin (dB), coloured by MarginBand edges in
-      // the widget; older widget builds ignore it.
-      'margin': _marginScale.marginDb(snr: snr, rssi: rssi),
-      'lastHeardMs': _monitor.lastHeardBase?.millisecondsSinceEpoch,
-      'packets': _packetCount,
-      'pingsOk': _probe.pingsOk,
-      'pingsTotal': _probe.pingsAnswered,
+      'snr': reading?.snr,
+      'rssi': reading?.rssi,
+      // Link margin on the session's preset, from the foundation reading;
+      // older widget builds colour by it, else by SNR.
+      'margin': margin,
+      'lastHeardMs': heardAt?.millisecondsSinceEpoch,
+      'pingsOk': i.pingsOk,
+      'pingsTotal': i.pingsTotal,
+      'phase': phase.wire,
+      'sinceMs': since?.millisecondsSinceEpoch,
+      'band': reading?.band?.label,
+      'marginColor': _colour(margin),
     };
+  }
+
+  /// "direct", "via relay": how the reading reached the phone.
+  static String howHeard(LiveReading r) => r.direct
+      ? 'direct'
+      : r.viaRelay
+          ? 'via relay'
+          : 'heard';
+
+  /// "MESHTASTIC" / "MESHCORE": the mesh as a factual tag.
+  static String meshTagOf(RadioProtocol p) => protocolLabel(p).toUpperCase();
+
+  /// The margin colour the app uses (`SignalColorMapper.fromMargin`, so
+  /// the colour-blind safe palette follows Settings), as ARGB.
+  static int? _colour(double? margin) =>
+      margin == null ? null : SignalColorMapper.fromMargin(margin).toARGB32();
+
+  static DateTime? _later(DateTime? a, DateTime? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
+  /// Whether [next] should be sent now, given what was sent last
+  /// ([last], at [lastAt]): a state change at once; other changes no
+  /// sooner than [minUpdateGap] after the last push; an unchanged state
+  /// after [keepAlive].
+  static bool shouldSend(Map<String, Object?> next, Map<String, Object?>? last,
+      DateTime? lastAt, DateTime now) {
+    if (last == null || lastAt == null) return true;
+    final elapsed = now.difference(lastAt);
+    if (_sameState(next, last)) return elapsed >= keepAlive;
+    if (next['phase'] != last['phase'] ||
+        next['link'] != last['link'] ||
+        next['range'] != last['range']) {
+      return true;
+    }
+    return elapsed >= minUpdateGap;
   }
 
   Future<void> _push() async {
     if (!_running) return;
     final state = _state();
-    if (_sameState(state, _lastSent)) return;
+    final now = _now();
+    if (!shouldSend(state, _lastSent, _lastSentAt, now)) return;
     _lastSent = state;
+    _lastSentAt = now;
     try {
       await invoke('update', state);
     } catch (e) {
@@ -327,13 +580,12 @@ class LiveActivityService {
     problem.value = null;
     _pollTimer?.cancel();
     _pollTimer = null;
-    await _countSub?.cancel();
-    _countSub = null;
-    await _nodesSub?.cancel();
-    _nodesSub = null;
     _network = false;
     _sessionId = null;
+    _startedAt = null;
     _lastSent = null;
+    _lastSentAt = null;
+    _linkLostSince = null;
     if (_running) {
       _running = false;
       try {
@@ -361,4 +613,77 @@ class LiveActivityService {
     _proSub = null;
     await _end();
   }
+}
+
+/// Pushes the live view's values ([recentReadingsProvider],
+/// [nodesHeardProvider], [quietSpellProvider], [liveAlertsProvider],
+/// [secondNodeStatusProvider]) into [service], so the Live Activity and
+/// the Live screen read the same things. Called once by
+/// `liveActivityServiceProvider`; the listeners live as long as it does.
+void bindLiveActivityFeed(Ref ref, LiveActivityService service) {
+  var readings = const <LiveReading>[];
+  NodesHeard? nodes;
+  QuietSpell? quiet;
+  var gpsLost = false;
+  var secondLost = false;
+  RadioProtocol? secondMesh;
+
+  void push() => service.feed(LiveActivityFeed(
+        readings: readings,
+        nodes: nodes,
+        quiet: quiet,
+        gpsLost: gpsLost,
+        secondLinkLost: secondLost,
+        secondMesh: secondMesh,
+      ));
+
+  void guard(void Function() listen) {
+    try {
+      listen();
+    } catch (e) {
+      // A test container without one of the live providers' services:
+      // the activity shows what the others give.
+      print('LiveActivity: feed not bound: $e');
+    }
+  }
+
+  void onError(Object e, StackTrace _) => print('LiveActivity: feed: $e');
+
+  guard(() => ref.listen<List<LiveReading>>(recentReadingsProvider, (_, v) {
+        readings = v;
+        push();
+      }, onError: onError, fireImmediately: true));
+  guard(() => ref.listen<AsyncValue<NodesHeard?>>(nodesHeardProvider, (_, v) {
+        if (v.isLoading && !v.hasValue) return;
+        nodes = v.valueOrNull;
+        push();
+      }, onError: onError, fireImmediately: true));
+  guard(() => ref.listen<QuietSpell?>(quietSpellProvider, (_, v) {
+        quiet = v;
+        push();
+      }, onError: onError, fireImmediately: true));
+  guard(() => ref.listen<List<LiveAlert>>(liveAlertsProvider, (_, v) {
+        final g = v.any((a) => a.id == LiveAlertId.gpsLost);
+        final s = v.any((a) => a.id == LiveAlertId.secondNodeLinkLost);
+        if (g == gpsLost && s == secondLost) return;
+        gpsLost = g;
+        secondLost = s;
+        push();
+      }, onError: onError, fireImmediately: true));
+  guard(() => ref.listen<SecondNodeStatus>(secondNodeStatusProvider, (_, v) {
+        final mesh = v.wanted ? v.radio?.protocol : null;
+        if (mesh == secondMesh) return;
+        secondMesh = mesh;
+        push();
+      }, onError: onError, fireImmediately: true));
+
+  // Reading a provider rebuilds it when it is out of date, which fires
+  // the listeners above; no frame needed.
+  service.refreshFeed = () {
+    ref.read(recentReadingsProvider);
+    ref.read(nodesHeardProvider);
+    ref.read(quietSpellProvider);
+    ref.read(liveAlertsProvider);
+    ref.read(secondNodeStatusProvider);
+  };
 }

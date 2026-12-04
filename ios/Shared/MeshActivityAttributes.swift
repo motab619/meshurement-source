@@ -27,9 +27,41 @@ struct MeshActivityAttributes: ActivityAttributes {
     var packets: Int
     var pingsOk: Int
     var pingsTotal: Int
-    /// Network Mode: nodes heard directly on this drive. Nil in Base Mode
-    /// and from older app builds.
+    /// Survey (Network Mode): nodes heard on this recording, the live
+    /// view's one count (`NodesHeard.total`; app builds before 1.1 sent
+    /// the direct count). Nil in a Link test.
     var nodes: Int? = nil
+
+    // Since 1.1 (live view): every field below is optional, so a state
+    // encoded by an older app build still decodes (synthesized Codable
+    // uses decodeIfPresent for optionals) and the widget derives what is
+    // missing from `link` / `range` / `lastHeard` as before.
+
+    /// The state word: "heard" | "waiting" | "baseLost" | "linkLost" |
+    /// "gps" | "rec" | "listening" | "secondLost" (Dart
+    /// `LiveActivityPhase`).
+    var phase: String? = nil
+    /// Start of the phase's timer: base last heard (BASE LOST), link lost
+    /// since (LINK LOST), listening since (LISTENING).
+    var since: Date? = nil
+    /// The margin's band word ("Strong", "Good", "Weak", "Below limit").
+    var band: String? = nil
+    /// The app's colour for the margin (ARGB), so the colour-blind safe
+    /// palette in Settings carries over.
+    var marginColor: Int? = nil
+    /// Survey: the last node heard (name, else its short id) and how
+    /// ("direct", "via relay"), its mesh tag when two meshes record.
+    var lastName: String? = nil
+    var lastHow: String? = nil
+    var lastMesh: String? = nil
+    /// Survey: "17 nodes (5 direct)" (`NodesHeard.label`) and the direct
+    /// part on its own.
+    var nodesLabel: String? = nil
+    var nodesDirect: Int? = nil
+    /// Survey with a second node: both meshes' tags ("MESHTASTIC",
+    /// "MESHCORE"); nil with one node.
+    var mainMesh: String? = nil
+    var secondMesh: String? = nil
   }
 
   var sessionName: String

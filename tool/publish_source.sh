@@ -41,6 +41,7 @@ PRIVATE_PATHS=(
   docs/design/ops-dashboard
   docs/design/test-mesh
   docs/design/field-report/mock-session-32.png
+  docs/design/live-view-research
   docs/pro-purchase-testing.md
   docs/release
   docs/roadmap.md
@@ -97,6 +98,10 @@ patterns=(
   # Andy's other apps, his home area and the trademark correspondence
   # stay out (2026-11-30). Bracketed so this file doesn't match itself.
   '[Mm]esh[p]it|[Cc]oachella[- ][Mm]es[h]|[Ss]anta [Rr]osa [P]lateau|asked u[s]|L[L]C asked'
+  # Testers by name, and node and place names from drives around home
+  # (2026-12-04: they had got into comments and test data).
+  '[M]att( assessment|,)|[D]an and|[N]ajar|[W]ildomar|[M]urrieta|[T]emecula|[M]enifee|[E]lsinore|[C]linton Keith|[R]elayBoi'
+  '/[U]sers/[a-z]+/'
 )
 for p in "${patterns[@]}"; do
   files="$(grep -rIlE --exclude-dir=proto -- "$p" "$STAGE" | sed "s#$STAGE/##" | head -5 | tr '\n' ' ')" || true

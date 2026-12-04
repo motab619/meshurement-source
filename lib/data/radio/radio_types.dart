@@ -240,9 +240,18 @@ class ReceivedPacket {
   /// telemetry report that carries it. Null otherwise.
   final double? senderChannelUtil;
 
+  /// How well the sender heard us (dB), when the packet says so: a MeshCore
+  /// repeater's discovery answer carries the SNR it heard our request at.
+  /// Null otherwise.
+  final double? uplinkSnr;
+
   /// What the sender said about itself in this packet (battery,
   /// temperature, altitude…), when it carried any of it. Null otherwise.
   final NodeReading? reading;
+
+  /// The nodes the sender says it hears, when the packet is a Neighbor
+  /// Info report (Meshtastic NEIGHBORINFO_APP). Null otherwise.
+  final NeighborReport? neighborReport;
 
   ReceivedPacket({
     required this.from,
@@ -266,7 +275,9 @@ class ReceivedPacket {
     this.queued = false,
     this.beaconSeq,
     this.senderChannelUtil,
+    this.uplinkSnr,
     this.reading,
+    this.neighborReport,
   }) : payload = payload ?? Uint8List(0);
 
   /// Older than [maxAge] by the radio's clock, or replayed from its buffer:
@@ -593,8 +604,15 @@ class RadioBattery {
   /// temperature move it), so callers say "about".
   factory RadioBattery.fromCellVolts(double volts, {required DateTime at}) {
     const curve = <(double, int)>[
-      (4.20, 100), (4.10, 90), (4.00, 80), (3.90, 65), (3.80, 50),
-      (3.70, 35), (3.60, 20), (3.50, 10), (3.30, 0),
+      (4.20, 100),
+      (4.10, 90),
+      (4.00, 80),
+      (3.90, 65),
+      (3.80, 50),
+      (3.70, 35),
+      (3.60, 20),
+      (3.50, 10),
+      (3.30, 0),
     ];
     int pct;
     if (volts >= curve.first.$1) {
@@ -854,6 +872,33 @@ class TracerouteResult {
     return 'TracerouteResult(out: $out; back: $back; '
         '${roundTrip.inMilliseconds} ms)';
   }
+}
+
+/// What a node says it hears: a Meshtastic Neighbor Info report
+/// (NEIGHBORINFO_APP, port 71). Firmware sends one over LoRa only when the
+/// node's `neighbor_info.transmit_over_lora` is on and it is off the
+/// default channel or frequency slot, every 6 h by default (4 h at the
+/// least): `NeighborInfoModule.cpp` runOnce, `Default.h`. MeshCore has no
+/// equivalent.
+class NeighborReport {
+  /// The reporting node's number.
+  final int reporter;
+
+  /// Up to 10 nodes the reporter heard directly, each with the SNR it
+  /// heard them at (neighbour → reporter).
+  final List<ReportedNeighbor> neighbors;
+
+  const NeighborReport({required this.reporter, required this.neighbors});
+}
+
+/// One node in a [NeighborReport].
+class ReportedNeighbor {
+  final int nodeNum;
+
+  /// SNR (dB) at which the reporter last heard this node.
+  final double snr;
+
+  const ReportedNeighbor({required this.nodeNum, required this.snr});
 }
 
 /// What a node reported about itself in one packet: its device telemetry

@@ -34,6 +34,7 @@ class DemoMeshScreens {
     'network', // network map detail with the summary card
     'network-density', // the same with density on
     'network-live', // the Live map during a drive
+    'network-all', // All drives: every Survey drive, the node list
     'report-mesh', // Field Report with "Both directions" and "Path"
   ];
 

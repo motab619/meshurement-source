@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database/app_database.dart';
 import '../data/radio/mesh_radio.dart';
@@ -13,6 +14,7 @@ import '../utils/constants.dart';
 import 'diag_log.dart';
 import 'ping_path.dart' show resolveRelay;
 import 'radio_roles.dart';
+import 'second_node.dart' show SecondNode;
 
 /// Keeps `session_relays` (schema v13) for the recording session: which
 /// relays of the test mesh it started with, which of them were heard, and
@@ -28,7 +30,10 @@ import 'radio_roles.dart';
 ///   relay" ([pinHere]) drops a pin from the phone's fix instead.
 ///
 /// Watches the database for the active session, so SessionManager needs no
-/// change; started once in `app.dart`.
+/// change; started once in `app.dart`. During a two-node Survey two
+/// sessions are active: the tracker follows the main node's (pref
+/// `active_session_id`), never the second node's (`second_node_session_id`;
+/// [AppDatabase.pickMainSession]).
 class SessionRelayTracker {
   final AppDatabase _db;
   final MeshRadio _radio;
@@ -40,10 +45,18 @@ class SessionRelayTracker {
     required MeshRadio radio,
     required RadioRoles roles,
     DateTime Function()? clock,
+    SharedPreferences? prefs,
   })  : _db = db,
         _radio = radio,
         _roles = roles,
+        _prefs = prefs,
         _now = clock ?? DateTime.now;
+
+  /// Where the two session ids are kept. When not given, the app's
+  /// SharedPreferences instance (the same singleton main.dart injects) is
+  /// fetched at [start]; until it arrives the oldest active session counts
+  /// as the main one, which it is in a two-node Survey.
+  SharedPreferences? _prefs;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -61,8 +74,20 @@ class SessionRelayTracker {
 
   void start() {
     if (isRunning) return;
+    if (_prefs == null) {
+      unawaited(SharedPreferences.getInstance().then<void>((p) {
+        _prefs ??= p;
+      }, onError: (Object _) {}));
+    }
     _subs
-      ..add(_db.watchActiveSession().listen(_onSession))
+      ..add(_db
+          .watchActiveSession(
+        mainId: () => _prefs?.getInt(AppConstants.prefActiveSessionId),
+        secondId: () => _prefs?.getInt(SecondNode.sessionPrefKey),
+      )
+          .listen(_onSession, onError: (Object e) {
+        DiagLog.instance.log('relays', 'active session not read: $e');
+      }))
       ..add(_radio.packets.listen(_onPacket));
   }
 

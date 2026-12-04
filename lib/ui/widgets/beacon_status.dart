@@ -13,6 +13,7 @@ import '../../services/radio_profile_service.dart';
 import '../../services/radio_roles.dart';
 import '../../utils/user_errors.dart';
 import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// Share of the expected beacons that were heard, as a whole percent;
 /// null while nothing has been expected yet.
@@ -120,33 +121,34 @@ class _BeaconAbsentNoticeState extends ConsumerState<BeaconAbsentNotice> {
     // base to switch.
     final trace = kind == BeaconKind.trace;
     final canSwitch = !trace && kind != BeaconKind.telemetry;
-    final theme = Theme.of(context);
     return Padding(
       key: const ValueKey('beacon-absent'),
-      padding: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.only(top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (absent)
-            Text(
-              trace
+            PanelNote(
+              kind: PanelNoteKind.caution,
+              title: trace ? 'No link checks' : 'Beacon off',
+              text: trace
                   ? 'Base is heard but isn\'t answering link checks. Its '
                       'relaying may be off or it is on another frequency: '
                       'run Node Setup on the base. Gaps are not counted as '
                       'dead zones.'
                   : 'Base is reachable but its beacon is off. Pings still '
                       'measure the link; gaps are not counted as dead zones.',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: theme.status.warning),
             ),
           if (absent && canSwitch)
-            TextButton(
+            PanelButton(
               onPressed: _busy ? null : _switch,
-              child: Text(
-                  _busy ? 'Switching…' : 'Switch base to telemetry beacon'),
+              label: _busy ? 'Switching…' : 'Switch base to telemetry beacon',
             ),
           if (_result != null)
-            Text(_result!, style: theme.textTheme.bodyMedium),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(_result!, style: PanelText.body(context)),
+            ),
         ],
       ),
     );
@@ -162,6 +164,23 @@ String? baseBeaconAgeWarning(
     ({BeaconKind kind, int intervalSec, DateTime? since})? beacon,
     DateTime? restartedAt,
     DateTime now) {
+  final hours = baseBeaconExpiredHours(beacon, restartedAt, now);
+  if (hours == null) return null;
+  return "Your base probably isn't broadcasting any more. Its test signal "
+      'switches itself off 8 hours after the base starts, and it was set '
+      'up $hours h ago. Unless the base has been restarted since, '
+      'power-cycle it, or run Node Setup on it to switch to the telemetry '
+      'beacon, which never switches off.';
+}
+
+/// How many whole hours ago a Range Test base beacon was set up, when that
+/// is past [rangeTestAutoOff] (so it has probably switched itself off);
+/// null when it doesn't apply. The condition behind [baseBeaconAgeWarning]
+/// and the Live screen's "base beacon" alert.
+int? baseBeaconExpiredHours(
+    ({BeaconKind kind, int intervalSec, DateTime? since})? beacon,
+    DateTime? restartedAt,
+    DateTime now) {
   if (beacon == null ||
       beacon.kind != BeaconKind.rangeTest ||
       beacon.intervalSec <= 0) {
@@ -172,11 +191,7 @@ String? baseBeaconAgeWarning(
   if (started == null) return null;
   final age = now.difference(started);
   if (age < rangeTestAutoOff) return null;
-  return "Your base probably isn't broadcasting any more. Its test signal "
-      'switches itself off 8 hours after the base starts, and it was set '
-      'up ${age.inHours} h ago. Unless the base has been restarted since, '
-      'power-cycle it, or run Node Setup on it to switch to the telemetry '
-      'beacon, which never switches off.';
+  return age.inHours;
 }
 
 /// The firmware's Range Test sender cut-off (2.7: 28800000 ms after boot).
@@ -193,13 +208,11 @@ class BaseBeaconAgeNotice extends ConsumerWidget {
     final text = baseBeaconAgeWarning(
         roles.baseBeacon, roles.baseRestartedAt, DateTime.now());
     if (text == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
     return Padding(
       key: const ValueKey('base-beacon-age'),
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(text,
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: theme.status.warning)),
+      padding: const EdgeInsets.only(top: 8),
+      child: PanelNote(
+          kind: PanelNoteKind.caution, title: 'Base beacon', text: text),
     );
   }
 }

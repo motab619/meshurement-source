@@ -15,6 +15,7 @@ import '../ble/ble_transport.dart';
 import '../ble/radio_services.dart';
 import '../mesh_radio.dart';
 import '../radio_counters.dart';
+import '../repeater_discovery.dart';
 import 'meshcore_commander.dart';
 import 'meshcore_frames.dart';
 import 'meshcore_lpp.dart';
@@ -33,7 +34,8 @@ import '../../../utils/app_info.dart';
 /// per slot → SYNC_NEXT_MESSAGE until empty → ready. Every logged LoRa
 /// frame (PUSH_CODE_LOG_RX_DATA) becomes a [ReceivedPacket]; pings are
 /// trace packets to the base, which must relay (client repeat on).
-class MeshCoreRadio implements MeshRadio, RadioCountersSource {
+class MeshCoreRadio
+    implements MeshRadio, RadioCountersSource, RepeaterDiscovery {
   static const serviceUuid = RadioServices.meshCore;
   static const rxUuid = RadioServices.meshCoreRx;
   static const txUuid = RadioServices.meshCoreTx;
@@ -51,6 +53,10 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
 
   /// The base's reply: the same plus one SNR byte in the path.
   static const traceReplyBytes = tracePingBytes + 1;
+
+  /// Bytes on air of one discovery request: header + path_len + flags,
+  /// filter, tag, since (companion MyMesh.cpp:2015-2022).
+  static const discoverRequestBytes = 2 + 10;
 
   /// Time for the iOS pairing prompt on the first subscribe / write.
   static const _pairingTimeout = Duration(seconds: 90);
@@ -886,8 +892,8 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
     if (!wantCounters) return;
     MeshCorePacketStats? packets;
     try {
-      final p = await _cmd
-          .send(MeshCoreCommands.getStats(MeshCoreStatsType.packets));
+      final p =
+          await _cmd.send(MeshCoreCommands.getStats(MeshCoreStatsType.packets));
       if (p is MeshCorePacketStats) packets = p;
     } catch (e) {
       print('MeshCoreRadio: packet stats failed: $e');
@@ -918,9 +924,8 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
       packetsTx: packets?.sent,
       packetsRx: packets?.recv,
       packetsRxBad: packets?.recvErrors,
-      noiseFloorDbm: radio == null || radio.noiseFloor == 0
-          ? null
-          : radio.noiseFloor,
+      noiseFloorDbm:
+          radio == null || radio.noiseFloor == 0 ? null : radio.noiseFloor,
     );
   }
 
@@ -1098,6 +1103,30 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
   /// Random non-zero u32.
   int _newTag() => _random.nextInt(0xFFFFFFFE) + 1;
 
+  /// docs/design/meshcore.md §11: one zero-hop request; repeaters within
+  /// direct range answer with an 8-byte key prefix and the SNR they heard
+  /// us at, which [packetFromRxLog] turns into direct packets from them.
+  /// Never throws.
+  @override
+  Future<bool> discoverRepeaters() async {
+    if (!isReady) return false;
+    try {
+      final resp =
+          await _cmd.send(MeshCoreCommands.discoverRepeaters(tag: _newTag()));
+      if (resp is! MeshCoreOk) {
+        DiagLog.instance.log('discover', 'refused: ${resp.code}');
+        return false;
+      }
+    } catch (e) {
+      DiagLog.instance.log('discover', 'not sent: $e');
+      return false;
+    }
+    if (!_txAirtimeController.isClosed) {
+      _txAirtimeController.add(airtimeMsFor(discoverRequestBytes));
+    }
+    return true;
+  }
+
   // ─── Configuration ─────────────────────────────────────
 
   /// docs/design/meshcore.md §6: rename, our channel, TX power, then the
@@ -1144,8 +1173,8 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
     onStep?.call('Setting frequency and modulation');
     final repeat = profile.isBase && profile.baseRelays;
     final freq = profile.frequencyMHz ?? _frequencyMHz!;
-    final radioChanged = _radioParamsDiffer(self, freq, profile.preset.bwKHz,
-        profile.preset.sf, profile.preset.cr);
+    final radioChanged = _radioParamsDiffer(
+        self, freq, profile.preset.bwKHz, profile.preset.sf, profile.preset.cr);
     final r = await _cmd.send(MeshCoreCommands.setRadioParams(
       frequencyMHz: freq,
       bandwidthKHz: profile.preset.bwKHz,
@@ -1194,8 +1223,8 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
   /// [freqMHz] / [bwKHz] / [sf] / [cr] are not what [before] (SELF_INFO)
   /// says the radio runs. The firmware keeps MHz as a float and truncates
   /// ×1000 to kHz (MyMesh.cpp:1105), so a kHz apart counts as the same.
-  static bool _radioParamsDiffer(MeshCoreSelfInfo? before, double freqMHz,
-      double bwKHz, int sf, int cr) {
+  static bool _radioParamsDiffer(
+      MeshCoreSelfInfo? before, double freqMHz, double bwKHz, int sf, int cr) {
     if (before == null || !before.hasRadioParams) return true;
     return ((before.frequencyKHz ?? 0) - freqMHz * 1000).abs() > 1 ||
         ((before.bandwidthHz ?? 0) - bwKHz * 1000).abs() > 1 ||
@@ -1334,6 +1363,20 @@ class MeshCoreRadio implements MeshRadio, RadioCountersSource {
     onStep?.call('Reading back the settings');
     await _rereadSelf();
     await _restartIfRadioChanged(radioChanged, onStep);
+  }
+
+  /// The node is still on the firmware's own radio setting (new, or after
+  /// a factory reset): no region chosen, and 869.618 MHz is illegal
+  /// outside Europe. The app asks for a region first, as the MeshCore app
+  /// does ([MeshCorePresets.isFirmwareDefault]).
+  bool get onFactoryRadioDefault {
+    final s = _selfInfo;
+    if (s == null || !s.hasRadioParams) return false;
+    return MeshCorePresets.isFirmwareDefault(
+        frequencyKHz: s.frequencyKHz ?? 0,
+        bandwidthHz: s.bandwidthHz ?? 0,
+        spreadingFactor: s.spreadingFactor ?? 0,
+        codingRate: s.codingRate ?? 0);
   }
 
   /// Network Mode: put the node on a mesh's own settings ([p], e.g. "USA -

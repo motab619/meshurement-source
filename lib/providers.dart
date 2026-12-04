@@ -54,6 +54,8 @@ import 'services/secret_store.dart';
 import 'services/test_channel_key.dart';
 import 'services/remote_base_change.dart';
 import 'utils/map_tiles.dart';
+import 'services/network/network_types.dart';
+import 'services/second_node.dart';
 import 'services/session_manager.dart';
 import 'services/signal_history.dart';
 import 'services/terrain/default_elevation_source.dart';
@@ -91,6 +93,12 @@ final Provider<MeshRadio> meshRadioProvider = Provider<MeshRadio>((ref) {
     // Read when a switch is attempted, not now (the session manager is
     // built on top of this radio).
     switchBlockedReason: (to) {
+      // Two nodes of one protocol would be the same mesh twice.
+      if (ref.read(secondNodeProvider).protocol == to) {
+        return 'Disconnect the second node first: it is a '
+            '${to == RadioProtocol.meshcore ? 'MeshCore' : 'Meshtastic'} '
+            'node too';
+      }
       final session = ref.read(sessionManagerProvider).activeSession;
       if (session == null || session.protocol == to.name) return null;
       return 'End the recording session before connecting to a '
@@ -176,18 +184,34 @@ final sessionManagerProvider = Provider<SessionManager>((ref) {
   return manager;
 });
 
-/// Network Mode's automatic trace routes for the drive recording
-/// (started and stopped by [SessionManager]).
-final networkTraceRunnerProvider =
-    ChangeNotifierProvider<NetworkTraceRunner>((ref) {
-  final radio = ref.watch(meshRadioProvider);
-  final gps = ref.watch(gpsServiceProvider);
-  final prefs = ref.watch(sharedPreferencesProvider);
-  return NetworkTraceRunner(
+/// A second node of the other protocol, recorded next to the main one
+/// during a Survey (both meshes on one drive). Restored in app.dart.
+final secondNodeProvider = ChangeNotifierProvider<SecondNode>((ref) {
+  final sessions = ref.watch(sessionManagerProvider);
+  return SecondNode(
     db: ref.watch(databaseProvider),
+    gps: ref.watch(gpsServiceProvider),
+    primary: ref.watch(meshRadioProvider),
+    factory: ref.watch(radioFactoryProvider),
+    prefs: ref.watch(sharedPreferencesProvider),
+    rangeTestDetector: ref.watch(rangeTestDetectorProvider),
+    outOfRangeMonitor: ref.watch(outOfRangeMonitorProvider),
+    sessions: sessions.sessionStream,
+    activeSession: () => sessions.activeSession,
+    isPro: () => ref.read(proEntitlementProvider).isPro,
+    demo: DemoMode.enabled,
+    traceRunner: (radio, receptions) => _traceRunner(ref, radio, receptions),
+  );
+});
+
+NetworkTraceRunner _traceRunner(
+    Ref ref, MeshRadio radio, Stream<NetReception> receptions) {
+  final gps = ref.read(gpsServiceProvider);
+  final prefs = ref.read(sharedPreferencesProvider);
+  return NetworkTraceRunner(
     radio: radio,
     prefs: prefs,
-    receptions: ref.watch(packetProcessorProvider).networkReceptions,
+    receptions: receptions,
     own: () => {
       if (prefs.getInt(RadioRoles.mobileNodeKey) case final n?) n,
     },
@@ -203,6 +227,17 @@ final networkTraceRunnerProvider =
             );
     },
   );
+}
+
+/// Network Mode's automatic trace routes for the drive recording
+/// (started and stopped by [SessionManager]).
+final networkTraceRunnerProvider =
+    ChangeNotifierProvider<NetworkTraceRunner>((ref) {
+  ref.watch(gpsServiceProvider);
+  ref.watch(sharedPreferencesProvider);
+  ref.watch(databaseProvider);
+  return _traceRunner(ref, ref.watch(meshRadioProvider),
+      ref.watch(packetProcessorProvider).networkReceptions);
 });
 
 final airtimeMeterProvider = Provider<AirtimeMeter>((ref) {
@@ -299,6 +334,8 @@ final liveActivityServiceProvider = Provider<LiveActivityService>((ref) {
     proChanges:
         ref.watch(proEntitlementProvider).statusStream.map((s) => s.isPro),
   );
+  // The live view's reading, node count, quiet spell and alerts.
+  bindLiveActivityFeed(ref, service);
   ref.onDispose(() => service.dispose());
   return service;
 });
@@ -327,6 +364,7 @@ final sessionRelayTrackerProvider = Provider<SessionRelayTracker>((ref) {
     db: ref.watch(databaseProvider),
     radio: ref.watch(meshRadioProvider),
     roles: ref.watch(radioRolesProvider.notifier),
+    prefs: ref.watch(sharedPreferencesProvider),
   );
   ref.onDispose(tracker.stop);
   return tracker;

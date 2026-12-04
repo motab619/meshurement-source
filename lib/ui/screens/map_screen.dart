@@ -24,25 +24,23 @@ import '../../utils/constants.dart';
 import '../../utils/link_margin.dart';
 import '../../utils/signal_color_mapper.dart';
 import '../layout/window_class.dart';
+import '../live/live.dart';
+import '../live/shell/live_bottom_dock.dart';
+import '../live/shell/live_layers.dart';
+import '../live/shell/live_shell_state.dart';
+import '../panel/panel.dart';
+import '../panel_screens/live/live_chrome.dart';
 import '../widgets/base_map_layers.dart';
 import '../widgets/network/network_live.dart';
-import '../widgets/network/network_map_layers.dart' show NetworkLegend;
-import '../widgets/connection_banner.dart';
-import '../widgets/get_started_card.dart';
-import '../widgets/other_radio_banner.dart';
+import '../widgets/network/network_map_layers.dart' show NetworkFilterChip;
+import '../widgets/network/network_providers.dart'
+    show networkFilterProvider, networkNodeLabel;
 import '../widgets/beacon_status.dart';
+import '../widgets/get_started_card.dart';
 import '../widgets/range_test_dialog.dart';
-import '../widgets/ride_along_banner.dart';
 import '../widgets/session_panel.dart';
-import '../widgets/signal_charts_panel.dart';
-import '../widgets/signal_display.dart';
-import '../widgets/base_status_bar.dart';
-import '../widgets/setup_mismatch_banner.dart';
-import '../widgets/signal_legend.dart';
 import '../widgets/test_mesh_live_controls.dart';
-import 'radio_setup_screen.dart';
 import '../../services/link_asymmetry.dart' show roundTripReadout;
-import '../widgets/logger_stopped_banner.dart';
 import '../widgets/out_back_readout.dart' show outBackText;
 
 class MapScreen extends ConsumerStatefulWidget {
@@ -61,11 +59,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// small dots only then.
   bool _hasRelayedDot = false;
   bool _centeredOnGps = false;
-  bool _chartsOpen = DemoMode.enabled && DemoMode.screen == 'charts';
 
   /// The session panel docked beside the map ([WindowClass.sidePanel]
   /// windows only; a phone gets the bottom sheet).
   bool _panelDocked = false;
+
+  /// The section the docked details open at (the demo's `charts`).
+  LiveDetailsFocus? _dockFocus;
 
   /// Keeps the map (camera, dots, timers) when the panel docks or undocks
   /// and the map moves into or out of the row beside it.
@@ -150,6 +150,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _headingSub?.cancel();
     _mapEvents?.cancel();
     super.dispose();
+  }
+
+  /// The user moved a map: it stops following them (and pauses heading
+  /// up) until they tap the locate button, or (while recording) until
+  /// they leave the map alone for a while.
+  void _userMovedMap() {
+    _setFollow(false);
+    _resumeFollow?.cancel();
+    if (ref.read(sessionManagerProvider).activeSession != null) {
+      _resumeFollow = Timer(_resumeFollowAfter, () {
+        if (!mounted || _follow) return;
+        _setFollow(true);
+        final p = _myPos;
+        if (p != null) {
+          _mapController.move(
+              LatLng(p.latitude, p.longitude), _mapController.camera.zoom);
+        }
+      });
+    }
   }
 
   /// Turn heading-up on or off. On: the map follows the phone again and
@@ -303,6 +322,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _mapController.move(LatLng(lat, lon), AppConstants.defaultMapZoom);
   }
 
+  /// The link margin scale of the recording's preset (else the node's),
+  /// the one the readouts use ([liveMarginScale]).
+  MarginScale get _marginScale => liveMarginScale(
+      ref.read(sessionManagerProvider).activeSession,
+      ref.read(meshRadioProvider));
+
   /// A dot for a received packet, coloured by the chosen metric.
   CircleMarker _dot(double lat, double lon, double? snr, int? rssi, int hops) {
     if (hops > 0) _hasRelayedDot = true;
@@ -313,9 +338,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final Color color;
     if (metric == 'rssi' && rssi != null) {
       color = SignalColorMapper.fromRssi(rssi);
-    } else if (MarginScale.of(ref.read(meshRadioProvider).currentPreset)
-            .marginDb(snr: snr, rssi: rssi)
-        case final m?) {
+    } else if (_marginScale.marginDb(snr: snr, rssi: rssi) case final m?) {
       color = SignalColorMapper.fromMargin(m);
     } else {
       color = SignalColorMapper.noData;
@@ -338,7 +361,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // (test mesh requirements §6).
     var (snr, rssi) = (s.snr, s.rssi);
     if (s.twoWay) {
-      final scale = MarginScale.of(ref.read(meshRadioProvider).currentPreset);
+      final scale = _marginScale;
       final back = scale.marginDb(snr: s.snr, rssi: s.rssi);
       final out = scale.marginDb(snr: s.uplinkSnr, rssi: s.uplinkRssi);
       if (out != null && (back == null || out < back)) {
@@ -426,11 +449,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _centeredOnGps = true;
       _mapController.fitCamera(CameraFit.coordinates(
         coordinates: [for (final d in dots) d.point],
-        padding: const EdgeInsets.fromLTRB(40, 260, 40, 140),
+        // Clear of the mode line at the top and the dock at the bottom.
+        padding: const EdgeInsets.fromLTRB(40, 150, 40, 240),
       ));
       if (DemoMode.screen == 'session' && !_demoPanelShown) {
         _demoPanelShown = true;
         _showSessionPanel(context);
+      } else if (DemoMode.screen == 'charts' && !_demoPanelShown) {
+        // The charts are a section of the details now: open at it.
+        _demoPanelShown = true;
+        _showDetails(context, focus: LiveDetailsFocus.signal);
       }
     }
   }
@@ -481,6 +509,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final prompt = next.valueOrNull;
       if (prompt != null) _promptRangeTest(prompt);
     });
+    // The alert slot's "Stop & trim" dropped points: redraw them.
+    ref.listen(liveDotsReloadProvider, (_, id) {
+      if (id == null) return;
+      ref.read(liveDotsReloadProvider.notifier).state = null;
+      _reloadDots(id);
+    });
     // The Get started card's last step: open the start form with the tab.
     ref.listen(openStartFormProvider, (_, open) {
       if (!open) return;
@@ -490,400 +524,251 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       });
     });
 
-    // A network drive (Network Mode): cells instead of dots, a "nodes
-    // heard" readout instead of the base's status and signal.
+    // A network drive (Survey): cells instead of dots. Both meshes of a
+    // two-node Survey are drawn on this one map (round = Meshtastic,
+    // diamond = MeshCore, by NetworkLiveLayers).
     final network = ref.watch(activeNetworkSessionProvider);
+    final recording = ref.watch(activeSessionProvider).valueOrNull != null;
+    final mode = ref.watch(liveModeLineProvider).mode;
+    final layers = LiveLayersContext(
+      mode: mode,
+      networkMapId: network?.coverageMapId,
+      hasRelayedDot: _hasRelayedDot,
+    );
+    final panel = PanelColors.of(context);
+    final size = MediaQuery.sizeOf(context);
+    // The element and the keys side by side where the window is wide
+    // (iPad, a phone held sideways), so the map keeps its height.
+    final wideDock = size.width >= 600;
+    final filter = network == null
+        ? null
+        : ref.watch(networkFilterProvider(network.coverageMapId));
+    final hasAlert = ref.watch(liveAlertProvider) != null;
+    // The folded colour key: on unless turned off in Settings, and only
+    // while something is drawn.
+    final showKey = _legendOn && (network != null || _signalDots.isNotEmpty);
+
+    final map = FlutterMap(
+      mapController: _mapController,
+      options: MapOptions(
+        initialCenter: const LatLng(
+          AppConstants.defaultMapLat,
+          AppConstants.defaultMapLon,
+        ),
+        initialZoom: AppConstants.defaultMapZoom,
+        // Every gesture, twist included, even while heading up: a twist
+        // then takes the rotation over (see _mapEvents). The gesture race
+        // makes a two-finger gesture either a zoom or a twist (20° before
+        // it counts), so a pinch zoom never turns the map a few degrees
+        // and never counts as a twist.
+        interactionOptions: const InteractionOptions(
+          flags: InteractiveFlag.all,
+          enableMultiFingerGestureRace: true,
+        ),
+        onTap: (tap, p) => network != null
+            ? showNetworkLiveCellAt(context, ref, network.coverageMapId, p)
+            : _showPingAt(tap.relative),
+        // A pan or pinch by the user stops the map following them (and
+        // pauses heading up) until they tap the locate button, or (while
+        // recording) until they leave the map alone for a while.
+        onPositionChanged: (_, hasGesture) {
+          if (hasGesture) _userMovedMap();
+        },
+      ),
+      children: [
+        // Dimmed (tiles only): the dots and the blue dot stay bright.
+        const BaseMapLayers(dim: true),
+        if (network != null)
+          NetworkLiveLayers(mapId: network.coverageMapId)
+        else
+          CircleLayer(circles: _signalDots),
+        const RelayPinsLayer(), // test mesh relays
+        CircleLayer(circles: _myLocation),
+      ],
+    );
+
+    // The map keys on the right edge, bottom up: layers, compass,
+    // locate, then the test mesh keys (Link test).
+    final mapKeys = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        // Test mesh: "I'm at this relay", "Trace route now".
+        const TestMeshFabs(),
+        // Recentre on the phone and follow it again. Its LED is lit while
+        // the map follows.
+        if (_myPos != null) ...[
+          LiveHardKey(
+            key: const ValueKey('locate'),
+            semanticLabel: _locateLabel,
+            tooltip: _locateLabel,
+            led: _follow,
+            minSize: 56,
+            onPressed: _recenter,
+            child: Icon(_follow ? Icons.my_location : Icons.location_searching),
+          ),
+          const SizedBox(height: 10),
+        ],
+        // Compass: the needle points north however the map is turned.
+        // Heading up lights the key; paused heading up (after a pan)
+        // shows a frame and a pause badge, so the map turning again later
+        // is no surprise.
+        LiveHardKey(
+          key: const ValueKey('compass'),
+          semanticLabel: _compassTooltip,
+          tooltip: _compassTooltip,
+          toggled: _headingActive,
+          led: _headingActive,
+          selected: _headingActive,
+          frame: _headingPaused ? panel.accent : null,
+          minSize: 56,
+          onPressed: _onCompassTap,
+          child: Badge(
+            key: const ValueKey('compass-paused'),
+            isLabelVisible: _headingPaused,
+            backgroundColor: panel.accent,
+            offset: const Offset(6, -6),
+            label: Icon(Icons.pause, size: 10, color: panel.onAccent),
+            child: Transform.rotate(
+              angle: _rotation * math.pi / 180,
+              child: Icon(
+                _headingActive ? Icons.navigation : Icons.navigation_outlined,
+                color: _headingActive ? panel.accentInk : panel.legend,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        // Map style, appearance, Signal / + Density and the colour key.
+        LiveLayersKey(layers: layers),
+      ],
+    );
+
+    // What shows of the map between the mode line and the bottom dock:
+    // the map keys and the small things that belong on the map.
+    final window = LayoutBuilder(
+      builder: (context, box) => Stack(
+        key: const ValueKey('live-map-window'),
+        children: [
+          Positioned(
+            left: 8,
+            // Clear of the map keys (LAYERS is labelled until first used).
+            right: 136,
+            top: 4,
+            bottom: 6,
+            // A short window (a small phone at large text): the column
+            // scrolls instead of running off the top.
+            child: _BottomUp(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // One checklist in the app (the Coverage tab's Get
+                  // started card); Live only points at its current step.
+                  GetStartedPill(
+                      onStartSession: () => _showSessionPanel(context)),
+                  // The map is narrowed to one node (Pro filter).
+                  if (filter != null) ...[
+                    NetworkFilterChip(
+                      label: networkNodeLabel(filter, _nodeOf(filter)),
+                      onClear: () => ref
+                          .read(networkFilterProvider(network!.coverageMapId)
+                              .notifier)
+                          .state = null,
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  if (showKey) ...[
+                    LiveMapKeyChip(layers: layers),
+                    const SizedBox(height: 4),
+                  ],
+                  // The OSM tile policy wants the credit visible.
+                  const MapCreditChip(),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+              right: 12, top: 4, bottom: 10, child: _BottomUp(child: mapKeys)),
+          // The one alert slot, right under the mode line. It floats over
+          // the map (the map never jumps when an alert comes or goes) and
+          // scrolls where the window is short.
+          if (hasAlert)
+            Positioned(
+              top: 6,
+              left: 12,
+              right: 12,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxHeight: (box.maxHeight - 12).clamp(0, double.infinity)),
+                child: const SingleChildScrollView(child: LiveAlertSlot()),
+              ),
+            ),
+        ],
+      ),
+    );
 
     final scaffold = Scaffold(
       body: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: const LatLng(
-                AppConstants.defaultMapLat,
-                AppConstants.defaultMapLon,
-              ),
-              initialZoom: AppConstants.defaultMapZoom,
-              // Every gesture, twist included, even while heading up: a
-              // twist then takes the rotation over (see _mapEvents). The
-              // gesture race makes a two-finger gesture either a zoom or a
-              // twist (20° before it counts), so a pinch zoom never turns
-              // the map a few degrees and never counts as a twist.
-              interactionOptions: const InteractionOptions(
-                flags: InteractiveFlag.all,
-                enableMultiFingerGestureRace: true,
-              ),
-              // A pan or pinch by the user stops the map following them
-              // (and pauses heading up) until they tap the locate button,
-              // or (while recording) until they leave the map alone for a
-              // while.
-              onTap: (tap, p) => network != null
-                  ? showNetworkLiveCellAt(
-                      context, ref, network.coverageMapId, p)
-                  : _showPingAt(tap.relative),
-              onPositionChanged: (_, hasGesture) {
-                if (!hasGesture) return;
-                _setFollow(false);
-                _resumeFollow?.cancel();
-                if (ref.read(sessionManagerProvider).activeSession != null) {
-                  _resumeFollow = Timer(_resumeFollowAfter, () {
-                    if (!mounted || _follow) return;
-                    _setFollow(true);
-                    final p = _myPos;
-                    if (p != null) {
-                      _mapController.move(LatLng(p.latitude, p.longitude),
-                          _mapController.camera.zoom);
-                    }
-                  });
-                }
-              },
-            ),
+          Positioned.fill(child: map),
+          Column(
             children: [
-              // Dimmed (tiles only): the dots and the blue dot stay bright.
-              const BaseMapLayers(dim: true),
-              if (network != null)
-                NetworkLiveLayers(mapId: network.coverageMapId)
-              else
-                CircleLayer(circles: _signalDots),
-              const RelayPinsLayer(), // test mesh relays
-              CircleLayer(circles: _myLocation),
+              const LiveModeLine(),
+              Expanded(child: window),
+              SafeArea(
+                top: false,
+                child: LiveBottomDock(
+                  mode: mode,
+                  recording: recording,
+                  onBase: linkReady && onBase,
+                  wide: wideDock,
+                  onStart: () => _showSessionPanel(context, toggle: true),
+                  onDetails: () => _showDetails(context),
+                ),
+              ),
             ],
           ),
-          // Soft fade behind the status bar so the clock stays readable
-          // over bright map tiles.
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: MediaQuery.of(context).padding.top + 24,
-            child: const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x99000000), Color(0x00000000)],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        // Left column: pill, then the base status right
-                        // under it (not under the tall readout), then any
-                        // setup warning. Shrinks (name ellipsized) to leave
-                        // room for the signal readout.
-                        Flexible(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const ConnectionBanner(),
-                              if (network != null) ...[
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: NetworkNodesHeardReadout(
-                                      session: network),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: NetworkLiveControls(
-                                      mapId: network.coverageMapId),
-                                ),
-                              ] else ...[
-                                // Whether the base is being heard, large and
-                                // colour-coded.
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 6),
-                                  child: BaseStatusBar(),
-                                ),
-                                // Base and mobile set up differently: flag it
-                                // here, where it would otherwise just look
-                                // like no signal.
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: SetupMismatchBanner(
-                                    onFix: () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                const RadioSetupScreen())),
-                                  ),
-                                ),
-                                // The base refuses the mobile's pings (an
-                                // old key): said here, not left as a run
-                                // of lost pings.
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: StaleKeyBanner(
-                                    onFix: () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                const RadioSetupScreen())),
-                                  ),
-                                ),
-                                // A radio other than the base heard on the
-                                // test channel mid-session (a second base
-                                // left on): caught here, not in Compare.
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 6),
-                                  child: OtherRadioBanner(),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        // Connected to the base itself: there is no signal
-                        // to read out (the base is the sender), so its
-                        // beacon controls take the readout's place.
-                        if (network != null)
-                          const SizedBox.shrink()
-                        else if (linkReady && onBase)
-                          ConstrainedBox(
-                            // Narrow enough that the pill and base status
-                            // on the left keep their one-line layout.
-                            constraints: BoxConstraints(
-                                maxWidth:
-                                    MediaQuery.sizeOf(context).width * 0.46),
-                            child: const BaseBeaconBanner(),
-                          )
-                        else if (linkReady && !_chartsOpen)
-                          // The readout's own label carries the numbers;
-                          // this adds the button and what a tap does.
-                          MergeSemantics(
-                              child: Semantics(
-                            button: true,
-                            hint: 'Opens live charts',
-                            child: GestureDetector(
-                              onTap: () => setState(() => _chartsOpen = true),
-                              // Capped and shrunk at large text sizes, so
-                              // the base status on the left keeps whole
-                              // words ("Hearin/g" at 1.3x).
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                    minHeight: 44,
-                                    maxWidth: MediaQuery.sizeOf(context).width *
-                                        0.48),
-                                child: const FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.topRight,
-                                  child: SignalDisplay(),
-                                ),
-                              ),
-                            ),
-                          )),
-                      ],
-                    ),
-                    // The base logger stopped answering mid-walk: pings
-                    // are back to one-way round trips.
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: LoggerStoppedBanner(),
-                    ),
-                    // The base travelling with the phone (left in the car,
-                    // then driven off): offer to stop and trim. Full width
-                    // so its three buttons fit.
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: RideAlongBanner(onTrimmed: _reloadDots),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          // The Get started pointer, above the Session button and left of
-          // the locate / compass / map style column (16 FAB margin + a
-          // 56 button + a gap), so it never runs under them.
-          Positioned(
-            left: 12,
-            right: 84,
-            bottom: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 104),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // One checklist in the app (the Coverage tab's Get
-                    // started card); Live only points at its current step.
-                    GetStartedPill(
-                      onStartSession: () => _showSessionPanel(context),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          // Bottom-left cluster: colour key sitting on the tile credit (the
-          // OSM tile policy wants the credit visible), level with the
-          // Session button on the right.
-          Positioned(
-            left: 8,
-            bottom: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width - 200),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (network != null) ...[
-                        const NetworkLegend(),
-                        const SizedBox(height: 4),
-                      ] else if (_signalDots.isNotEmpty && _legendOn) ...[
-                        SignalLegend(showRelayedNote: _hasRelayedDot),
-                        const SizedBox(height: 4),
-                      ],
-                      const MapCreditChip(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          // Tapping the readout expands it into live charts over the top
-          // half of the screen, growing from the top-right corner.
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 250),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) => ScaleTransition(
-                  alignment: Alignment.topRight,
-                  scale: animation,
-                  child: FadeTransition(opacity: animation, child: child),
-                ),
-                child: _chartsOpen
-                    ? Padding(
-                        key: const ValueKey('charts'),
-                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                        child: SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.5,
-                          child: SignalChartsPanel(
-                            onClose: () => setState(() => _chartsOpen = false),
-                          ),
-                        ),
-                      )
-                    : const SizedBox.shrink(key: ValueKey('none')),
-              ),
-            ),
-          ),
         ],
       ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          // Test mesh: "I'm at this relay", "Trace route now".
-          const TestMeshFabs(),
-          // Recentre on the phone and follow it again.
-          if (_myPos != null)
-            FloatingActionButton.small(
-              heroTag: 'locate',
-              tooltip: _follow
-                  ? 'Following you'
-                  : _headingWanted
-                      ? 'Center on me and turn with you'
-                      : 'Center on me',
-              backgroundColor: _follow
-                  ? null
-                  : Theme.of(context).colorScheme.surfaceContainerHigh,
-              foregroundColor:
-                  _follow ? null : Theme.of(context).colorScheme.onSurface,
-              onPressed: _recenter,
-              child:
-                  Icon(_follow ? Icons.my_location : Icons.location_searching),
-            ),
-          const SizedBox(height: 8),
-          // Compass: the needle points north however the map is turned.
-          // Paused heading up (after a pan) shows an orange ring and a
-          // pause badge, so the map turning again later is no surprise.
-          Semantics(
-            toggled: _headingActive,
-            child: FloatingActionButton.small(
-              key: const ValueKey('compass'),
-              heroTag: 'compass',
-              tooltip: _compassTooltip,
-              backgroundColor: _headingActive
-                  ? null
-                  : Theme.of(context).colorScheme.surfaceContainerHigh,
-              foregroundColor: _headingActive
-                  ? null
-                  : Theme.of(context).colorScheme.onSurface,
-              shape: _headingPaused
-                  ? CircleBorder(
-                      side: BorderSide(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: 2))
-                  : null,
-              onPressed: _onCompassTap,
-              child: Badge(
-                key: const ValueKey('compass-paused'),
-                isLabelVisible: _headingPaused,
-                backgroundColor: Theme.of(context).colorScheme.primary,
-                offset: const Offset(6, -6),
-                label: Icon(Icons.pause,
-                    size: 10, color: Theme.of(context).colorScheme.onPrimary),
-                child: Transform.rotate(
-                  angle: _rotation * math.pi / 180,
-                  child: Icon(_headingActive
-                      ? Icons.navigation
-                      : Icons.navigation_outlined),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Map style (only when terrain tiles are hosted), labelled
-          // "Layers" until first opened.
-          const MapStyleButton(labelUntilOpened: true),
-          const SizedBox(height: 8),
-          // The pill at the top is the connect control, so only Session
-          // lives here and the bottom-left stays free for the credit.
-          FloatingActionButton.extended(
-            heroTag: 'session',
-            onPressed: () => _showSessionPanel(context, toggle: true),
-            icon: const Icon(Icons.radio_button_checked),
-            label: const Text('Session'),
-            tooltip: 'Start or end a recording session',
-          ),
-        ],
-      ),
-    ); // No app bar here, so nothing else picks the status bar icons: keep
-    // them light over the dark fade at the top (Android otherwise draws
-    // dark icons on it in light mode). Status bar only; the navigation bar
-    // keeps the theme's.
+    );
+    // No app bar here, so nothing else picks the status bar icons: they
+    // sit on the mode line's panel face.
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Color(0x00000000),
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
+      value: SystemUiOverlayStyle(
+        statusBarColor: const Color(0x00000000),
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
       ),
       child: _withDockedPanel(context, scaffold),
     );
+  }
+
+  String get _locateLabel => _follow
+      ? 'Following you'
+      : _headingWanted
+          ? 'Center on me and turn with you'
+          : 'Center on me';
+
+  Node? _nodeOf(int nodeNum) {
+    for (final n in ref.read(nodesProvider).valueOrNull ?? const <Node>[]) {
+      if (n.nodeId == nodeNum) return n;
+    }
+    return null;
+  }
+
+  /// DETAILS (and a tap on the living element): the details sheet on a
+  /// phone; on a wide window the panel docks beside or under the map.
+  void _showDetails(BuildContext context, {LiveDetailsFocus? focus}) {
+    if (WindowClass.of(context).isWide) {
+      setState(() {
+        _panelDocked = !_panelDocked;
+        _dockFocus = focus;
+      });
+      return;
+    }
+    LiveDetailsSheet.show(context, focus: focus);
   }
 
   /// [map] alone (phones, and wide windows without room for a side
@@ -892,8 +777,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final keyed = KeyedSubtree(key: _mapKey, child: map);
     final cls = WindowClass.of(context);
     if (!_panelDocked || !cls.isWide) return keyed;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final c = PanelColors.of(context);
     final beside = cls.hasSidePanel;
 
     // The map's overlays size themselves from MediaQuery (the readout is
@@ -913,11 +797,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         child: keyed,
       ),
     );
+    // Idle: the start panel; recording: the details (the same content as
+    // the phone's details sheet).
+    void close() => setState(() => _panelDocked = false);
+    final recording = ref.watch(activeSessionProvider).valueOrNull != null;
     final panel = Material(
       type: MaterialType.transparency,
-      child: SessionPanel(
-        onClose: () => setState(() => _panelDocked = false),
-      ),
+      child: recording
+          ? LiveDetailsContent(onClose: close, focus: _dockFocus)
+          : SessionPanel(onClose: close),
     );
 
     if (!beside) {
@@ -934,8 +822,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           DecoratedBox(
             key: const ValueKey('session-panel-docked'),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              border: Border(top: BorderSide(color: colors.outlineVariant)),
+              color: c.face,
+              border: Border(top: BorderSide(color: c.edge, width: 2)),
             ),
             child: SizedBox(
               height: height,
@@ -953,8 +841,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         DecoratedBox(
           key: const ValueKey('session-panel-docked'),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            border: Border(left: BorderSide(color: colors.outlineVariant)),
+            color: c.face,
+            border: Border(left: BorderSide(color: c.edge, width: 2)),
           ),
           child: SizedBox(
             width: _dockedPanelWidth,
@@ -1007,6 +895,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ),
     );
   }
+}
+
+/// [child] at the bottom of the space it is given, scrolling (from the
+/// bottom) when that space is too short for it.
+class _BottomUp extends StatelessWidget {
+  const _BottomUp({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.bottomRight,
+        child: SingleChildScrollView(reverse: true, child: child),
+      );
 }
 
 /// The dark fade behind the status bar, so its light icons stay readable.

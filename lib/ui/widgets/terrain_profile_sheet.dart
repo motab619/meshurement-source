@@ -17,6 +17,8 @@ import '../../services/terrain/terrain_settings.dart';
 import '../theme/app_theme.dart';
 import 'terrain_profile_chart.dart';
 import '../../utils/user_errors.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 /// A measured reading (for "measured -104 dBm here").
 class ProfileReading {
@@ -56,6 +58,7 @@ Future<void> showTerrainProfileSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: PanelColors.of(context).face,
     builder: (_) => TerrainProfileSheet(
       base: base,
       target: target,
@@ -146,12 +149,14 @@ class _TerrainProfileSheetState extends ConsumerState<TerrainProfileSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = theme.status;
+    final c = PanelColors.of(context);
     final distance = greatCircleDistanceM(widget.base, widget.target);
     final profile = _profile;
     final verdict = profile == null ? null : LosVerdictRules.evaluate(profile);
     final prediction = PathLossModel(frequencyMHz: _freq)
         .predict(distanceM: distance, profile: profile);
     final measured = nearestReading(widget.target, widget.readings);
+    final ready = !_loading && _error == null;
 
     final verdictColor = switch (verdict?.kind) {
       LosKind.clear => status.ok,
@@ -159,109 +164,102 @@ class _TerrainProfileSheetState extends ConsumerState<TerrainProfileSheet> {
       LosKind.blocked => status.danger,
       null => status.muted,
     };
-    final verdictIcon = switch (verdict?.kind) {
-      LosKind.clear => Icons.check_circle,
-      LosKind.partial => Icons.warning_amber_rounded,
-      LosKind.blocked => Icons.block,
-      null => Icons.terrain,
-    };
+    final (distValue, distUnit) = _distParts(distance);
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Line of sight to here', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            if (_loading)
-              const SizedBox(
-                height: 190,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 12),
-                      Text('Fetching terrain…'),
-                    ],
-                  ),
-                ),
-              )
-            else if (_error != null)
-              SizedBox(
-                height: 120,
-                child: Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.cloud_off),
-                      const SizedBox(width: 8),
-                      Flexible(child: Text(_error!)),
-                    ],
-                  ),
-                ),
-              )
-            else ...[
-              TerrainProfileChart(
-                profile: profile,
-                baseHeightM: _settings.baseHeightM,
-                mobileHeightM: _settings.mobileHeightM,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return PanelSheetBody(
+      title: 'Line of sight',
+      right: 'Modelled',
+      children: [
+        if (_loading)
+          SizedBox(
+            height: 190,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(verdictIcon, color: verdictColor),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      verdict!.text,
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(color: verdictColor),
-                    ),
-                  ),
+                  CircularProgressIndicator(color: c.display),
+                  const SizedBox(height: 12),
+                  Text('Fetching terrain…', style: PanelText.body(context)),
                 ],
               ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              [
-                'Distance ${_dist(distance)}',
-                if (!_loading && _error == null)
-                  'predicted loss ≈ ${prediction.totalLossDb.round()} dB'
-                      '${prediction.diffractionDb > 0.5 ? ' (incl. ${prediction.diffractionDb.round()} dB terrain)' : ''}'
-                      ' → ${prediction.rssiDbm.round()} dBm (uncalibrated)',
-              ].join(' · '),
-              style: theme.textTheme.bodyMedium,
             ),
-            if (measured != null)
+          )
+        else if (_error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: PanelNote(
+                kind: PanelNoteKind.caution,
+                title: 'No profile',
+                text: _error!),
+          )
+        else ...[
+          TerrainProfileChart(
+            profile: profile,
+            baseHeightM: _settings.baseHeightM,
+            mobileHeightM: _settings.mobileHeightM,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 3),
+                child: KeyLed(on: true, color: verdictColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Text(
-                  measured.rssi != null
-                      ? 'measured ${measured.rssi} dBm here'
-                      : 'measured SNR ${measured.snr!.toStringAsFixed(1)} dB here',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  verdict!.text,
+                  style: PanelText.legend(context,
+                      size: 14.5, color: verdictColor),
                 ),
               ),
-            const SizedBox(height: 4),
-            Text(
-              'Antennas ${_settings.baseHeightM.toStringAsFixed(1)} m (base) '
-              'and ${_settings.mobileHeightM.toStringAsFixed(1)} m (you) above '
-              'ground · ${_freq.round()} MHz · modelled from public terrain '
-              'data, not measured',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        ReadoutGrid(
+          minTileWidth: 90,
+          tiles: [
+            ReadoutTile(label: 'Distance', value: distValue, unit: distUnit),
+            if (ready) ...[
+              ReadoutTile(
+                  label: 'Predicted loss',
+                  value: '${prediction.totalLossDb.round()}',
+                  unit: 'dB'),
+              ReadoutTile(
+                  label: 'Predicted RSSI',
+                  value: '${prediction.rssiDbm.round()}',
+                  unit: 'dBm'),
+            ],
+            if (measured != null)
+              ReadoutTile(
+                label: 'Measured here',
+                value: measured.rssi != null
+                    ? '${measured.rssi}'
+                    : measured.snr!.toStringAsFixed(1),
+                unit: measured.rssi != null ? 'dBm' : 'dB SNR',
+                lcd: true,
+              ),
           ],
         ),
-      ),
+        const SizedBox(height: 10),
+        Text(
+          [
+            if (ready && prediction.diffractionDb > 0.5)
+              'Loss includes ${prediction.diffractionDb.round()} dB of '
+                  'terrain; uncalibrated.',
+            'Antennas ${_settings.baseHeightM.toStringAsFixed(1)} m (base) '
+                'and ${_settings.mobileHeightM.toStringAsFixed(1)} m (you) '
+                'above ground · ${_freq.round()} MHz · from public terrain '
+                'data, not measured.',
+          ].join(' '),
+          style: PanelText.body(context, color: c.muted).copyWith(fontSize: 12),
+        ),
+      ],
     );
   }
 
-  static String _dist(double m) =>
-      m >= 1000 ? '${(m / 1000).toStringAsFixed(2)} km' : '${m.round()} m';
+  static (String, String) _distParts(double m) =>
+      m >= 1000 ? ((m / 1000).toStringAsFixed(2), 'km') : ('${m.round()}', 'm');
 }

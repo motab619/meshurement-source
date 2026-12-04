@@ -232,9 +232,12 @@ ReceivedPacket? packetFromRxLog(
       case MeshCorePayloadType.txtMsg:
       case MeshCorePayloadType.path:
         // dest_hash(1), src_hash(1), MAC + ciphertext (Mesh.cpp:130-136).
-        if (p.payload.length >= 2) {
-          return nodeByPrefix([p.payload[1]]) ?? 0;
-        }
+        // One byte names 1 node in 256: matching it to the one *known*
+        // node with that first byte credited strangers' messages to it
+        // (drive of 2026-11-30: 12 packets 3 to 7.6 km out, some at
+        // 14 dB, "from" Relay One, whose key starts 0x2A). The sender stays
+        // unknown, so PacketProcessor skips the packet like any other
+        // without a sender.
         return 0;
       case MeshCorePayloadType.advert:
         if (p.payload.length >= MeshCoreLimits.pubKeySize) {
@@ -244,6 +247,24 @@ ReceivedPacket? packetFromRxLog(
       default:
         return 0;
     }
+  }
+
+  // A repeater answering a discovery request (ours or anyone's): zero-hop
+  // CONTROL `[0x90 | type][snr×4 it heard the request at][tag u32][key:
+  // 8 or 32 B]` (repeater MyMesh.cpp:806-815). Its sender is in the key,
+  // so it is a direct packet from that repeater, with both directions.
+  final discover = discoverAnswerFrom(p);
+  if (discover != null) {
+    return ReceivedPacket(
+      from: discover.nodeNum,
+      packetId: meshCorePacketId(p),
+      type: PacketType.discover,
+      snr: log.snr,
+      rssi: unwrapRssi(log.rssi),
+      routeDirect: true,
+      uplinkSnr: discover.heardUsSnr,
+      rxTime: now,
+    );
   }
 
   if (type == MeshCorePayloadType.trace) {
@@ -303,3 +324,37 @@ String packetTypeFor(int payloadType) => switch (payloadType) {
       MeshCorePayloadType.ack => PacketType.ack,
       _ => PacketType.raw,
     };
+
+/// A node discovery answer (docs/design/meshcore.md §11).
+class MeshCoreDiscoverAnswer {
+  /// The answering node's number (first 4 bytes of its key).
+  final int nodeNum;
+
+  /// [MeshCoreAdvType] of the answering node.
+  final int nodeType;
+
+  /// SNR (dB) the node heard the request at.
+  final double heardUsSnr;
+
+  /// The request's tag, echoed.
+  final int tag;
+
+  const MeshCoreDiscoverAnswer(
+      this.nodeNum, this.nodeType, this.heardUsSnr, this.tag);
+}
+
+/// [p] as a discovery answer: a zero-hop (direct, empty path) CONTROL
+/// packet whose first byte is NODE_DISCOVER_RESP and that carries at
+/// least the 8-byte key prefix. Null for anything else (a request, a
+/// forwarded or short packet).
+MeshCoreDiscoverAnswer? discoverAnswerFrom(MeshCoreRawPacket p) {
+  if (p.payloadType != MeshCorePayloadType.control) return null;
+  if (p.isFlood || p.hops != 0) return null;
+  final b = p.payload;
+  if (b.length < 6 + 8) return null;
+  if (b[0] & 0xF0 != MeshCoreDiscover.response) return null;
+  final snr = b[1] >= 128 ? b[1] - 256 : b[1];
+  final tag = ByteData.sublistView(b).getUint32(2, Endian.little);
+  return MeshCoreDiscoverAnswer(
+      meshCoreNodeNum(b.sublist(6, 10)), b[0] & 0x0F, snr / 4, tag);
+}

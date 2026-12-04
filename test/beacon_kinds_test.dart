@@ -885,7 +885,7 @@ void main() {
       expect(e.sourceKind, SourceKind.passive);
       expect(e.seq, isNull);
       expect(e.baseChannelUtil, isNull);
-      expect(db.schemaVersion, 17);
+      expect(db.schemaVersion, 18);
     });
   });
 

@@ -6,11 +6,14 @@
 // Test mesh T2: a session records its relays, which were heard, and where
 // each stood (own GPS, or "I'm at this relay").
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
+import 'package:mesh_analyzer/services/second_node.dart';
 import 'package:mesh_analyzer/services/session_relay_tracker.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -146,5 +149,41 @@ void main() {
         .firstWhere((r) => r.nodeNum == roof);
     expect(r.positionSource, 'pin');
     expect(again.relays, hasLength(2));
+  });
+
+  group('two active sessions (two-node Survey, field log 2026-11-27)', () {
+    test('the tracker follows the main session, never the second node\'s',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      await tracker.stop();
+      final errors = <Object>[];
+      final t = SessionRelayTracker(
+          db: db, radio: radio, roles: roles, clock: () => now, prefs: prefs);
+      addTearDown(t.stop);
+      await runZonedGuarded(() async {
+        t.start();
+        final main = await db.createSession(coverageMapId: mapId);
+        await prefs.setInt(AppConstants.prefActiveSessionId, main);
+        final second = await db.createSession(coverageMapId: mapId);
+        await prefs.setInt(SecondNode.sessionPrefKey, second);
+        for (var i = 0; i < 5; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await t.idle;
+        }
+        expect(t.sessionId, main);
+        expect(await db.getSessionRelays(second), isEmpty);
+
+        // The main session ends first; the second node's follows a moment
+        // later. It never becomes the tracked session.
+        await db.endSession(main);
+        for (var i = 0; i < 5; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await t.idle;
+        }
+        expect(t.sessionId, isNull);
+        expect(await db.getSessionRelays(second), isEmpty);
+      }, (e, _) => errors.add(e));
+      expect(errors, isEmpty);
+    });
   });
 }

@@ -13,6 +13,7 @@ import '../../data/radio/ble/radio_scanner.dart';
 import '../../data/radio/ble/radio_services.dart';
 import '../../data/radio/mesh_radio.dart';
 import '../../data/radio/meshcore/meshcore_presets.dart';
+import '../../data/radio/meshcore/meshcore_radio.dart';
 import '../../data/radio/meshtastic/meshtastic_presets.dart';
 import '../../data/radio/meshtastic/meshtastic_radio.dart';
 import '../../data/radio/switchable_radio.dart';
@@ -36,6 +37,7 @@ import '../widgets/info_button.dart';
 import '../widgets/radio_backups_section.dart';
 import '../widgets/protocol_tag.dart';
 import '../widgets/radio_firmware_line.dart';
+import '../widgets/meshcore_region_dialog.dart';
 import '../widgets/region_dialog.dart';
 import '../widgets/role_chip.dart';
 import '../widgets/setup_mismatch_banner.dart';
@@ -45,6 +47,8 @@ import 'test_mesh_put_back_screen.dart';
 import '../widgets/pro_tag.dart';
 import 'remote_base_change_screen.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 
 /// Puts the mobile and base radios on the private test channel with a
 /// chosen modem preset (Meshtastic), or on a private test frequency with a
@@ -367,8 +371,30 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   static double _radioMHz(MeshRadio radio) =>
       radio.radioSettings?.frequencyMHz ?? radio.regionFrequencyMHz;
 
-  /// The band the radio is built for (915 until known).
+  /// A MeshCore node still on the firmware's own 869.618 MHz (new or
+  /// factory reset): no region chosen yet.
+  /// Read from the neutral settings, like [MeshCoreRadio.onFactoryRadioDefault].
+  static bool _mcFactory(MeshRadio radio) {
+    if (radio.protocol != RadioProtocol.meshcore) return false;
+    final p = radio.currentPreset;
+    final mhz = _radioMHz(radio);
+    if (p == null || mhz <= 0) return false;
+    return MeshCorePresets.isFirmwareDefault(
+        frequencyKHz: (mhz * 1000).round(),
+        bandwidthHz: (p.bwKHz * 1000).round(),
+        spreadingFactor: p.sf,
+        codingRate: p.cr);
+  }
+
+  /// The band the radio is built for (915 until known). A node on the
+  /// factory setting says nothing about where it is used: the phone's
+  /// country decides (a US node must never be offered 869.495).
   static MeshCoreBand _band(MeshRadio radio) {
+    if (_mcFactory(radio)) {
+      return MeshCoreBand.of(MeshCorePresets.guessFor(
+              WidgetsBinding.instance.platformDispatcher.locale.countryCode)
+          .frequencyMHz);
+    }
     final mhz = _radioMHz(radio);
     return MeshCoreBand.of(mhz > 0 ? mhz : 915);
   }
@@ -398,7 +424,8 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   /// community mesh's, or the one it was set up with), else the band's
   /// usual one.
   static MeshCoreModulation _defaultMcMod(MeshRadio radio) =>
-      _radioMod(radio) ?? _bandDefault(_band(radio));
+      (_mcFactory(radio) ? null : _radioMod(radio)) ??
+      _bandDefault(_band(radio));
 
   /// Prefill the MeshCore controls from the connected radio.
   void _initMeshCore(MeshRadio radio) {
@@ -679,7 +706,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
         '${m.name} (${modulationLabel(m.spreadingFactor, m.bandwidthKHz, m.codingRate)})',
       if (f != null) '${formatFrequencyMHz(f)} MHz',
       if (power != null) '$power dBm',
-    ].join(' · ');
+    ].map(keepTogether).join('\u00A0· ');
     final relay = role == RadioRole.base
         ? ' Relaying (client repeat) is turned on, so the base answers the '
             'mobile\'s link checks.'
@@ -1099,7 +1126,22 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   /// so the setup itself waits for the user to tap again once it's back.
   /// [again]: what to tap once the node is back, named.
   Future<bool> _ensureRegion({required String again}) async {
-    final radio = radioAs<MeshtasticRadio>(ref.read(meshRadioProvider));
+    final live = ref.read(meshRadioProvider);
+    final meshCore = radioAs<MeshCoreRadio>(live);
+    if (meshCore != null) {
+      if (!meshCore.onFactoryRadioDefault) return true;
+      if (await showMeshCoreRegionDialog(context, meshCore, newRadio: true) &&
+          mounted) {
+        setState(() {
+          _error = null;
+          _success = 'Region set. Your node is restarting. Once it has '
+              'reconnected, $again.';
+          _markApplied();
+        });
+      }
+      return false;
+    }
+    final radio = radioAs<MeshtasticRadio>(live);
     if (radio == null || !radio.regionUnset) return true;
     if (await showRegionDialog(context, radio, newRadio: true) && mounted) {
       setState(() {
@@ -1118,11 +1160,13 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     final status = theme.status;
     final p = radio.currentPreset;
     final mhz = _radioMHz(radio);
+    // Each part stays on one line; a narrow screen wraps between parts,
+    // never inside "62.5 kHz" or "22 dBm" (Andy 2026-11-30).
     final settings = [
       if (p != null) modulationLabel(p.sf, p.bwKHz, p.cr),
       if (mhz > 0) '${formatFrequencyMHz(mhz)} MHz',
       if (txPowerLabel(radio.radioSettings?.txPowerDbm) case final tx?) tx,
-    ].join(' · ');
+    ].map(keepTogether).join('\u00A0· ');
     final mod = _radioMod(radio);
     final relays = radio.capabilities.canRelay;
     return [
@@ -1131,18 +1175,53 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
         key: const ValueKey('mc-settings'),
         style: theme.readout.value,
       ),
-      if (mod != null)
+      if (mod != null && !_mcFactory(radio))
         Text('Range setting: ${mod.name}', style: theme.textTheme.bodyMedium),
       RadioFirmwareLine(radio: radio),
-      Text(
-        radio.onPublicChannel
-            ? 'On your community mesh'
-                '${radio.regionName.isEmpty ? '' : ' (${radio.regionName})'}. '
-                'Setup moves it to the private test frequency.'
-            : 'On the private test frequency.',
-        key: const ValueKey('mc-public'),
-        style: TextStyle(color: radio.onPublicChannel ? status.warning : null),
-      ),
+      if (_mcFactory(radio))
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Region: not set (MeshCore\'s factory setting) — pick one '
+                'before setting up',
+                key: const ValueKey('mc-region-unset'),
+                style: TextStyle(color: status.warning),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('mc-set-region'),
+              onPressed: _working || !linkReady
+                  ? null
+                  : () async {
+                      final mc = radioAs<MeshCoreRadio>(radio);
+                      if (mc != null &&
+                          await showMeshCoreRegionDialog(context, mc,
+                              newRadio: true) &&
+                          mounted) {
+                        setState(() {
+                          _error = null;
+                          _success = 'Region set. Your node is restarting '
+                              'and the app reconnects on its own.';
+                          _markApplied();
+                        });
+                      }
+                    },
+              child: const Text('Set region'),
+            ),
+          ],
+        )
+      else
+        Text(
+          radio.onPublicChannel
+              ? 'On your community mesh'
+                  '${radio.regionName.isEmpty ? '' : ' (${radio.regionName})'}. '
+                  'Setup moves it to the private test frequency.'
+              : 'On the private test frequency.',
+          key: const ValueKey('mc-public'),
+          style:
+              TextStyle(color: radio.onPublicChannel ? status.warning : null),
+        ),
       if (role == RadioRole.base && linkReady && relays != null)
         Text(
           relays
@@ -1200,7 +1279,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
           labelText: 'Range setting',
           helperText: 'Longer settings reach further and allow fewer '
               'link checks per minute',
-          helperMaxLines: 2),
+          helperMaxLines: 4),
       selectedItemBuilder: (_) => [
         for (final m in MeshCoreModulations.all)
           Align(
@@ -1255,26 +1334,18 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
       double? f, TextStyle mono, TextStyle? small, ThemeData theme) {
     return [
       // ─── Test frequency: one right answer per band ───
+      // The frequency on its own line with Other… beside it, and what it
+      // is on the line under (Andy 2026-11-30: the one-line version wrapped
+      // mid-phrase on a phone).
+      Text('Test frequency', style: small),
       Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Test frequency', style: small),
-                Text.rich(
-                  TextSpan(children: [
-                    TextSpan(
-                        text: '${formatFrequencyMHz(band.clientRepeatMHz)} MHz',
-                        style: mono),
-                    TextSpan(
-                        text: ' · the relay frequency for ${band.label} radios',
-                        style: small),
-                  ]),
-                  key: const ValueKey('mc-frequency-line'),
-                ),
-              ],
+            child: Text(
+              '${formatFrequencyMHz(band.clientRepeatMHz)} MHz',
+              key: const ValueKey('mc-frequency-line'),
+              style: mono,
             ),
           ),
           if (!_freqOther)
@@ -1286,6 +1357,11 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
             ),
         ],
       ),
+      Text(
+          keepTogether('The relay frequency for ${band.label} radios.',
+              wordsOnly: false),
+          key: const ValueKey('mc-frequency-note'),
+          style: small),
       if (_freqOther) ...[
         const SizedBox(height: 4),
         TextField(
@@ -1298,7 +1374,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
             errorText: _freqError,
             helperText: 'The base relays, and so answers link checks, only '
                 'on 433.000, 869.495 or 918.000 MHz.',
-            helperMaxLines: 2,
+            helperMaxLines: 4,
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -1328,7 +1404,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
                 errorText: _powerError,
                 helperText: 'Up to 22; the radio limits it to what it '
                     'supports. Empty keeps its own.',
-                helperMaxLines: 2,
+                helperMaxLines: 4,
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -1691,24 +1767,46 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   /// The end of Node Setup: what comes next, and a way back to it.
   Widget _doneBlock(ThemeData theme) => Padding(
         key: const ValueKey('setup-finished'),
-        padding: const EdgeInsets.only(top: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Both nodes are set up. Next: make a map and start a session.',
-                style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              key: const ValueKey('setup-done'),
-              onPressed: () {
-                // The Coverage tab, where maps are made.
-                ref.read(mainTabProvider.notifier).state = 1;
-                Navigator.of(context).popUntil((r) => r.isFirst);
-              },
-              icon: const Icon(Icons.check),
-              label: const Text('Done'),
+        padding: const EdgeInsets.only(bottom: 20),
+        child: PanelSurface(
+          headerLeft: 'Node Setup',
+          headerRight: 'Done',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ProcedureList(padded: false, steps: [
+                  ProcedureStep(
+                      number: '1',
+                      label: 'Base node',
+                      status: 'OK',
+                      statusKind: ProcedureStatus.ok),
+                  ProcedureStep(
+                      number: '2',
+                      label: 'Mobile node',
+                      status: 'OK',
+                      statusKind: ProcedureStatus.ok),
+                ]),
+                const SizedBox(height: 12),
+                Text(
+                    'Both nodes are set up. Next: make a map and start a '
+                    'session.',
+                    style: PanelText.body(context).copyWith(fontSize: 14)),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const ValueKey('setup-done'),
+                  onPressed: () {
+                    // The Coverage tab, where maps are made.
+                    ref.read(mainTabProvider.notifier).state = 1;
+                    Navigator.of(context).popUntil((r) => r.isFirst);
+                  },
+                  icon: const Icon(Icons.check),
+                  label: const Text('Done'),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       );
 
@@ -1775,219 +1873,278 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     final matches =
         linkReady && _preset != null && service.mobileMatches(_preset!);
     final theme = Theme.of(context);
-    final status = theme.status;
     // Explanatory text under a control: body size, soft ink.
-    final hint = theme.textTheme.bodyMedium
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final TextStyle hint = PanelText.body(context);
+
+    final c = PanelColors.of(context);
+    final finished = _finished(roles, radio, linkReady);
+    // The progress log as numbered steps: done ones OK, the one under way
+    // lit, the last one FAIL when the job failed.
+    final progress = <Widget>[
+      if (_working && _log.isEmpty && _starting != null)
+        StepLogRow(
+          number: 1,
+          text: _starting!,
+          state: StepLogState.current,
+          textKey: const ValueKey('setup-starting'),
+        ),
+      for (var i = 0; i < _log.length; i++)
+        StepLogRow(
+          number: i + 1,
+          text: _log[i],
+          state: i < _log.length - 1
+              ? StepLogState.done
+              : _working
+                  ? StepLogState.current
+                  : _error != null
+                      ? StepLogState.failed
+                      : StepLogState.done,
+        ),
+      if (_working && _connectingNow)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: KeyedNote(
+              textKey: const ValueKey('setup-pin-hint'),
+              title: 'PIN',
+              text: pinHint),
+        ),
+      if (_working)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: LinearProgressIndicator(),
+        ),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.danger.withValues(alpha: 0.07),
+              border: Border(
+                left: BorderSide(color: c.danger, width: 3),
+                top: BorderSide(color: c.danger),
+                right: BorderSide(color: c.danger),
+                bottom: BorderSide(color: c.danger),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(11, 8, 10, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('FAILED',
+                    style: PanelText.silkscreen(context, color: c.danger)
+                        .copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 2)),
+                const SizedBox(height: 3),
+                Text(_error!,
+                    style: PanelText.body(context, color: c.legend)
+                        .copyWith(fontWeight: FontWeight.w600)),
+                if (_errorDetail != null) ...[
+                  TextButton(
+                    key: const ValueKey('setup-error-details'),
+                    style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 40),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    onPressed: () =>
+                        setState(() => _showErrorDetail = !_showErrorDetail),
+                    child: Text(_showErrorDetail ? 'Hide details' : 'Details'),
+                  ),
+                  if (_showErrorDetail)
+                    SelectableText(
+                      _errorDetail!,
+                      key: const ValueKey('setup-error-detail-text'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                          fontFamily: ReadoutStyles.monoFamily,
+                          fontSize: 11,
+                          color: c.body),
+                    ),
+                ],
+                if (_failedMidway)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      meshCore
+                          ? '${_capitalized(_target)} may be '
+                              'half-configured. Use Backups → Restore or '
+                              'run Node Setup again.'
+                          : '${_capitalized(_target)} may be '
+                              'half-configured. Power-cycle it, then use '
+                              'Backups → Restore or run Node Setup again.',
+                      key: const ValueKey('setup-half-configured'),
+                      style: PanelText.body(context, color: c.fix)
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  )
+                else
+                  ..._nothingChanged(hint),
+                if (_failureNote != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _failureNote!,
+                      key: const ValueKey('setup-failure-note'),
+                      style: PanelText.body(context, color: c.fix)
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      if (_success != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: KeyLed(on: true, color: c.ok),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(_success!,
+                    style: PanelText.body(context, color: c.ok)
+                        .copyWith(fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ),
+    ];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Node Setup')),
-      body: WideColumn(
-        child: ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'You need two nodes: one stays put (the base) and one you '
-                'carry (the mobile). This puts both on a private test channel.',
-                style: theme.textTheme.bodyLarge,
+      body: PanelControlsTheme(
+        child: WideColumn(
+          child: ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Text(
+                  'You need two nodes: one stays put (the base) and one you '
+                  'carry (the mobile). This puts both on a private test '
+                  'channel.',
+                  style: PanelText.body(context).copyWith(fontSize: 14),
+                ),
               ),
-            ),
-            // One node holds an old key for the other: pings would be
-            // refused, so the setup is not done whatever the roles say.
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: StaleKeyBanner(),
-            ),
-            if (!ready) ...[
-              if (settling) ...[
-                // One calm line through the reboot; the log and the success
-                // line (which says the app reconnects on its own) follow
-                // below. No Connect button: the radio comes back by itself,
-                // and a tap here would only get in its way.
-                Text(
-                  'Restarting. Waiting for the node to come back…',
-                  key: const ValueKey('setup-settling'),
-                  style: hint,
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: LinearProgressIndicator(),
-                ),
-              ] else if (linkState == RadioConnectionState.reconnecting ||
-                  linkState == RadioConnectionState.configuring)
-                Text('Waiting for your node to reconnect over Bluetooth…',
-                    style: TextStyle(color: status.warning))
-              else ...[
-                Text(
-                  'Connect to one of your nodes. You choose here whether it '
-                  'is the base or the mobile.',
-                  style: TextStyle(color: status.warning),
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  key: const ValueKey('setup-connect'),
-                  onPressed: () =>
-                      showConnectDialog(context, askAboutBase: false),
-                  icon: const Icon(Icons.bluetooth_searching),
-                  label: const Text('Connect a node'),
-                ),
-              ],
-            ] else ...[
+              // One node holds an old key for the other: pings would be
+              // refused, so the setup is not done whatever the roles say.
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
-                child: SetupMismatchBanner(),
+                child: StaleKeyBanner(),
               ),
-              _whoCard(radio, roles, role, meshCore, linkReady, matches),
-              _settingsCard(
-                  radio, roles, role, meshCore, linkReady, offered, hint),
-              _applyCard(radio, roles, role, meshCore, linkReady, baseStep2,
-                  service, hint),
-              if (_bothSetUp(roles))
-                KeyedSubtree(
-                  key: _relayCardKey,
-                  child: _relayCard(radio, roles, meshCore, linkReady, hint),
-                ),
-            ],
-
-            // ─── Progress ───
-            if (_working && _log.isEmpty && _starting != null) ...[
-              const SizedBox(height: 8),
-              Text('• $_starting', key: const ValueKey('setup-starting')),
-            ],
-            if (_log.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              for (final line in _log) Text('• $line'),
-            ],
-            if (_working && _connectingNow)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(pinHint,
-                    key: const ValueKey('setup-pin-hint'), style: hint),
-              ),
-            if (_working)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: LinearProgressIndicator(),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              if (!ready)
+                _SetupCard(
+                  title: 'Connect',
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.error_outline,
-                            size: 18, color: theme.colorScheme.error),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(_error!,
-                              style: TextStyle(color: theme.colorScheme.error)),
-                        ),
-                      ],
-                    ),
-                    if (_errorDetail != null) ...[
-                      TextButton(
-                        key: const ValueKey('setup-error-details'),
-                        style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                        onPressed: () => setState(
-                            () => _showErrorDetail = !_showErrorDetail),
-                        child:
-                            Text(_showErrorDetail ? 'Hide details' : 'Details'),
+                    if (settling) ...[
+                      // One calm line through the reboot; the log and the
+                      // success line (which says the app reconnects on its
+                      // own) follow below. No Connect button: the radio
+                      // comes back by itself, and a tap here would only get
+                      // in its way.
+                      Text(
+                        'Restarting. Waiting for the node to come back…',
+                        key: const ValueKey('setup-settling'),
+                        style: hint,
                       ),
-                      if (_showErrorDetail)
-                        SelectableText(
-                          _errorDetail!,
-                          key: const ValueKey('setup-error-detail-text'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: ReadoutStyles.monoFamily,
-                              fontSize: 11,
-                              color: theme.colorScheme.onSurfaceVariant),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: LinearProgressIndicator(),
+                      ),
+                    ] else if (linkState == RadioConnectionState.reconnecting ||
+                        linkState == RadioConnectionState.configuring)
+                      Text('Waiting for your node to reconnect over Bluetooth…',
+                          style: PanelText.body(context, color: c.fix))
+                    else ...[
+                      Text(
+                        'Connect to one of your nodes. You choose here whether '
+                        'it is the base or the mobile.',
+                        style: PanelText.body(context, color: c.fix),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        key: const ValueKey('setup-connect'),
+                        onPressed: () =>
+                            showConnectDialog(context, askAboutBase: false),
+                        icon: const Icon(Icons.bluetooth_searching),
+                        label: const Text('Connect a node'),
+                      ),
+                    ],
+                  ],
+                )
+              else ...[
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: SetupMismatchBanner(),
+                ),
+                _whoCard(radio, roles, role, meshCore, linkReady, matches),
+                _settingsCard(
+                    radio, roles, role, meshCore, linkReady, offered, hint),
+                _applyCard(radio, roles, role, meshCore, linkReady, baseStep2,
+                    service, hint),
+                if (_bothSetUp(roles))
+                  KeyedSubtree(
+                    key: _relayCardKey,
+                    child: _relayCard(radio, roles, meshCore, linkReady, hint),
+                  ),
+              ],
+
+              // ─── Progress ───
+              if (progress.isNotEmpty)
+                _SetupCard(
+                  title: _working
+                      ? 'Applying'
+                      : _error != null
+                          ? 'Stopped'
+                          : 'Log',
+                  children: progress,
+                ),
+              if (finished) _doneBlock(theme),
+              // ─── Undo and backups (the backups have their own screen) ───
+              PanelSurface(
+                headerLeft: 'Undo',
+                screws: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RestoreOriginalButton(
+                        key: _putBackKey,
+                        asLink: true,
+                        onlyWhen: _service.isOnTestChannel,
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey('setup-backups'),
+                          onPressed: _showBackups,
+                          icon: const Icon(Icons.save_alt),
+                          label: const Text('Backups…'),
+                        ),
+                      ),
+                      if (_hasTestMesh(roles))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            key: const ValueKey('setup-put-back-mesh'),
+                            onPressed: _working ? null : _openPutBack,
+                            icon: const Icon(Icons.restore),
+                            label: const Text('Put the test mesh back…'),
+                          ),
                         ),
                     ],
-                    if (_failedMidway)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          meshCore
-                              ? '${_capitalized(_target)} may be '
-                                  'half-configured. Use Backups → Restore or '
-                                  'run Node Setup again.'
-                              : '${_capitalized(_target)} may be '
-                                  'half-configured. Power-cycle it, then use '
-                                  'Backups → Restore or run Node Setup again.',
-                          key: const ValueKey('setup-half-configured'),
-                          style: TextStyle(color: status.warning),
-                        ),
-                      )
-                    else
-                      ..._nothingChanged(hint),
-                    if (_failureNote != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          _failureNote!,
-                          key: const ValueKey('setup-failure-note'),
-                          style: TextStyle(
-                              color: status.warning,
-                              fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
-            if (_success != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.check_circle_outline,
-                        size: 18, color: status.ok),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child:
-                          Text(_success!, style: TextStyle(color: status.ok)),
-                    ),
-                  ],
-                ),
-              ),
-            if (_finished(roles, radio, linkReady)) _doneBlock(theme),
-            const SizedBox(height: 16),
-            // ─── Undo and backups (the backups have their own screen) ───
-            RestoreOriginalButton(
-              key: _putBackKey,
-              asLink: true,
-              onlyWhen: _service.isOnTestChannel,
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const ValueKey('setup-backups'),
-                onPressed: _showBackups,
-                icon: const Icon(Icons.save_alt),
-                label: const Text('Backups…'),
-              ),
-            ),
-            if (_hasTestMesh(roles))
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('setup-put-back-mesh'),
-                  onPressed: _working ? null : _openPutBack,
-                  icon: const Icon(Icons.restore),
-                  label: const Text('Put the test mesh back…'),
-                ),
-              ),
-            const SizedBox(height: 24),
-          ],
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
     );
@@ -2001,14 +2158,30 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     final status = theme.status;
     return _SetupCard(
       key: const ValueKey('setup-card-who'),
-      title: 'Who is this node?',
+      title: 'Role',
+      step: 1,
       children: [
+        LcdReadout(
+          big: radio.displayName,
+          lamps: [
+            Lamp(
+                label: 'Link',
+                on: linkReady,
+                semanticValue: linkReady ? 'connected' : 'not connected'),
+            Lamp(
+                label: 'Test ch',
+                on: matches,
+                semanticValue: matches ? 'on the test channel' : 'not yet'),
+          ],
+          semanticLabel: 'Connected: ${radio.displayName}',
+        ),
+        const SizedBox(height: 6),
         Row(
           children: [
             Expanded(
               child: Text('Connected: ${radio.displayName}',
-                  style: theme.textTheme.bodyLarge
-                      ?.copyWith(fontWeight: FontWeight.w600)),
+                  style: PanelText.legend(context, size: 13)
+                      .copyWith(letterSpacing: 0.3)),
             ),
             if (roles.roleOf(radio) != null)
               RoleChip(roles.roleOf(radio)!)
@@ -2022,60 +2195,76 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
             ),
           ],
         ),
-        if (meshCore)
-          ..._meshCoreState(radio, role, linkReady)
-        else ...[
-          Text('Range setting: '
-              '${radio.currentPreset?.displayName ?? 'unknown'}'),
-          RadioFirmwareLine(radio: radio),
-          Text(
-            radio.onPublicChannel
-                ? 'Channel: public — not usable for testing'
-                : 'Channel: ${radio.primaryChannelName.isEmpty ? 'unnamed' : radio.primaryChannelName} (private)',
-            style: TextStyle(
-              color: radio.onPublicChannel ? status.warning : null,
-            ),
+        DefaultTextStyle.merge(
+          style: PanelText.body(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (meshCore)
+                ..._meshCoreState(radio, role, linkReady)
+              else ...[
+                Text('Range setting: '
+                    '${radio.currentPreset?.displayName ?? 'unknown'}'),
+                RadioFirmwareLine(radio: radio),
+                Text(
+                  radio.onPublicChannel
+                      ? 'Channel: public — not usable for testing'
+                      : 'Channel: ${radio.primaryChannelName.isEmpty ? 'unnamed' : radio.primaryChannelName} (private)',
+                  style: TextStyle(
+                    color: radio.onPublicChannel ? status.warning : null,
+                  ),
+                ),
+              ],
+              if (matches)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                      meshCore
+                          ? '✓ On the test frequency with this range setting'
+                          : '✓ On the test channel with this preset',
+                      style: TextStyle(color: PanelColors.of(context).ok)),
+                ),
+            ],
           ),
-        ],
-        if (matches)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-                meshCore
-                    ? '✓ On the test frequency with this range setting'
-                    : '✓ On the test channel with this preset',
-                style: TextStyle(color: status.ok)),
-          ),
-        const SizedBox(height: 12),
-        Text('The connected node is my…', style: theme.textTheme.labelLarge),
-        const SizedBox(height: 6),
-        SegmentedButton<RadioRole>(
-          segments: const [
-            ButtonSegment(
-              value: RadioRole.mobile,
-              icon: Icon(Icons.directions_walk),
-              label: FittedBox(
-                  fit: BoxFit.scaleDown, child: Text('Mobile (I carry it)')),
-            ),
-            ButtonSegment(
-              value: RadioRole.base,
-              icon: Icon(Icons.cell_tower),
-              label: FittedBox(
-                  fit: BoxFit.scaleDown, child: Text('Base (stays put)')),
-            ),
-          ],
-          selected: {role},
-          onSelectionChanged: _working
-              ? null
-              : (v) => setState(() {
-                    _chooseRole(v.first);
-                    _results = [];
-                    _scanned = false;
-                  }),
         ),
+        const SizedBox(height: 14),
+        const Silkscreen('The connected node is my'),
+        const SizedBox(height: 10),
+        HardKeyRow(keys: [
+          HardKey(
+            legend: 'F1',
+            title: 'Mobile',
+            description: 'The one you carry, with the phone.',
+            selected: role == RadioRole.mobile,
+            onPressed: _working
+                ? null
+                : () {
+                    // As the segmented control did: the lit key is a no-op.
+                    if (role != RadioRole.mobile) _pickRole(RadioRole.mobile);
+                  },
+          ),
+          HardKey(
+            legend: 'F2',
+            title: 'Base',
+            description: 'Stays in one place while you move.',
+            selected: role == RadioRole.base,
+            onPressed: _working
+                ? null
+                : () {
+                    // As the segmented control did: the lit key is a no-op.
+                    if (role != RadioRole.base) _pickRole(RadioRole.base);
+                  },
+          ),
+        ]),
       ],
     );
   }
+
+  void _pickRole(RadioRole r) => setState(() {
+        _chooseRole(r);
+        _results = [];
+        _scanned = false;
+      });
 
   /// Card 2: region, range setting, beacon (and on MeshCore frequency
   /// and power). One sentence under each control; the rest behind ⓘ.
@@ -2090,6 +2279,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     return _SetupCard(
       key: const ValueKey('setup-card-settings'),
       title: 'Settings',
+      step: 2,
       children: [
         if (meshCore)
           ..._meshCoreControls(radio, hint)
@@ -2108,7 +2298,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
                       helperText:
                           'Slower settings reach further; both nodes must '
                           'match.',
-                      helperMaxLines: 2),
+                      helperMaxLines: 4),
                   items: [
                     for (final p in offered)
                       DropdownMenuItem(value: p, child: Text(_presetLabel(p))),
@@ -2138,7 +2328,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
                   labelText:
                       meshCore ? 'Link check interval' : 'Base beacon interval',
                   helperText: _airtimeLine(),
-                  helperMaxLines: 2,
+                  helperMaxLines: 4,
                 ),
                 items: [
                   for (final s in _intervals)
@@ -2198,24 +2388,51 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
       bool baseStep2,
       RadioProfileService service,
       TextStyle? hint) {
-    final theme = Theme.of(context);
-    final step = theme.textTheme.titleSmall;
+    final step = PanelText.legend(context,
+            size: 14, color: PanelColors.of(context).accentInk)
+        .copyWith(letterSpacing: 0.6);
     final applyDisabled = _working || !linkReady || _mcInvalid;
     return _SetupCard(
       key: const ValueKey('setup-card-apply'),
-      title: 'Apply to the nodes',
+      title: 'Apply',
+      step: 3,
       children: [
-        Text(
-          meshCore
-              ? 'Private channel "${RadioProfileService.channelName}" · '
-                  'test frequency '
-                  '${_mcFrequency == null ? '?' : formatFrequencyMHz(_mcFrequency!)} '
-                  'MHz. Put both nodes side by side while applying.'
-              : 'Private channel "${RadioProfileService.channelName}" · '
-                  'Region ${service.regionName}. Put both nodes side by '
-                  'side while applying.',
-          style: hint,
+        const Silkscreen('To be written'),
+        const SizedBox(height: 8),
+        ReadoutTable(rows: [
+          ('Channel', '${RadioProfileService.channelName} (private)'),
+          if (meshCore) ...[
+            if (_mcMod case final m?) ('Range', m.name),
+            (
+              'Frequency',
+              _mcFrequency == null
+                  ? '?'
+                  : '${formatFrequencyMHz(_mcFrequency!)} MHz'
+            ),
+            if (_mcTxPower case final p?) ('TX power', '$p dBm'),
+          ] else ...[
+            ('Region', service.regionName),
+            if (_preset case final p?) ('Range', p.displayName),
+          ],
+          (
+            meshCore ? 'Link check' : 'Beacon',
+            _beaconSecs == 0
+                ? 'Off'
+                : 'Every ${AppConstants.formatSeconds(_beaconSecs)}'
+          ),
+          ('Names', _rename ? 'Base / mobile' : 'Kept'),
+        ]),
+        const SizedBox(height: 12),
+        Text('Put both nodes side by side while applying.', style: hint),
+        const SizedBox(height: 10),
+        const PanelNote(
+          kind: PanelNoteKind.caution,
+          text: 'Before a node\'s first setup its settings are backed '
+              'up. Applying replaces its channels and radio settings, and '
+              'it may restart. You confirm each node before anything is '
+              'written.',
         ),
+        const SizedBox(height: 4),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           value: _rename,
@@ -2223,9 +2440,9 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
               _working ? null : (v) => setState(() => _rename = v ?? true),
           title: Text(meshCore
               ? 'Name the nodes '
-                  '"${RadioProfileService.radioNames[RadioRole.base]!.$1}" '
+                  '"${keepTogether(RadioProfileService.radioNames[RadioRole.base]!.$1)}" '
                   'and '
-                  '"${RadioProfileService.radioNames[RadioRole.mobile]!.$1}"'
+                  '"${keepTogether(RadioProfileService.radioNames[RadioRole.mobile]!.$1)}"'
               : 'Name the nodes BASE and MOBL on their screens'),
           subtitle: const Text('Their current names are saved in the backup.'),
         ),
@@ -2348,7 +2565,8 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     if (meshCore) {
       return _SetupCard(
         key: const ValueKey('setup-card-relays'),
-        title: 'Relay nodes',
+        title: 'Relays',
+        step: 4,
         children: [
           Text(RadioProfileService.relayMeshCoreMessage,
               key: const ValueKey('relay-meshcore-note'), style: hint),
@@ -2361,7 +2579,8 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
         !ref.read(proEntitlementProvider).canCreate(ProFeature.multipleRelays);
     return _SetupCard(
       key: const ValueKey('setup-card-relays'),
-      title: 'Relay nodes (optional)',
+      title: 'Relays (optional)',
+      step: 4,
       children: [
         Text(
           'A relay is a node you place between the mobile and the base. It '
@@ -2589,26 +2808,29 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   }
 }
 
-/// One of Radio Setup's three cards: a title, then its controls.
+/// One step of Node Setup's procedure: a panel whose header strip says
+/// where in the procedure it is ("NODE SETUP · STEP 1 · ROLE").
 class _SetupCard extends StatelessWidget {
   final String title;
+  final int? step;
   final List<Widget> children;
 
-  const _SetupCard({super.key, required this.title, required this.children});
+  const _SetupCard(
+      {super.key, required this.title, this.step, required this.children});
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ...children,
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: PanelSurface(
+        headerLeft: 'Node Setup',
+        headerRight: step == null ? title : 'Step $step · $title',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
         ),
       ),
     );
@@ -2634,3 +2856,11 @@ String setupErrorDetail(Object error, StackTrace stack, {String? lastStep}) {
     frames,
   ].join('\n');
 }
+
+/// [text] with its spaces made non-breaking, so a line never wraps inside
+/// it ("62.5 kHz", "22 dBm"). With [wordsOnly] false only the spaces inside
+/// numbers with units ("915 MHz") are kept together.
+String keepTogether(String text, {bool wordsOnly = true}) => wordsOnly
+    ? text.replaceAll(' ', '\u00A0')
+    : text.replaceAllMapped(
+        RegExp(r'(\d) (MHz|kHz|dBm|dB|s)\b'), (m) => '${m[1]}\u00A0${m[2]}');

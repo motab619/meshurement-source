@@ -6,6 +6,7 @@
 import 'network_coverage.dart';
 import 'network_density.dart';
 import 'network_grid.dart';
+import 'network_meshes.dart';
 import 'network_paintable.dart';
 import 'network_stops.dart';
 import 'network_types.dart';
@@ -186,13 +187,23 @@ class NetworkMapAnalysis {
         names: names,
       );
     }
+    // The route once per group of drives recorded together (a two-node
+    // Survey: one drive per mesh on the same phone track): covered when
+    // either mesh heard something, its stops and time counted once.
+    final groups = driveRouteGroups(drives);
+    final routeCoverages = [
+      for (final g in groups)
+        g.length == 1
+            ? coverage[g.first.sessionId]!
+            : routeCoverage(mergedRouteDrive(g), paintable: paintable),
+    ];
     final combined = _summary(
-      coverage: RouteCoverage.combine(coverage.values),
+      coverage: RouteCoverage.combine(routeCoverages),
       painted: allPainted,
       moving: allMoving,
       receptions: [for (final d in drives) ...d.receptions],
-      duration: drives.fold(Duration.zero, (sum, d) => sum + d.duration),
-      stops: [for (final d in drives) ...stops[d.sessionId]!],
+      duration: groups.fold(Duration.zero, (sum, g) => sum + g.first.duration),
+      stops: [for (final g in groups) ...stops[g.first.sessionId]!],
       miles: miles,
       names: names,
     );

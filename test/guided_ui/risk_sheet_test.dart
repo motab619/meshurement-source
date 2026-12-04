@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/ui/widgets/guided/risk_sheet.dart';
 
+import 'package:mesh_analyzer/ui/panel/panel.dart' show RecKey;
+
 import 'fakes.dart';
 
 /// A page with one button that opens the sheet and records the choice.
@@ -59,19 +61,18 @@ void main() {
         find.textContaining('tell the base node to switch to'), findsOneWidget);
     expect(find.textContaining('The base restarts to do it.'), findsOneWidget);
     expect(find.textContaining("fix it in Node Setup"), findsOneWidget);
-    expect(find.text('340 m'), findsOneWidget);
+    expect(find.textContaining('The base is 340 m away'), findsOneWidget);
     expect(
-        find.textContaining("saves the base's settings first"), findsOneWidget);
+        find.textContaining("Saves the base's settings first"), findsOneWidget);
     expect(find.text('I can get to the base if I need to'), findsOneWidget);
 
-    FilledButton go() => tester.widget<FilledButton>(find.ancestor(
-        of: find.text('Change base from here'),
-        matching: find.byType(FilledButton)));
+    RecKey go() => tester.widget<RecKey>(find.ancestor(
+        of: find.text('CHANGE BASE FROM HERE'), matching: find.byType(RecKey)));
     expect(go().onPressed, isNull);
     await tester.tap(find.byKey(const ValueKey('risk-check')));
     await tester.pump();
     expect(go().onPressed, isNotNull);
-    await tester.tap(find.text('Change base from here'));
+    await tester.tap(find.text('CHANGE BASE FROM HERE'));
     await tester.pumpAndSettle();
 
     expect(find.text('choice=changeHere'), findsOneWidget);
@@ -85,7 +86,7 @@ void main() {
     await tester.pumpWidget(env.app(const _Host()));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("I'll walk to it instead"));
+    await tester.tap(find.text("I'LL WALK TO IT INSTEAD"));
     await tester.pumpAndSettle();
     expect(find.text('choice=walkInstead'), findsOneWidget);
     expect(env.prefs.getBool(guidedRiskSeenKey), isNull);

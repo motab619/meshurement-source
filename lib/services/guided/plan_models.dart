@@ -794,11 +794,16 @@ class PlanIntentGuess {
   /// Whether the AI helper was used (false: local keywords only).
   final bool fromAi;
 
+  /// False when the text matched no test at all ([intent] is then only a
+  /// placeholder): the Ask screen pre-selects nothing.
+  final bool understood;
+
   const PlanIntentGuess({
     required this.intent,
     required this.confidence,
     this.clarification,
     this.fromAi = false,
+    this.understood = true,
   });
 }
 

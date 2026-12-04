@@ -28,8 +28,8 @@ void main() {
   testWidgets('offers four formats, both scopes and the privacy note',
       (t) async {
     await open(t, sessionId: 5);
-    expect(find.text('This session'), findsOneWidget);
-    expect(find.text('Whole map'), findsOneWidget);
+    expect(find.text('THIS SESSION'), findsOneWidget);
+    expect(find.text('WHOLE MAP'), findsOneWidget);
     expect(find.text('GeoJSON (QGIS, web maps)'), findsOneWidget);
     expect(find.text('KML (Google Earth)'), findsOneWidget);
     expect(find.text('CSV (Meshtastic range test layout)'), findsOneWidget);
@@ -38,7 +38,7 @@ void main() {
 
   testWidgets('map-level dialog has no scope switch', (t) async {
     await open(t);
-    expect(find.text('This session'), findsNothing);
+    expect(find.text('THIS SESSION'), findsNothing);
     expect(find.text(exportPrivacyNote), findsOneWidget);
   });
 }

@@ -26,7 +26,8 @@ import '../../services/base_log/meshlog_file.dart';
 import '../../services/base_logger_providers.dart' show installIdOf;
 import '../../services/pro_entitlement.dart';
 import '../layout/window_class.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../widgets/pro_tag.dart';
 import 'pro_paywall_screen.dart';
 
@@ -174,8 +175,7 @@ class BaseLogList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final logs = ref.watch(baseLogsProvider).valueOrNull;
-    final theme = Theme.of(context);
-    final dim = TextStyle(color: theme.colorScheme.onSurfaceVariant);
+    final dim = PanelText.body(context, color: PanelColors.of(context).muted);
     if (logs == null) return const SizedBox.shrink();
     if (logs.isEmpty) {
       return Padding(
@@ -186,7 +186,13 @@ class BaseLogList extends ConsumerWidget {
     }
     return Column(
       key: const ValueKey('base-log-list'),
-      children: [for (final s in logs) _row(context, ref, s)],
+      children: [
+        for (var i = 0; i < logs.length; i++) ...[
+          if (i > 0)
+            Container(height: 1, color: PanelColors.of(context).hairline),
+          _row(context, ref, logs[i]),
+        ],
+      ],
     );
   }
 
@@ -201,17 +207,26 @@ class BaseLogList extends ConsumerWidget {
       '${s.packets} packets',
       if (s.probes > 0) '${s.probes} pings',
     ].join(' · ');
+    final c = PanelColors.of(context);
     return ListTile(
       key: ValueKey('base-log-${l.id}'),
       contentPadding: EdgeInsets.zero,
-      leading: Icon(l.imported ? Icons.download_done : Icons.cell_tower),
-      title: Text(baseLogNodeName(l)),
-      subtitle: Text([
-        what,
-        if (l.imported) 'imported',
-        if (recording) 'recording',
-        if (l.stopReason != null) l.stopReason!,
-      ].join(' · ')),
+      leading: recording
+          ? Semantics(
+              label: 'Recording',
+              child: KeyLed(on: true, color: c.danger),
+            )
+          : Icon(l.imported ? Icons.download_done : Icons.cell_tower,
+              color: c.silkscreen),
+      title: Text(baseLogNodeName(l), style: panelRowTitle(context)),
+      subtitle: Text(
+          style: PanelText.body(context),
+          [
+            what,
+            if (l.imported) 'imported',
+            if (recording) 'recording',
+            if (l.stopReason != null) l.stopReason!,
+          ].join(' · ')),
       isThreeLine: l.stopReason != null,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Builder(
@@ -274,38 +289,48 @@ class BaseLogsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final pro = ref.watch(isProProvider).valueOrNull ??
         ref.read(proEntitlementProvider).isPro;
     return Scaffold(
       appBar: AppBar(title: const Text('Base logs')),
-      body: WideColumn(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+      body: PanelControlsTheme(
+        child: PanelPage(
           children: [
-            Text(
-              'A base log is what a second device at the base recorded: '
-              'every packet the base node heard, the pings it answered and '
-              'how busy the frequency was. Share it from that device as a '
-              '.meshlog file and import it here: each session it overlaps '
-              'then shows, for every lost ping, whether the base heard it.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              FilledButton.icon(
-                key: const ValueKey('base-log-import'),
-                onPressed: () => importBaseLogFlow(context, ref),
-                icon: const Icon(Icons.file_open_outlined),
-                label: const Text('Import a base log…'),
-              ),
-              if (!pro) ...[
-                const SizedBox(width: 8),
-                const ProTag(),
+            PanelSection(
+              title: 'Base logs',
+              right: 'Import',
+              dividers: false,
+              children: [
+                Gutter(Text(
+                  'A base log is what a second device at the base recorded: '
+                  'every packet the base node heard, the pings it answered '
+                  'and how busy the frequency was. Import its .meshlog file '
+                  'here: each session it overlaps then shows, for every '
+                  'lost ping, whether the base heard it.',
+                  style: PanelText.body(context),
+                )),
+                const SizedBox(height: 14),
+                Gutter(Row(children: [
+                  Flexible(
+                    child: FilledButton.icon(
+                      key: const ValueKey('base-log-import'),
+                      onPressed: () => importBaseLogFlow(context, ref),
+                      icon: const Icon(Icons.file_open_outlined),
+                      label: const Text('Import a base log…'),
+                    ),
+                  ),
+                  if (!pro) ...[
+                    const SizedBox(width: 10),
+                    const ProTag(),
+                  ],
+                ])),
               ],
-            ]),
-            const Divider(height: 24),
-            const BaseLogList(),
+            ),
+            const PanelSection(
+              title: 'On this device',
+              dividers: false,
+              children: [Gutter(BaseLogList())],
+            ),
           ],
         ),
       ),
@@ -356,7 +381,6 @@ class BaseLogReportScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final merge = ref.watch(sessionMergeProvider(session.id));
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Base log report')),
       body: WideColumn(
@@ -374,7 +398,7 @@ class BaseLogReportScreen extends ConsumerWidget {
                     'the .meshlog from the device that logged at the base '
                     '(Settings → Data → Base logs).',
                     key: const ValueKey('base-report-none'),
-                    style: theme.textTheme.bodyMedium,
+                    style: PanelText.body(context),
                   ),
                 )
               : _Report(session: session, m: m),
@@ -391,9 +415,9 @@ class _Report extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dim = theme.textTheme.bodySmall
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final c = PanelColors.of(context);
+    final dim =
+        PanelText.body(context, color: c.muted).copyWith(fontSize: 12.5);
     final from = m.coverFrom!, to = m.coverTo!;
     final sessionMin = m.sessionEnd.difference(m.sessionStart).inMinutes;
     final coverMin = to.difference(from).inMinutes;
@@ -420,81 +444,96 @@ class _Report extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          session.name.isNotEmpty
-              ? session.name
-              : 'Session ${_day(session.startedAt)} ${_hm(session.startedAt)}',
-          style: theme.textTheme.titleMedium,
-        ),
-        Text('Base log: $logs', style: dim),
-        const SizedBox(height: 12),
-        Text(m.sentence,
-            key: const ValueKey('base-report-sentence'),
-            style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
-        Text(cover, key: const ValueKey('base-report-cover')),
-        const Divider(height: 24),
-        Wrap(
-          spacing: 24,
-          runSpacing: 12,
-          children: [
-            _Cell(
-              key: const ValueKey('base-report-heard'),
-              label: 'Base heard it, answer lost',
-              value: '${m.baseHeard}',
-              icon: Icons.adjust,
-            ),
-            _Cell(
-              key: const ValueKey('base-report-never'),
-              label: 'Base never heard it',
-              value: '${m.baseNeverHeard}',
-              icon: Icons.radio_button_unchecked,
-            ),
-            if (m.lostOutside + m.lostUnmatched > 0)
-              _Cell(
-                label: 'Outside the log or can\'t tell',
-                value: '${m.lostOutside + m.lostUnmatched}',
-              ),
-          ],
-        ),
-        if (m.lostUnmatched > 0 && session.protocol == 'meshcore')
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Link checks on MeshCore already carry both directions, so '
-              'the base log can\'t add to them; it shows the frequency.',
-              style: dim,
+        PanelSurface(
+          headerLeft: 'Base log report',
+          headerRight: _day(session.startedAt),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  session.name.isNotEmpty
+                      ? session.name
+                      : 'Session ${_day(session.startedAt)} ${_hm(session.startedAt)}',
+                  style: panelRowTitle(context),
+                ),
+                const SizedBox(height: 2),
+                Text('Base log: $logs', style: dim),
+                const SizedBox(height: 14),
+                Text(m.sentence,
+                    key: const ValueKey('base-report-sentence'),
+                    style: PanelText.legend(context, size: 16)
+                        .copyWith(letterSpacing: 0.3, height: 1.3)),
+                const SizedBox(height: 8),
+                Text(cover,
+                    key: const ValueKey('base-report-cover'),
+                    style: PanelText.body(context)),
+                const SizedBox(height: 16),
+                const Silkscreen('Lost pings'),
+                const SizedBox(height: 10),
+                TileGrid(
+                  children: [
+                    _Cell(
+                      key: const ValueKey('base-report-heard'),
+                      label: 'Base heard it, answer lost',
+                      value: '${m.baseHeard}',
+                    ),
+                    _Cell(
+                      key: const ValueKey('base-report-never'),
+                      label: 'Base never heard it',
+                      value: '${m.baseNeverHeard}',
+                    ),
+                    if (m.lostOutside + m.lostUnmatched > 0)
+                      _Cell(
+                        label: 'Outside the log or can\'t tell',
+                        value: '${m.lostOutside + m.lostUnmatched}',
+                      ),
+                  ],
+                ),
+                if (m.lostUnmatched > 0 && session.protocol == 'meshcore')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Link checks on MeshCore already carry both directions, '
+                      'so the base log can\'t add to them; it shows the '
+                      'frequency.',
+                      style: dim,
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                const Silkscreen('At the base, over that time'),
+                const SizedBox(height: 8),
+                _Line(
+                    key: const ValueKey('base-report-busy'),
+                    label: 'Frequency busy',
+                    value: busy),
+                _Line(
+                    key: const ValueKey('base-report-strangers'),
+                    label: 'Strangers heard',
+                    value: m.strangers == 0
+                        ? 'None: only your own nodes, as far as the logger knew'
+                        : '${m.strangers} node${m.strangers == 1 ? '' : 's'} '
+                            'outside your test mesh'),
+                _Line(
+                    key: const ValueKey('base-report-unreadable'),
+                    label: 'Unreadable',
+                    value: unreadable),
+                if (m.noiseFloorDbm != null)
+                  _Line(
+                      key: const ValueKey('base-report-noise'),
+                      label: 'Noise floor',
+                      value: '${m.noiseFloorDbm} dBm'),
+                const SizedBox(height: 14),
+                const PanelNote(
+                  text: 'Lost pings the base heard show on the map as a '
+                      'hollow dot with a dot in the middle. Your recorded '
+                      'session is unchanged: delete the base log and this '
+                      'report goes with it.',
+                ),
+              ],
             ),
           ),
-        const Divider(height: 24),
-        Text('At the base, over that time', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
-        _Line(
-            key: const ValueKey('base-report-busy'),
-            label: 'Frequency busy',
-            value: busy),
-        _Line(
-            key: const ValueKey('base-report-strangers'),
-            label: 'Strangers heard',
-            value: m.strangers == 0
-                ? 'None: only your own nodes, as far as the logger knew'
-                : '${m.strangers} node${m.strangers == 1 ? '' : 's'} '
-                    'outside your test mesh'),
-        _Line(
-            key: const ValueKey('base-report-unreadable'),
-            label: 'Unreadable',
-            value: unreadable),
-        if (m.noiseFloorDbm != null)
-          _Line(
-              key: const ValueKey('base-report-noise'),
-              label: 'Noise floor',
-              value: '${m.noiseFloorDbm} dBm'),
-        const SizedBox(height: 16),
-        Text(
-          'Lost pings the base heard show on the map as a hollow dot with a '
-          'dot in the middle. Your recorded session is unchanged: delete the '
-          'base log and this report goes with it.',
-          style: dim,
         ),
       ],
     );
@@ -504,29 +543,10 @@ class _Report extends StatelessWidget {
 class _Cell extends StatelessWidget {
   final String label;
   final String value;
-  final IconData? icon;
-  const _Cell({super.key, required this.label, required this.value, this.icon});
+  const _Cell({super.key, required this.label, required this.value});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[
-            Icon(icon, size: 16),
-            const SizedBox(width: 4),
-          ],
-          Text(value, style: theme.readout.value),
-        ]),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => ReadoutTile(label: label, value: value);
 }
 
 class _Line extends StatelessWidget {
@@ -536,17 +556,20 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text.rich(
-          TextSpan(children: [
-            TextSpan(
-                text: '$label: ',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            TextSpan(text: value),
-          ]),
-          style: theme.textTheme.bodyMedium),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label.toUpperCase(),
+              style: PanelText.silkscreen(context)
+                  .copyWith(fontSize: 10.5, letterSpacing: 1.8)),
+          const SizedBox(height: 2),
+          Text(value,
+              style: PanelText.body(context,
+                  color: PanelColors.of(context).legend)),
+        ],
+      ),
     );
   }
 }

@@ -33,7 +33,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(RangeTestDialog), findsOneWidget);
 
-    await tester.tap(find.text('Yes, record'));
+    await tester.tap(find.byKey(const ValueKey('range-test-record')));
     await tester.pumpAndSettle();
     expect(find.byType(RangeTestDialog), findsNothing);
     expect(answer, isTrue);

@@ -72,14 +72,58 @@ extension NetworkQueries on AppDatabase {
   /// Everything [nodeNum] said about itself on the sessions of
   /// [coverageMapId], oldest first.
   Future<List<NodeReadingRow>> nodeReadingsForMap(
-      int coverageMapId, int nodeNum) {
+          int coverageMapId, int nodeNum) =>
+      _nodeReadingsWhere(sessions.coverageMapId.equals(coverageMapId), nodeNum);
+
+  /// Everything [nodeNum] said about itself on any Survey drive, oldest
+  /// first (the all-drives view).
+  Future<List<NodeReadingRow>> nodeReadingsForSurveys(int nodeNum) =>
+      _nodeReadingsWhere(sessions.mode.equals(SessionMode.network), nodeNum);
+
+  Future<List<NodeReadingRow>> _nodeReadingsWhere(
+      Expression<bool> sessionFilter, int nodeNum) {
     final q = select(nodeReadings).join([
       innerJoin(sessions, sessions.id.equalsExp(nodeReadings.sessionId)),
     ])
-      ..where(sessions.coverageMapId.equals(coverageMapId) &
-          nodeReadings.nodeNum.equals(nodeNum))
+      ..where(sessionFilter & nodeReadings.nodeNum.equals(nodeNum))
       ..orderBy([OrderingTerm.asc(nodeReadings.timestamp)]);
     return q.map((row) => row.readTable(nodeReadings)).get();
+  }
+
+  /// Keep the links in a Neighbor Info [report] heard during [sessionId]
+  /// (schema v18), one row per reported neighbour.
+  Future<void> insertNeighborReport(
+      int sessionId, DateTime at, NeighborReport report) {
+    return batch((b) => b.insertAll(neighborReports, [
+          for (final n in report.neighbors)
+            NeighborReportsCompanion.insert(
+              sessionId: sessionId,
+              timestamp: at,
+              reporterNum: report.reporter,
+              neighborNum: n.nodeNum,
+              snr: Value(n.snr),
+            ),
+        ]));
+  }
+
+  /// Every Neighbor Info link reported on the sessions of [coverageMapId],
+  /// oldest first.
+  Stream<List<NeighborReportRow>> watchNeighborReportsForMap(
+          int coverageMapId) =>
+      _watchNeighborReportsWhere(sessions.coverageMapId.equals(coverageMapId));
+
+  /// Every Neighbor Info link reported on any Survey drive, oldest first.
+  Stream<List<NeighborReportRow>> watchSurveyNeighborReports() =>
+      _watchNeighborReportsWhere(sessions.mode.equals(SessionMode.network));
+
+  Stream<List<NeighborReportRow>> _watchNeighborReportsWhere(
+      Expression<bool> sessionFilter) {
+    final q = select(neighborReports).join([
+      innerJoin(sessions, sessions.id.equalsExp(neighborReports.sessionId)),
+    ])
+      ..where(sessionFilter)
+      ..orderBy([OrderingTerm.asc(neighborReports.timestamp)]);
+    return q.map((row) => row.readTable(neighborReports)).watch();
   }
 
   /// Every row a network map's sessions recorded that can be a reception
@@ -91,6 +135,27 @@ extension NetworkQueries on AppDatabase {
   /// The same, once.
   Future<List<PacketEvent>> networkEventsForMap(int coverageMapId) =>
       watchNetworkEventsForMap(coverageMapId).first;
+
+  /// `sessions.id` of every Survey drive (Network Mode session), on any
+  /// map: the all-drives view's set.
+  JoinedSelectStatement<HasResultSet, dynamic> _surveySessionIds() =>
+      selectOnly(sessions)
+        ..addColumns([sessions.id])
+        ..where(sessions.mode.equals(SessionMode.network));
+
+  /// Every Survey drive on every map, oldest first, live.
+  Stream<List<Session>> watchSurveySessions() => (select(sessions)
+        ..where((s) => s.mode.equals(SessionMode.network))
+        ..orderBy([(s) => OrderingTerm.asc(s.startedAt)]))
+      .watch();
+
+  /// [watchNetworkEventsForMap] over every Survey drive on every map.
+  Stream<List<PacketEvent>> watchSurveyEvents() =>
+      watchEventsInSessions(_surveySessionIds(), includeRelayed: true);
+
+  /// Every track point of every Survey drive, oldest first, live.
+  Stream<List<TrackPoint>> watchSurveyTrackPoints() =>
+      _watchTrackPointsIn(_surveySessionIds());
 
   /// Local node ids (`nodes.id`) heard only on Network Mode drives: a
   /// stranger's packet in a network session, never a row of a Base Mode
@@ -118,20 +183,6 @@ extension NetworkQueries on AppDatabase {
             ..where((s) => s.coverageMapId.equals(coverageMapId))
             ..orderBy([(s) => OrderingTerm.asc(s.startedAt)]))
           .get();
-
-  /// Number of distinct senders heard directly (hops 0, over the air) in
-  /// [sessionId], live: the "N nodes heard" readout.
-  Stream<int> watchDirectNodeCount(int sessionId) {
-    final query = customSelect(
-      'SELECT COUNT(DISTINCT from_node_num) AS n FROM packet_events '
-      "WHERE session_id = ? AND direction = '${PacketDirection.rx}' "
-      'AND hop_count = 0 AND via_mqtt = 0 AND from_node_num IS NOT NULL '
-      "AND source_kind NOT IN (${SourceKind.notSamples.map((k) => "'$k'").join(', ')})",
-      variables: [Variable<int>(sessionId)],
-      readsFrom: {packetEvents},
-    );
-    return query.watchSingle().map((r) => r.read<int>('n'));
-  }
 
   /// A session's trace route rows (automatic or "Trace route now"),
   /// oldest first, live.
@@ -189,10 +240,12 @@ extension NetworkQueries on AppDatabase {
       .get();
 
   /// Every track point of a map's sessions, oldest first, live.
-  Stream<List<TrackPoint>> watchTrackPointsForMap(int coverageMapId) {
-    final ids = selectOnly(sessions)
-      ..addColumns([sessions.id])
-      ..where(sessions.coverageMapId.equals(coverageMapId));
+  Stream<List<TrackPoint>> watchTrackPointsForMap(int coverageMapId) =>
+      _watchTrackPointsIn(selectOnly(sessions)
+        ..addColumns([sessions.id])
+        ..where(sessions.coverageMapId.equals(coverageMapId)));
+
+  Stream<List<TrackPoint>> _watchTrackPointsIn(BaseSelectStatement ids) {
     return (select(trackPoints)
           ..where((t) => t.sessionId.isInQuery(ids))
           ..orderBy([(t) => OrderingTerm.asc(t.timestamp)]))

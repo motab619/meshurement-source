@@ -20,6 +20,7 @@ import 'package:mesh_analyzer/services/guided/plan_models.dart';
 import 'package:mesh_analyzer/services/privacy_settings.dart';
 import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
+import 'package:mesh_analyzer/utils/constants.dart' show RangeState;
 
 import '../fakes/fake_mesh_radio.dart';
 import '../pro_entitlement_test.dart' show FakeStore;
@@ -391,6 +392,10 @@ class GuidedEnv {
   Widget app(Widget home,
       {bool pro = true,
       RadioConnectionState link = RadioConnectionState.ready,
+      bool miles = false,
+      RangeState? range,
+      ThemeData? theme,
+      double textScale = 1,
       List<Override> overrides = const []}) {
     final service = ProEntitlement(
         prefs: prefs,
@@ -408,9 +413,25 @@ class GuidedEnv {
         proEntitlementProvider.overrideWithValue(service),
         aiAnalysisAvailableProvider.overrideWithValue(false),
         mapTilesEnabledProvider.overrideWithValue(false),
+        useMilesProvider.overrideWithValue(miles),
+        // The walk display reads the Live map's providers; nothing live.
+        rangeStateProvider.overrideWith((ref) =>
+            range == null ? const Stream.empty() : Stream.value(range)),
+        liveSignalProvider.overrideWith((ref) => const Stream.empty()),
         ...overrides,
       ],
-      child: MaterialApp(theme: AppTheme.dark(), home: home),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: theme ?? AppTheme.dark(),
+        builder: textScale == 1
+            ? null
+            : (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(textScale)),
+                  child: child!,
+                ),
+        home: home,
+      ),
     );
   }
 }

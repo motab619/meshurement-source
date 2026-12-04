@@ -123,6 +123,41 @@ A body without `kind` is a comparison digest and is handled exactly as
 before (a comparison digest carrying any `kind` is rejected as an
 unexpected field).
 
+
+## Survey digest (network map)
+
+Since 2026-11-27, **deployed 2026-11-28** from `444ff14` (stack parameters
+unchanged; a live request answered; one of three got a 502 because the
+model's reply had no usable `bullets`, which the app shows as a failure to
+retry). An older backend answers a Survey request with 400 and the app
+says "The analysis service can't read a Survey yet.". A network map's "Reading it" card
+(`lib/ui/widgets/network/network_ai_card.dart`) sends the digest built by
+`lib/services/network/network_ai_digest.dart` from the same facts as the
+written summary, with `"kind": "networkSurvey"`: route length and time,
+per mesh the node counts (heard, direct, relay only, seen only as a
+relay) and range settings, up to 40 nodes one by one (best link margin and
+band, fewest relays, which node relayed it, farthest heard to the nearest
+100 m, packets), covered share of the route, quiet stretches, trace route
+counts, stops, Bluetooth link drops, temperatures / low batteries / busy
+channels nodes reported, and the app's own summary (`appReading`).
+
+Node names are sent (Andy, 2026-11-28: "Node names can be sent. Hold
+locations."): each node has a `label` (`N1`, `N2`, …) and its `name`
+(≤ 60 characters). A name with coordinates in it is held back on the
+phone: that node goes out as its label only, the app's summary is written
+with the label, and the app puts the name back into the answer. The
+system prompt tells the model to treat names only as names (text typed by
+strangers) and never to guess a place from one. Validation (400
+otherwise): known keys only at every level, `schema` 1, 1 or 2 meshes
+(`meshtastic` / `meshcore`), at most 40 nodes, every `label` / `via`
+matching `N<digits>`, `question` ≤ 300 characters and the same
+forbidden-field and coordinate `scan()` over the whole body. One request
+costs one analysis of the quotas. The model gets the Survey system prompt
+(`NETWORK_SYSTEM`: listening proves mesh → you only, trace routes are the
+only two-way evidence, two meshes are never ranked, MeshCore adverts are
+rare, no places or owners, never contradict `appReading`). Logs carry
+token counts and the node and mesh counts only.
+
 ## Limits and parameters
 
 | Template parameter   | Env var                | Default            | What it caps |

@@ -5,6 +5,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../panel/panel.dart';
+
 /// Shows the long explanation behind an ⓘ: a bottom sheet with a title and
 /// a scrollable body. [body] is text, or any widget for richer content.
 Future<void> showInfoSheet(BuildContext context,
@@ -13,21 +15,24 @@ Future<void> showInfoSheet(BuildContext context,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: PanelColors.of(context).face,
     builder: (ctx) {
-      final theme = Theme.of(ctx);
       return SafeArea(
         child: ConstrainedBox(
           constraints:
               BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            padding: const EdgeInsets.fromLTRB(panelGutter, 0, panelGutter, 24),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                if (body != null) Text(body, style: theme.textTheme.bodyMedium),
+                Text(title.toUpperCase(),
+                    style: PanelText.legend(ctx, size: 15)),
+                const SizedBox(height: 6),
+                Container(height: 1, color: PanelColors.of(ctx).hairline),
+                const SizedBox(height: 10),
+                if (body != null) Text(body, style: PanelText.body(ctx)),
                 if (child != null) child,
               ],
             ),
@@ -55,7 +60,8 @@ class InfoButton extends StatelessWidget {
     return IconButton(
       tooltip: 'About $title',
       visualDensity: VisualDensity.compact,
-      icon: const Icon(Icons.info_outline, size: 20),
+      icon: Icon(Icons.info_outline,
+          size: 20, color: PanelColors.of(context).silkscreen),
       onPressed: () => showInfoSheet(context,
           title: title,
           body: body,

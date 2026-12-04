@@ -11,7 +11,7 @@ import 'network_types.dart';
 ///
 /// Route distance = the sum of steps between consecutive GPS fixes,
 /// skipping fixes with accuracy worse than 50 m. A step is covered when its
-/// midpoint (time and place) is within ±60 s and 500 m of a paintable
+/// midpoint (time and place) is within ±60 s and 250 m of a paintable
 /// reception (the density window, §4 Q2). Unknown stretches are left out
 /// of the percentage and reported on their own:
 /// - radio offline: the step's mid time falls in a link-down span;

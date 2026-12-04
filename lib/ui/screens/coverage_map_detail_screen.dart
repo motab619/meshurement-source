@@ -56,6 +56,11 @@ import '../widgets/ping_dots.dart';
 import '../widgets/field_report/field_report_sheet.dart';
 import '../widgets/guided/tests_section.dart';
 import '../widgets/terrain_profile_sheet.dart';
+import '../widgets/empty_state.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
+import '../panel_screens/coverage/map_headline.dart';
+import '../panel_screens/coverage/session_show_key.dart';
 
 final _sessionsForMapProvider =
     StreamProvider.family<List<Session>, int>((ref, mapId) {
@@ -202,6 +207,10 @@ class _CoverageMapDetailScreenState
   /// ([WindowClass.sidePanel]: wide iPads, Duo unfolded sideways).
   bool _docked = false;
   static const _dockedResultsWidth = 400.0;
+
+  /// Inset of the results' content (the panel gutter, a little less on
+  /// the sheet's full-bleed face).
+  static const _sheetGutter = 16.0;
 
   /// Keeps the map (camera, overlays) when the results move between the
   /// sheet and the column (rotation, Split View resize, fold/unfold).
@@ -371,50 +380,77 @@ class _CoverageMapDetailScreenState
     );
   }
 
+  /// The Estimated coverage layer on or off (menu and the ESTIMATE key).
+  void _toggleEstimated() => setState(() {
+        _estimated = !_estimated;
+        if (!_estimated) _cancelTerrain();
+      });
+
+  /// The terrain-aware estimate on or off, after the terrain opt-in.
+  Future<void> _toggleTerrain(LatLng? base) async {
+    if (_terrainAware) {
+      _cancelTerrain();
+      return;
+    }
+    if (!await ensureTerrainOptIn(context, ref)) return;
+    if (!mounted) return;
+    setState(() => _terrainAware = true);
+    if (base == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Set the base location first: this '
+              'menu → Set base location')));
+    }
+  }
+
   /// "Sessions · Select…" above the list, or the selection bar with Move
   /// and Delete.
   Widget _deleteBar(List<Session> sessions) {
     final picked = _deleting;
+    final c = PanelColors.of(context);
     if (picked == null) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
-        child: Row(
-          children: [
-            Text('Sessions', style: Theme.of(context).textTheme.titleSmall),
-            const Spacer(),
-            TextButton.icon(
-              icon: const Icon(Icons.checklist, size: 18),
-              label: const Text('Select…'),
-              onPressed: () => setState(() => _deleting = {}),
-            ),
-          ],
+        padding: const EdgeInsets.fromLTRB(_sheetGutter, 14, _sheetGutter, 0),
+        child: PanelSectionHeading(
+          'Sessions · ${sessions.length}',
+          trailing: PanelButton(
+            label: 'Select…',
+            color: c.silkscreen,
+            onPressed: () => setState(() => _deleting = {}),
+          ),
         ),
       );
     }
-    final red = Theme.of(context).colorScheme.error;
     final n = picked.isEmpty ? '' : ' ${picked.length}';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(_sheetGutter, 14, _sheetGutter, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Expanded(child: Text('Pick sessions')),
-          TextButton(
-            onPressed: () => setState(() => _deleting = null),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            key: const ValueKey('move-sessions'),
-            onPressed: picked.isEmpty
-                ? null
-                : () => _moveSessions(sessions, picked.toList()),
-            child: Text('Move$n…'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: red),
-            onPressed: picked.isEmpty
-                ? null
-                : () => _deleteSessions(sessions, picked.toList()),
-            child: Text('Delete$n'),
+          const Silkscreen('Pick sessions'),
+          Wrap(
+            spacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              PanelButton(
+                label: 'Cancel',
+                color: c.silkscreen,
+                onPressed: () => setState(() => _deleting = null),
+              ),
+              PanelButton(
+                key: const ValueKey('move-sessions'),
+                label: 'Move$n…',
+                onPressed: picked.isEmpty
+                    ? null
+                    : () => _moveSessions(sessions, picked.toList()),
+              ),
+              PanelButton(
+                label: 'Delete$n',
+                color: c.danger,
+                onPressed: picked.isEmpty
+                    ? null
+                    : () => _deleteSessions(sessions, picked.toList()),
+              ),
+            ],
           ),
         ],
       ),
@@ -761,24 +797,9 @@ class _CoverageMapDetailScreenState
                 case 'baselog':
                   await importBaseLogFlow(this.context, ref);
                 case 'estimated':
-                  setState(() {
-                    _estimated = !_estimated;
-                    if (!_estimated) _cancelTerrain();
-                  });
+                  _toggleEstimated();
                 case 'terrain':
-                  if (_terrainAware) {
-                    _cancelTerrain();
-                  } else {
-                    if (!await ensureTerrainOptIn(this.context, ref)) return;
-                    if (!mounted) return;
-                    setState(() => _terrainAware = true);
-                    if (base == null) {
-                      ScaffoldMessenger.of(this.context)
-                          .showSnackBar(const SnackBar(
-                              content: Text('Set the base location first: this '
-                                  'menu → Set base location')));
-                    }
-                  }
+                  await _toggleTerrain(base);
                 case 'place':
                   setState(() => _placingBase = true);
                 case 'reset':
@@ -852,6 +873,7 @@ class _CoverageMapDetailScreenState
             FlutterMap(
               mapController: _mapController,
               options: MapOptions(
+                interactionOptions: northUpInteraction,
                 initialCenter: points.isNotEmpty
                     ? points.first
                     : const LatLng(
@@ -1065,102 +1087,144 @@ class _CoverageMapDetailScreenState
                   bottom: 24 + (scrollController == null ? 0 : sheetInset)),
               children: [
                 if (!_docked)
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outline,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
+                  const PanelSheetGrip()
+                else
+                  const SizedBox(height: 14),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: SegmentedButton<_Layer>(
-                    segments: [
-                      const ButtonSegment(
-                        value: _Layer.signal,
-                        icon: Icon(Icons.signal_cellular_alt),
-                        // Labels shrink rather than wrap into a
-                        // clipped second line (large text, MeshCore's
-                        // longer "Link checks").
-                        label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text('Signal (base → you)')),
+                  padding: const EdgeInsets.symmetric(horizontal: _sheetGutter),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Silkscreen('Layer'),
+                      const SizedBox(height: 8),
+                      LedKeyGroup(
+                        expand: true,
+                        minKeyWidth: 100,
+                        keys: [
+                          LedKey(
+                            key: const ValueKey('layer-signal'),
+                            label: 'Signal',
+                            sublabel: 'Base → you',
+                            selected: _layer == _Layer.signal,
+                            onPressed: () => setState(() {
+                              _layer = _Layer.signal;
+                              _fitted = false;
+                            }),
+                          ),
+                          // A reply needs both legs: a round trip.
+                          LedKey(
+                            key: const ValueKey('layer-pings'),
+                            label: probeNoun(_probeProtocol,
+                                plural: true, capital: true),
+                            sublabel: 'You ↔ base, round trip',
+                            selected: _layer == _Layer.pings,
+                            onPressed: () => setState(() {
+                              _layer = _Layer.pings;
+                              _fitted = false;
+                            }),
+                          ),
+                        ],
                       ),
-                      ButtonSegment(
-                        value: _Layer.pings,
-                        // A reply needs both legs: a round trip.
-                        icon: const Icon(Icons.sync_alt),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                              '${probeNoun(_probeProtocol, plural: true, capital: true)} (you ↔ base)'),
-                        ),
+                      const SizedBox(height: 8),
+                      LedKeyGroup(
+                        expand: true,
+                        minKeyWidth: 100,
+                        keys: [
+                          LedKey(
+                            key: const ValueKey('layer-estimate'),
+                            label: 'Estimate',
+                            sublabel: 'Not measured',
+                            selected: _estimated && _layer == _Layer.signal,
+                            onPressed: _layer == _Layer.signal
+                                ? _toggleEstimated
+                                : null,
+                          ),
+                          LedKey(
+                            key: const ValueKey('layer-terrain'),
+                            label: 'Terrain',
+                            sublabel: 'Estimate with hills',
+                            selected: _terrainAware,
+                            onPressed: _estimated && _layer == _Layer.signal
+                                ? () => _toggleTerrain(base)
+                                : null,
+                          ),
+                        ],
                       ),
                     ],
-                    selected: {_layer},
-                    onSelectionChanged: (s) => setState(() {
-                      _layer = s.first;
-                      _fitted = false;
-                    }),
                   ),
                 ),
                 if (_layer == _Layer.pings)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    padding: const EdgeInsets.fromLTRB(
+                        _sheetGutter, 12, _sheetGutter, 0),
                     child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
+                      spacing: 16,
+                      runSpacing: 12,
                       children: [
-                        SegmentedButton<PingColouring>(
+                        LedKeyGroup(
                           key: const ValueKey('ping-colouring'),
-                          showSelectedIcon: false,
-                          segments: [
+                          label: 'Colour by',
+                          keys: [
                             for (final c in PingColouring.values)
-                              ButtonSegment(value: c, label: Text(c.label)),
+                              LedKey(
+                                label: c.label,
+                                selected: _colouring == c,
+                                onPressed: () => setState(() => _colouring = c),
+                              ),
                           ],
-                          selected: {_colouring},
-                          onSelectionChanged: (v) =>
-                              setState(() => _colouring = v.first),
                         ),
                         if (_colouring == PingColouring.margin && bothLegs)
-                          SegmentedButton<LegChoice>(
+                          LedKeyGroup(
                             key: const ValueKey('leg-choice'),
-                            showSelectedIcon: false,
-                            segments: [
+                            label: 'Leg',
+                            keys: [
                               for (final c in LegChoice.values)
-                                ButtonSegment(value: c, label: Text(c.label)),
+                                LedKey(
+                                  label: c.label,
+                                  selected: leg == c,
+                                  onPressed: () => setState(() => _leg = c),
+                                ),
                             ],
-                            selected: {leg},
-                            onSelectionChanged: (v) =>
-                                setState(() => _leg = v.first),
                           ),
                       ],
                     ),
                   ),
+                const SizedBox(height: 14),
+                // The map's headline: what the shown sessions measured.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _sheetGutter),
+                  child: MapHeadline(
+                    sessionsShown: visibleIds.length,
+                    sessionsTotal: sessions.length,
+                    readings: signalRx.length,
+                    margins: [
+                      for (final e in signalRx)
+                        if (_scaleOf(e).marginDb(snr: e.rxSnr, rssi: e.rxRssi)
+                            case final m?)
+                          m,
+                    ],
+                    pings: visiblePings,
+                    isPending: _isPending,
+                    probeProtocol: _probeProtocol,
+                  ),
+                ),
                 if (presets.length > 1)
-                  SizedBox(
-                    height: 48,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        _sheetGutter, 14, _sheetGutter, 0),
+                    child: LedKeyGroup(
+                      label: 'Range setting',
+                      keys: [
                         for (final p in [null, ...presets])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6, top: 6),
-                            child: ChoiceChip(
-                              label: Text(p == null
-                                  ? 'All range settings'
-                                  : anyPresetDisplayName(p)),
-                              selected: _presetFilter == p,
-                              onSelected: (_) => setState(() {
-                                _presetFilter = p;
-                                _fitted = false;
-                              }),
-                            ),
+                          LedKey(
+                            label: p == null
+                                ? 'All range settings'
+                                : anyPresetDisplayName(p),
+                            selected: _presetFilter == p,
+                            onPressed: () => setState(() {
+                              _presetFilter = p;
+                              _fitted = false;
+                            }),
                           ),
                       ],
                     ),
@@ -1172,59 +1236,64 @@ class _CoverageMapDetailScreenState
                 if (sessions.isNotEmpty) _deleteBar(sessions),
                 if (sessions.isEmpty)
                   const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: Text('No sessions recorded yet')),
+                    padding: EdgeInsets.all(16),
+                    child: EmptyState(
+                      icon: Icons.layers_outlined,
+                      tile: false,
+                      title: 'No sessions recorded yet',
+                      message: 'Start a Link test session on the Live tab '
+                          'to fill this map.',
+                    ),
                   )
                 else ...[
                   for (final s in sessions)
-                    _SessionTile(
-                      session: s,
-                      events: [
-                        for (final e in events)
-                          if (e.sessionId == s.id) e,
-                      ],
-                      pings: [
-                        for (final p in pings)
-                          if (p.tx.sessionId == s.id) p,
-                      ],
-                      relays: relaysOf[s.id] ?? const [],
-                      shown: _visible(s),
-                      dimmed: _presetFilter != null &&
-                          s.loraPreset != _presetFilter,
-                      deleting: _deleting != null,
-                      markedForDelete: _deleting?.contains(s.id) ?? false,
-                      onMarkForDelete: (mark) => setState(() {
-                        mark ? _deleting?.add(s.id) : _deleting?.remove(s.id);
-                      }),
-                      onToggle: (show) => setState(() {
-                        show
-                            ? _hiddenSessions.remove(s.id)
-                            : _hiddenSessions.add(s.id);
-                        _fitted = false;
-                      }),
-                      onExport: () => _export(s),
-                      onFieldReport: () =>
-                          showSessionFieldReport(context, s.id),
-                      base: base == null
-                          ? null
-                          : (lat: base.latitude, lon: base.longitude),
-                      miles: ref.watch(useMilesProvider),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          _sheetGutter - 8, 8, _sheetGutter - 8, 0),
+                      child: _SessionTile(
+                        session: s,
+                        events: [
+                          for (final e in events)
+                            if (e.sessionId == s.id) e,
+                        ],
+                        pings: [
+                          for (final p in pings)
+                            if (p.tx.sessionId == s.id) p,
+                        ],
+                        relays: relaysOf[s.id] ?? const [],
+                        shown: _visible(s),
+                        dimmed: _presetFilter != null &&
+                            s.loraPreset != _presetFilter,
+                        deleting: _deleting != null,
+                        markedForDelete: _deleting?.contains(s.id) ?? false,
+                        onMarkForDelete: (mark) => setState(() {
+                          mark ? _deleting?.add(s.id) : _deleting?.remove(s.id);
+                        }),
+                        onToggle: (show) => setState(() {
+                          show
+                              ? _hiddenSessions.remove(s.id)
+                              : _hiddenSessions.add(s.id);
+                          _fitted = false;
+                        }),
+                        onExport: () => _export(s),
+                        onFieldReport: () =>
+                            showSessionFieldReport(context, s.id),
+                        base: base == null
+                            ? null
+                            : (lat: base.latitude, lon: base.longitude),
+                        miles: ref.watch(useMilesProvider),
+                      ),
                     ),
                 ],
               ],
             );
         if (_docked) {
-          final colors = Theme.of(context).colorScheme;
           return Row(
             children: [
               Expanded(child: mapStack),
-              DecoratedBox(
+              PanelSheetFace(
                 key: const ValueKey('coverage-results-docked'),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  border:
-                      Border(left: BorderSide(color: colors.outlineVariant)),
-                ),
+                docked: true,
                 child: SizedBox(
                   width: _dockedResultsWidth,
                   child: SafeArea(
@@ -1247,17 +1316,8 @@ class _CoverageMapDetailScreenState
               maxChildSize: 0.92,
               snap: true,
               snapSizes: const [_sheetMin, _sheetInitial, 0.92],
-              builder: (context, scrollController) => Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(AppTheme.radiusSheet)),
-                  border: Border(
-                      top: BorderSide(
-                          color: Theme.of(context).colorScheme.outlineVariant)),
-                ),
-                child: results(scrollController),
-              ),
+              builder: (context, scrollController) =>
+                  PanelSheetFace(child: results(scrollController)),
             ),
           ],
         );
@@ -1581,10 +1641,10 @@ class _CoverageMapDetailScreenState
       List<SessionRelay> relays, Map<int, Color> relayColour) {
     const grey = SignalColorMapper.noData;
     final shapes = [
-      (const PingShapeIcon(PingShape.hollow, pathLostColour), 'No reply'),
+      (PingShapeIcon(PingShape.hollow, pathLostColour), 'No reply'),
       if (_lostHeardShown)
         (
-          const PingShapeIcon(PingShape.lostBaseHeard, pathLostColour),
+          PingShapeIcon(PingShape.lostBaseHeard, pathLostColour),
           'No reply, but the base heard it (base log)'
         ),
       (
@@ -1624,7 +1684,7 @@ class _CoverageMapDetailScreenState
       }
     }
     return [
-      (const PingShapeIcon(PingShape.filled, pathDirectColour), 'Direct'),
+      (PingShapeIcon(PingShape.filled, pathDirectColour), 'Direct'),
       for (final e in named.entries)
         (
           PingShapeIcon(
@@ -1633,7 +1693,7 @@ class _CoverageMapDetailScreenState
         ),
       if (unknown)
         (
-          const PingShapeIcon(PingShape.ringed, pathUnknownRelayColour),
+          PingShapeIcon(PingShape.ringed, pathUnknownRelayColour),
           'Through a relay'
         ),
       ...shapes,
@@ -1733,6 +1793,7 @@ class _CoverageMapDetailScreenState
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      backgroundColor: PanelColors.of(context).face,
       builder: (_) => SavedComparisonsSheet(map: widget.map),
     ).then((_) => mounted ? setState(() {}) : null);
   }
@@ -1954,37 +2015,64 @@ class _SessionTileState extends ConsumerState<_SessionTile> {
             noun: probeNounFor(session.protocol, plural: true)),
     ];
 
-    final theme = Theme.of(context);
-    final body = theme.textTheme.bodyMedium;
-    final strong = body?.copyWith(fontWeight: FontWeight.w700);
-    final dim = theme.textTheme.bodySmall
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final minor = '${duration.inMinutes} min'
-        '${session.isActive ? ' (recording)' : ''} · ${rx.length} readings';
-    final subtitle = Column(
+    final c = PanelColors.of(context);
+    final body = PanelText.body(context);
+    final dim =
+        PanelText.body(context, color: c.muted).copyWith(fontSize: 12.5);
+    // "2.2 mi" → value and unit for the tile.
+    (String, String?) split(String v) {
+      final i = v.lastIndexOf(' ');
+      return i < 0 ? (v, null) : (v.substring(0, i), v.substring(i + 1));
+    }
+
+    final farParts = far == null ? null : split(_farText(far, miles: miles));
+    final stats = ReadoutGrid(
+      key: ValueKey('session-stats-${session.id}'),
+      minTileWidth: 74,
+      tiles: [
+        if (heardPct != null)
+          ReadoutTile(
+            key: ValueKey('session-heard-${session.id}'),
+            label: 'Base heard',
+            value: '$heardPct',
+            unit: '%',
+            bar: heardPct / 100,
+          ),
+        if (farParts != null)
+          ReadoutTile(
+            key: ValueKey('session-far-${session.id}'),
+            label: 'Farthest',
+            value: farParts.$1,
+            unit: farParts.$2,
+          ),
+        ReadoutTile(label: 'Time', value: '${duration.inMinutes}', unit: 'min'),
+        ReadoutTile(label: 'Readings', value: '${rx.length}'),
+      ],
+    );
+    final relaySummary = sessionRelaySummary(
+      relays: widget.relays,
+      pings: pings,
+      eventsById: {for (final e in events) e.id: e},
+      isPending: _isPending,
+    );
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // The settings line as a mono readout: range setting, frequency,
+        // Base TX / Mobile TX, hops, hardware.
         if (setup.isNotEmpty)
           Text(setup.join(' · '),
-              key: ValueKey('session-setup-${session.id}'), style: dim),
-        Text.rich(
-          key: ValueKey('session-stats-${session.id}'),
-          TextSpan(style: body, children: [
-            if (heardPct != null) ...[
-              const TextSpan(text: 'Base heard '),
-              TextSpan(text: '$heardPct %', style: strong),
-              const TextSpan(text: ' · '),
-            ],
-            if (far != null) ...[
-              const TextSpan(text: 'Farthest '),
-              TextSpan(text: _farText(far, miles: miles), style: strong),
-              const TextSpan(text: ' · '),
-            ],
-            TextSpan(text: minor, style: dim),
-          ]),
-        ),
-        if (details.isNotEmpty)
+              key: ValueKey('session-setup-${session.id}'),
+              style: PanelText.value(context, size: 12, color: c.display)
+                  .copyWith(
+                      fontWeight: FontWeight.w400,
+                      height: 1.35,
+                      letterSpacing: 0)),
+        const SizedBox(height: 8),
+        stats,
+        if (details.isNotEmpty) ...[
+          const SizedBox(height: 8),
           tries == null
               ? Text(details.join(' · '), style: dim)
               : Tooltip(
@@ -1992,64 +2080,77 @@ class _SessionTileState extends ConsumerState<_SessionTile> {
                   message: firstTryExplainer,
                   child: Text(details.join(' · '), style: dim),
                 ),
+        ],
         // Test mesh: "Direct on 62 % of the route, only through Solar on
         // 21 %, no contact on 17 %."
-        if (sessionRelaySummary(
-          relays: widget.relays,
-          pings: pings,
-          eventsById: {for (final e in events) e.id: e},
-          isPending: _isPending,
-        )
-            case final summary?)
-          Text(summary,
+        if (relaySummary != null) ...[
+          const SizedBox(height: 6),
+          Text(relaySummary,
               key: ValueKey('relay-summary-${session.id}'), style: body),
+        ],
         // Test mesh T4: an imported base log overlaps this session.
         BaseLogSessionLink(session: session),
       ],
     );
 
-    if (widget.deleting) {
-      return CheckboxListTile(
-        value: widget.markedForDelete,
-        onChanged:
-            session.isActive ? null : (v) => widget.onMarkForDelete(v ?? false),
-        controlAffinity: ListTileControlAffinity.leading,
-        activeColor: theme.colorScheme.error,
-        title: Text(_sessionTitle(session)),
-        subtitle: subtitle,
-      );
-    }
+    final deleting = widget.deleting;
+    final toggle = SessionShowKey(
+      key: ValueKey('session-toggle-${session.id}'),
+      on: deleting ? widget.markedForDelete : widget.shown,
+      danger: deleting,
+      semanticLabel: deleting
+          ? 'Pick ${_sessionTitle(session)}'
+          : 'Show ${_sessionTitle(session)} on the map',
+      onChanged: deleting
+          ? (session.isActive ? null : widget.onMarkForDelete)
+          : (widget.dimmed ? null : widget.onToggle),
+    );
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        toggle,
+        const SizedBox(width: 10),
+        Expanded(
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(_sessionTitle(session),
+                  style: PanelText.legend(context, size: 14.5)
+                      .copyWith(letterSpacing: 0.3)),
+              if (session.isActive)
+                const Lamp(label: 'Rec', on: true, semanticValue: 'recording'),
+            ],
+          ),
+        ),
+        if (!deleting) ...[
+          IconButton(
+            key: ValueKey('field-report-${session.id}'),
+            icon: Icon(Icons.summarize_outlined, color: c.silkscreen),
+            tooltip: 'Share field report',
+            onPressed: session.isActive ? null : widget.onFieldReport,
+          ),
+          IconButton(
+            icon: Icon(Icons.ios_share, color: c.silkscreen),
+            tooltip: 'Export…',
+            onPressed: widget.onExport,
+          ),
+        ],
+      ],
+    );
     return Opacity(
-      opacity: widget.dimmed ? 0.4 : 1,
-      child: CheckboxListTile(
-        value: widget.shown,
-        onChanged: widget.dimmed ? null : (v) => widget.onToggle(v ?? true),
-        controlAffinity: ListTileControlAffinity.leading,
-        // Tight sides and compact buttons: on a phone the text column
-        // between the checkbox and the two actions was a narrow strip.
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-        horizontalTitleGap: 4,
-        title: Text(_sessionTitle(session)),
-        subtitle: subtitle,
-        secondary: Row(
-          mainAxisSize: MainAxisSize.min,
+      opacity: widget.dimmed && !deleting ? 0.4 : 1,
+      child: PanelRowFrame(
+        highlight: deleting && widget.markedForDelete,
+        padding: const EdgeInsets.fromLTRB(6, 6, 2, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            IconButton(
-              key: ValueKey('field-report-${session.id}'),
-              icon: const Icon(Icons.summarize_outlined),
-              tooltip: 'Share field report',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
-              onPressed: session.isActive ? null : widget.onFieldReport,
-            ),
-            IconButton(
-              icon: const Icon(Icons.ios_share),
-              tooltip: 'Export…',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
-              onPressed: widget.onExport,
+            header,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 10, 0),
+              child: content,
             ),
           ],
         ),

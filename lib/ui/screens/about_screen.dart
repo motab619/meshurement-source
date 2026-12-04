@@ -23,10 +23,11 @@ import 'pro_paywall_screen.dart';
 import '../../utils/user_errors.dart';
 import '../../utils/app_info.dart';
 import '../widgets/wordmark.dart';
-import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 
 const _aiDataNote = " With AI helpers on, an AI analysis sends a summary of "
-    "the comparison's numbers and planning a test sends the sentence you "
+    "the comparison's or Survey's numbers and planning a test sends the sentence you "
     "type (never your route or positions) to our server and to Anthropic. "
     "On iPhone with Pro, an app check (Apple App Attest) and your purchase "
     "record go to our server only, to confirm the request.";
@@ -216,165 +217,170 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final info = _info;
     final version =
         info == null ? '' : 'Version ${info.version} (${info.buildNumber})';
-    final muted = Theme.of(context)
-        .textTheme
-        .bodySmall
-        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final muted = PanelText.body(context, color: PanelColors.of(context).muted)
+        .copyWith(fontSize: 12.5);
+    final c = PanelColors.of(context);
+    Widget open() => Icon(Icons.open_in_new, size: 18, color: c.silkscreen);
 
     return Scaffold(
       appBar: AppBar(title: const Text('About')),
-      body: WideColumn(
-        child: ListView(
-          children: [
-            ListTile(
-              title: const Padding(
-                padding: EdgeInsets.only(top: 8, bottom: 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wordmark(key: ValueKey('wordmark'), height: 36),
-                ),
-              ),
-              subtitle: Text(
-                '$version\nMaps how far your LoRa mesh nodes reach.',
-              ),
-              isThreeLine: true,
-              onLongPress: _toggleDemoOnLaunch,
-            ),
-            ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined),
-              title: const Text(AppInfo.proName),
-              subtitle: Text(proRowLabel(ref.watch(proStatusProvider).value ??
-                  ref.watch(proEntitlementProvider).status)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showProPaywall(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.code),
-              title: const Text('Source code'),
-              subtitle: const Text('github.com/motab619/meshurement-source (GPL-3.0)'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _open(sourceCodeUrl),
-            ),
-            ListTile(
-              leading: const Icon(Icons.description_outlined),
-              title: const Text('Licenses'),
-              subtitle: const Text('Open-source components and notices'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: AppInfo.displayName,
-                applicationVersion: version,
-                applicationLegalese: '© 2026 Andy Brunker (Plateau Nerd). '
-                    'Free software under the GNU GPL v3 or later. '
-                    'Source: $sourceCodeUrl',
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.waving_hand_outlined),
-              title: const Text('Show welcome again'),
-              subtitle: const Text('What the app does, privacy, node setup'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showWelcomeFlow(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.checklist_outlined),
-              title: const Text('Show checklist again'),
-              subtitle: const Text('The four Get started steps, Coverage tab'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                ref.read(checklistHiddenProvider.notifier).state = false;
-                await ref
-                    .read(sharedPreferencesProvider)
-                    .remove(onboardingChecklistHiddenKey);
-                ref.read(mainTabProvider.notifier).state = 1;
-                if (context.mounted) Navigator.of(context).pop();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined),
-              title: const Text('Privacy policy'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _open(privacyPolicyUrl),
-            ),
-            ListTile(
-              leading: const Icon(Icons.help_outline),
-              title: const Text('Support'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _open(supportUrl),
-            ),
-            ListTile(
-              leading: const Icon(Icons.bug_report_outlined),
-              title: const Text('Share diagnostics log'),
-              subtitle: const Text('Alerts, GPS, Bluetooth and app state '
-                  'events — no positions or keys. Attach it to a bug report.'),
-              trailing: const Icon(Icons.ios_share, size: 18),
-              onTap: _shareDiagnostics,
-            ),
-            ListTile(
-              leading: const Icon(Icons.map_outlined),
-              title: const Text('© OpenStreetMap contributors'),
-              subtitle: const Text('Map data, ODbL'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _open(osmCopyrightUrl),
-            ),
-            ListTile(
-              leading: const Icon(Icons.terrain),
-              title: const Text('Built by Plateau Nerd'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _open(plateauNerdUrl),
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Your data',
-                      style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Your sessions, positions and signal readings stay on this '
-                    'phone. The app contacts only '
-                    '${mapTilesPrivacyText(ref.watch(mapTileConfigProvider))} '
-                    '(this reveals the '
-                    'area you are viewing), and, only if you turn on Online '
-                    'terrain data in Settings, api.opentopodata.org for '
-                    'elevations (this sends coordinates of the map area). '
-                    'Nothing else is sent anywhere. There is no analytics or '
-                    'tracking. Data leaves the phone only when you export or '
-                    'share it yourself.'
-                    '${AppConstants.aiAnalysisUrl != null ? _aiDataNote : ''}',
-                    style: muted,
+      body: PanelPage(
+        children: [
+          PanelSection(
+            title: AppInfo.displayName,
+            right: info == null ? null : 'v${info.version}',
+            dividers: false,
+            children: [
+              ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: panelGutter),
+                title: const Padding(
+                  padding: EdgeInsets.only(top: 4, bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wordmark(key: ValueKey('wordmark'), height: 36),
                   ),
-                ],
+                ),
+                subtitle: Text(
+                  '$version\nMaps how far your LoRa mesh nodes reach.',
+                  style: PanelText.body(context),
+                ),
+                isThreeLine: true,
+                onLongPress: _toggleDemoOnLaunch,
               ),
-            ),
-            if (AppConstants.aiAnalysisUrl != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('About the AI analysis',
-                        style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 4),
-                    Text(aiDisclaimer, style: muted),
-                  ],
+            ],
+          ),
+          PanelSection(
+            title: 'App',
+            children: [
+              PanelRow(
+                icon: Icons.workspace_premium_outlined,
+                title: AppInfo.proName,
+                subtitle: proRowLabel(ref.watch(proStatusProvider).value ??
+                    ref.watch(proEntitlementProvider).status),
+                onTap: () => showProPaywall(context),
+              ),
+              PanelRow(
+                icon: Icons.waving_hand_outlined,
+                title: 'Show welcome again',
+                subtitle: 'What the app does, privacy, node setup',
+                onTap: () => showWelcomeFlow(context),
+              ),
+              PanelRow(
+                icon: Icons.checklist_outlined,
+                title: 'Show checklist again',
+                subtitle: 'The four Get started steps, Results tab',
+                onTap: () async {
+                  ref.read(checklistHiddenProvider.notifier).state = false;
+                  await ref
+                      .read(sharedPreferencesProvider)
+                      .remove(onboardingChecklistHiddenKey);
+                  ref.read(mainTabProvider.notifier).state = 1;
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+              ),
+            ],
+          ),
+          PanelSection(
+            title: 'Help',
+            children: [
+              PanelRow(
+                icon: Icons.help_outline,
+                title: 'Support',
+                trailing: open(),
+                onTap: () => _open(supportUrl),
+              ),
+              PanelRow(
+                icon: Icons.bug_report_outlined,
+                title: 'Share diagnostics log',
+                subtitle: 'Alerts, GPS, Bluetooth and app state events — no '
+                    'positions or keys. Attach it to a bug report.',
+                trailing: Icon(Icons.ios_share, size: 18, color: c.silkscreen),
+                onTap: _shareDiagnostics,
+              ),
+              PanelRow(
+                icon: Icons.privacy_tip_outlined,
+                title: 'Privacy policy',
+                trailing: open(),
+                onTap: () => _open(privacyPolicyUrl),
+              ),
+            ],
+          ),
+          PanelSection(
+            title: 'Licence',
+            right: 'GPL-3.0',
+            children: [
+              PanelRow(
+                icon: Icons.code,
+                title: 'Source code',
+                subtitle: 'github.com/motab619/meshurement-source (GPL-3.0)',
+                trailing: open(),
+                onTap: () => _open(sourceCodeUrl),
+              ),
+              PanelRow(
+                icon: Icons.description_outlined,
+                title: 'Licenses',
+                subtitle: 'Open-source components and notices',
+                onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: AppInfo.displayName,
+                  applicationVersion: version,
+                  applicationLegalese: '© 2026 Andy Brunker (Plateau Nerd). '
+                      'Free software under the GNU GPL v3 or later. '
+                      'Source: $sourceCodeUrl',
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(trademarkNotice, style: muted),
-                  const SizedBox(height: 8),
-                  Text(meshCoreCompatibilityNotice, style: muted),
-                ],
+              PanelRow(
+                icon: Icons.map_outlined,
+                title: '© OpenStreetMap contributors',
+                subtitle: 'Map data, ODbL',
+                trailing: open(),
+                onTap: () => _open(osmCopyrightUrl),
               ),
-            ),
-          ],
-        ),
+              PanelRow(
+                icon: Icons.terrain,
+                title: 'Built by Plateau Nerd',
+                trailing: open(),
+                onTap: () => _open(plateauNerdUrl),
+              ),
+            ],
+          ),
+          PanelSection(
+            title: 'Your data',
+            dividers: false,
+            children: [
+              Gutter(Text(
+                'Your sessions, positions and signal readings stay on this '
+                'phone. The app contacts only '
+                '${mapTilesPrivacyText(ref.watch(mapTileConfigProvider))} '
+                '(this reveals the '
+                'area you are viewing), and, only if you turn on Online '
+                'terrain data in Settings, api.opentopodata.org for '
+                'elevations (this sends coordinates of the map area). '
+                'Nothing else is sent anywhere. There is no analytics or '
+                'tracking. Data leaves the phone only when you export or '
+                'share it yourself.'
+                '${AppConstants.aiAnalysisUrl != null ? _aiDataNote : ''}',
+                style: PanelText.body(context),
+              )),
+              if (AppConstants.aiAnalysisUrl != null) ...[
+                const SizedBox(height: 14),
+                const Gutter(Silkscreen('About the AI analysis')),
+                const SizedBox(height: 8),
+                Gutter(Text(aiDisclaimer, style: PanelText.body(context))),
+              ],
+            ],
+          ),
+          PanelSection(
+            title: 'Notices',
+            dividers: false,
+            children: [
+              Gutter(Text(trademarkNotice, style: muted)),
+              const SizedBox(height: 8),
+              Gutter(Text(meshCoreCompatibilityNotice, style: muted)),
+            ],
+          ),
+        ],
       ),
     );
   }

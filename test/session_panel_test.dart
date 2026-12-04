@@ -14,6 +14,7 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_node.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/ui/screens/radio_setup_screen.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 import 'package:mesh_analyzer/ui/widgets/session_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,7 +22,7 @@ import 'fakes/fake_mesh_radio.dart';
 
 void main() {
   testWidgets('new session: the preset links to Radio Setup', (tester) async {
-    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.physicalSize = const Size(1200, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
@@ -50,7 +51,7 @@ void main() {
     }
 
     expect(find.textContaining('Range setting: Long Fast'), findsOneWidget);
-    await tester.tap(find.text('Change'));
+    await tester.tap(find.byKey(const ValueKey('start-change-range')));
     await tester.pumpAndSettle();
     expect(find.byType(RadioSetupScreen), findsOneWidget);
 
@@ -64,7 +65,7 @@ void main() {
       {required bool checklistHidden,
       bool setUp = true,
       bool connected = true}) async {
-    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.physicalSize = const Size(1200, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues(
@@ -114,16 +115,25 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('nothing connected: the blocker first, profiles folded, '
-      'guided test last', (tester) async {
+  testWidgets(
+      'nothing connected: the blocker first, profiles folded, '
+      'REC off with its reason, guided test on the mode panel', (tester) async {
     await pumpIdle(tester, checklistHidden: true, connected: false);
-    final blocker = find.textContaining('Connect to your node first');
+    final blocker = find.textContaining('Connect your node first');
     expect(blocker, findsOneWidget);
     double top(Finder f) => tester.getTopLeft(f).dy;
-    expect(top(blocker), lessThan(top(find.text('Session name (optional)'))));
-    expect(top(find.text('Start session')),
-        lessThan(top(find.byKey(const ValueKey('guided-test-row')))));
-    expect(find.text('Hardware profiles (optional)'), findsOneWidget);
+    final start = find.byKey(const ValueKey('start-session'));
+    expect(top(blocker), lessThan(top(start)));
+    expect(tester.widget<RecKey>(start).onPressed, isNull);
+    expect(
+        find.text('Step 1 must read OK: connect your node.'), findsOneWidget);
+    // The guided test is a key on the mode panel, above the procedure.
+    expect(top(find.byKey(const ValueKey('guided-test-row'))),
+        lessThan(top(blocker)));
+    // Optional things are folded: names under Options, profiles behind
+    // their button.
+    expect(find.text('Session name (optional)'), findsNothing);
+    expect(find.byKey(const ValueKey('hardware-profiles')), findsOneWidget);
     expect(find.text('Mobile hardware profile'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);

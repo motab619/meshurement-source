@@ -118,6 +118,11 @@ void main() {
       child: MaterialApp(home: CoverageMapDetailScreen(map: map)),
     ));
     await settle(tester);
+    // Open the results sheet: the session rows sit under the layer keys
+    // and the headline.
+    await tester.drag(
+        find.byKey(const ValueKey('layer-signal')), const Offset(0, -420));
+    await settle(tester);
   }
 
   int circles(WidgetTester tester) => tester
@@ -143,7 +148,7 @@ void main() {
     expect(circles(tester), 3);
     expect(find.byKey(const ValueKey('ping-colouring')), findsNothing);
 
-    await tester.tap(find.text('Pings (you ↔ base)'));
+    await tester.tap(find.byKey(const ValueKey('layer-pings')));
     await settle(tester);
     expect(find.byKey(const ValueKey('ping-colouring')), findsOneWidget);
     // One leg known (Meshtastic): no Weaker / Out / Back.
@@ -153,7 +158,7 @@ void main() {
     expect(find.text('Through a relay'), findsOneWidget);
     expect(find.text('No reply'), findsOneWidget);
 
-    await tester.tap(find.text('Path'));
+    await tester.tap(find.text('PATH'));
     await settle(tester);
     expect(find.text('Through Solar'), findsOneWidget);
     expect(find.text('Direct'), findsOneWidget);
@@ -163,15 +168,15 @@ void main() {
 
   testWidgets('both legs known: Weaker / Out / Back', (tester) async {
     await pumpMap(tester, bothLegs: true);
-    await tester.tap(find.text('Link checks (you ↔ base)'));
+    await tester.tap(find.byKey(const ValueKey('layer-pings')));
     await settle(tester);
     expect(find.byKey(const ValueKey('leg-choice')), findsOneWidget);
     expect(find.text("Colour: the weaker leg's margin"), findsOneWidget);
-    await tester.tap(find.text('Out'));
+    await tester.tap(find.text('OUT'));
     await settle(tester);
     expect(find.text('Colour: out leg (you → base)'), findsOneWidget);
     // Path colouring has no leg to choose.
-    await tester.tap(find.text('Path'));
+    await tester.tap(find.text('PATH'));
     await settle(tester);
     expect(find.byKey(const ValueKey('leg-choice')), findsNothing);
     await unpump(tester);

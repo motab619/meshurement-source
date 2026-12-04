@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+import '../buzzer_control.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -27,10 +28,12 @@ import '../ble/radio_services.dart';
 import '../hop_probe.dart';
 import '../hop_probe_radio.dart';
 import '../mesh_radio.dart';
+import '../nearby_trace.dart';
 import '../radio_counters.dart';
 import 'meshtastic_admin_keys.dart';
 import 'meshtastic_contacts.dart';
 import 'meshtastic_frequency.dart';
+import 'meshtastic_neighbor_info.dart';
 import 'meshtastic_presets.dart';
 
 /// A ROUTING_APP reply (ACK or NAK) for a packet we sent.
@@ -439,8 +442,9 @@ NodeReading? nodeReadingFrom(int portNum, List<int> payload) {
           channelUtilPct:
               m.hasChannelUtilization() ? m.channelUtilization : null,
           airUtilTxPct: m.hasAirUtilTx() ? m.airUtilTx : null,
-          uptimeSec:
-              m.hasUptimeSeconds() && m.uptimeSeconds > 0 ? m.uptimeSeconds : null,
+          uptimeSec: m.hasUptimeSeconds() && m.uptimeSeconds > 0
+              ? m.uptimeSeconds
+              : null,
         );
       } else if (t.hasEnvironmentMetrics()) {
         final e = t.environmentMetrics;
@@ -473,8 +477,13 @@ NodeReading? nodeReadingFrom(int portNum, List<int> payload) {
 /// Map a Meshtastic [packet] to the neutral [ReceivedPacket]. Null for
 /// packets from node 0 or from our own radio ([myNodeNum]): those (e.g.
 /// locally generated NAKs) carry no over-the-air signal data.
+///
+/// [answersNearbyTrace]: [packet] carries the request id of one of our
+/// zero-hop broadcast trace routes ([MeshtasticRadio.traceNearbyNodes]).
+/// Heard directly, it is then a `discover` packet with how the answering
+/// node heard us ([nearbyTraceUplinkSnr]) as [ReceivedPacket.uplinkSnr].
 ReceivedPacket? receivedPacketFrom(pb.MeshPacket packet,
-    {int? myNodeNum, bool queued = false}) {
+    {int? myNodeNum, bool queued = false, bool answersNearbyTrace = false}) {
   final from = packet.from;
   if (from == 0 || from == myNodeNum) return null;
   // rx_time is epoch seconds from the radio's clock, 0 when it has no time.
@@ -485,12 +494,17 @@ ReceivedPacket? receivedPacketFrom(pb.MeshPacket packet,
   // Encrypted packets (channel we don't have the key for) have no portnum.
   final int portNum = packet.hasDecoded() ? packet.decoded.portnum.value : 0;
   final payload = packet.hasDecoded() ? packet.decoded.payload : const <int>[];
+  final nearby = answersNearbyTrace &&
+      portNum == pb.PortNum.TRACEROUTE_APP.value &&
+      _hopsOf(packet) == 0;
   return ReceivedPacket(
     from: from,
     packetId: packet.id,
-    type: portNum == pb.PortNum.PRIVATE_APP.value
-        ? hopPacketTypeOf(payload)
-        : PacketType.fromPortNum(portNum),
+    type: nearby
+        ? PacketType.discover
+        : portNum == pb.PortNum.PRIVATE_APP.value
+            ? hopPacketTypeOf(payload)
+            : PacketType.fromPortNum(portNum),
     snr: _rxSnrOf(packet),
     rssi: _rxRssiOf(packet),
     // hopStart is 0 on firmware older than 2.3; treat as direct then.
@@ -517,7 +531,49 @@ ReceivedPacket? receivedPacketFrom(pb.MeshPacket packet,
         ? senderChannelUtilFrom(payload)
         : null,
     reading: nodeReadingFrom(portNum, payload),
+    neighborReport: neighborReportFrom(from, portNum, payload),
+    uplinkSnr:
+        nearby ? nearbyTraceUplinkSnr(packet, myNodeNum: myNodeNum) : null,
   );
+}
+
+/// How well the node answering one of our zero-hop broadcast trace routes
+/// heard the request (dB), from its answer [packet]; null when the answer
+/// doesn't say or isn't a one-hop answer.
+///
+/// The answerer's SNR is the **last** entry of `snr_towards` (dB × 4,
+/// INT8_MIN = unknown). Firmware v2.8.2 `TraceRouteModule.cpp:133-146`: a
+/// node receiving a broadcast request is not its destination, so
+/// `appendMyIDandSNR` adds its own number to `route` and its SNR to
+/// `snr_towards`. On the air (2026-11-29, T1000-E on 2.7.26, answer from
+/// a Seeed solar node) the answer also listed *our* node first with a
+/// placeholder SNR of 0: `route = [us, answerer]`, `snr_towards = [0, 23]`
+/// (5.75 dB). Accepted: `route` empty (a request addressed to the node),
+/// `[answerer]` or `[us, answerer]`, with one SNR per listed hop (or one
+/// for an empty route); anything with another node in it is a relayed
+/// path and says nothing about the answerer's link to us.
+double? nearbyTraceUplinkSnr(pb.MeshPacket packet, {int? myNodeNum}) {
+  if (!packet.hasDecoded()) return null;
+  final pb.RouteDiscovery r;
+  try {
+    r = pb.RouteDiscovery.fromBuffer(packet.decoded.payload);
+  } catch (_) {
+    return null;
+  }
+  if (r.snrTowards.isEmpty) return null;
+  final route = [...r.route];
+  if (route.isNotEmpty && route.first == myNodeNum && myNodeNum != null) {
+    if (route.length < 2) return null;
+    route.removeAt(0);
+  }
+  if (route.length > 1 || (route.length == 1 && route.single != packet.from)) {
+    return null;
+  }
+  if (r.snrTowards.length != (r.route.isEmpty ? 1 : r.route.length)) {
+    return null;
+  }
+  final q = r.snrTowards.last;
+  return q == _traceUnknownSnr ? null : q / 4;
 }
 
 /// [PacketType.hopPing] / [PacketType.hopPong] for a PRIVATE_APP payload
@@ -659,7 +715,8 @@ TracerouteResult tracerouteResultFrom(
 ///
 /// Messages are the upstream Meshtastic protobufs, vendored and generated in
 /// `lib/proto/` (see lib/proto/UPSTREAM.md).
-class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
+class MeshtasticRadio
+    implements HopProbeRadio, RadioCountersSource, BuzzerControl, NearbyTrace {
   static const serviceUuid = RadioServices.meshtastic;
   static const toRadioUuid = 'f75c76d2-129e-4dad-a1dd-7866124401e7';
   static const fromRadioUuid = '2c55e69e-4993-11ed-b878-0242ac120002';
@@ -1367,12 +1424,15 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
         }
       case pb.FromRadio_PayloadVariant.packet:
         _handlePacket(frame.packet);
+      case pb.FromRadio_PayloadVariant.clientNotification:
+        _onClientNotification(frame.clientNotification);
       default:
         break;
     }
   }
 
   void _handlePacket(pb.MeshPacket packet) {
+    var answersNearbyTrace = false;
     if (packet.hasDecoded()) {
       final data = packet.decoded;
       if (data.portnum == pb.PortNum.NODEINFO_APP) {
@@ -1431,6 +1491,14 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
         }
       } else if (data.portnum == pb.PortNum.TRACEROUTE_APP &&
           data.requestId != 0) {
+        answersNearbyTrace = _isNearbyTraceAnswer(data.requestId);
+        // A node before 2.7.19 answers with its full hop limit, so relays
+        // may pass the same answer (same sender and packet id) on to us
+        // again: only the first copy is a reception.
+        if (answersNearbyTrace &&
+            !_nearbyAnswersSeen.add((packet.from, packet.id))) {
+          return;
+        }
         _onTracerouteReply(packet);
       } else if (data.portnum == pb.PortNum.ADMIN_APP) {
         try {
@@ -1452,7 +1520,9 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
     // are not "heard now" (bench 2026-10-26: two beacons from a 9-minute
     // Bluetooth outage were recorded at the reconnect time and place).
     final received = receivedPacketFrom(packet,
-        myNodeNum: myNodeNum, queued: _replaying || !isReady);
+        myNodeNum: myNodeNum,
+        queued: _replaying || !isReady,
+        answersNearbyTrace: answersNearbyTrace);
     if (received != null) _packetController.add(received);
   }
 
@@ -1625,8 +1695,7 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
   /// A NO_CHANNEL NAK sent by [target] itself (not our own node, not a
   /// relay): it holds a key for us that doesn't fit.
   static bool _isWrongKeyNak(RoutingReply reply, int target) =>
-      reply.error == pb.Routing_Error.NO_CHANNEL &&
-      reply.packet.from == target;
+      reply.error == pb.Routing_Error.NO_CHANNEL && reply.packet.from == target;
 
   /// After a key NAK: give our node [target]'s saved key ([force]: even
   /// when the phone's node list shows one) and resend our NodeInfo, at
@@ -1972,6 +2041,21 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
   /// busy frequency takes a while.
   static const tracerouteTimeout = Duration(seconds: 60);
 
+  /// The firmware takes one trace route from the phone every 30 s and
+  /// drops the rest without a routing error (`PhoneAPI.cpp:1872-1878`,
+  /// v2.8.2: a client notification and a queue status, nothing on air).
+  /// A second over this link sooner fails here as `RATE_LIMITED`; 1 s of
+  /// slack for Bluetooth latency.
+  static const tracerouteMinGap = Duration(seconds: 31);
+
+  /// When this link last handed the node a trace route (any caller,
+  /// [traceroute] and [traceNearbyNodes] alike).
+  DateTime? _lastTracerouteAt;
+
+  /// Tests: as if the last trace route was more than 30 s ago.
+  @visibleForTesting
+  void forgetLastTraceroute() => _lastTracerouteAt = null;
+
   /// Ask [target] for the path a packet takes there and back
   /// (TRACEROUTE_APP with want_response; the target's answer carries our
   /// request id). Never throws: a failure comes back as
@@ -1979,8 +2063,14 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
   ///
   /// The hop limit is always set on the packet (shared spec §4): [hopLimit],
   /// else the radio's configured one, else 3; clamped to 1..7. No want_ack
-  /// (like the official apps): the answer is the receipt, so silence is a
-  /// `TIMEOUT` and a NAK only comes from our own radio refusing to send.
+  /// from us, but the firmware adds it to every trace route to one node
+  /// (`PhoneAPI.cpp:1905-1909`), so our node resends it up to 3 times and
+  /// then NAKs it itself with `MAX_RETRANSMIT`; the answer stops the
+  /// resends (`ReliableRouter.cpp:171-182`). That NAK only means "no answer
+  /// yet": a late answer is still taken until [timeout], and only then does
+  /// the trace fail as `MAX_RETRANSMIT`. Any other NAK ends it at once; a
+  /// second trace within [tracerouteMinGap] is `RATE_LIMITED`, and so is
+  /// one the node turned away with a client notification.
   /// Whether a trace may go out on the current channel (Network Mode may
   /// trace on the public channel, Base Mode never) is the caller's call.
   Future<TracerouteResult> traceroute(
@@ -1997,6 +2087,11 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
     if (target == 0 || target == broadcastAddr || target == myNodeNum) {
       return failed('BAD_TARGET');
     }
+    final last = _lastTracerouteAt;
+    if (last != null && DateTime.now().difference(last) < tracerouteMinGap) {
+      DiagLog.instance.log('radio', 'traceroute not sent: one per 30 s');
+      return failed('RATE_LIMITED');
+    }
     final id = newPacketId();
     final pending = _PendingTrace(target, clock);
     _pendingTraces[id] = pending;
@@ -2004,10 +2099,21 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
       if (_pendingTraces.remove(id) != null) pending.completer.complete(r);
     }
 
+    // Our own node gave up resending (see above): keep listening.
+    var resendsSpent = false;
     // Listen before writing, so a fast answer or NAK isn't missed.
-    final timer = Timer(timeout, () => finish(failed('TIMEOUT')));
+    final timer = Timer(timeout,
+        () => finish(failed(resendsSpent ? 'MAX_RETRANSMIT' : 'TIMEOUT')));
     final naks = routingStream.listen((r) {
-      if (r.requestId == id && !r.isAck) finish(failed(r.errorName));
+      if (r.requestId != id || r.isAck) return;
+      if (r.packet.from == myNodeNum &&
+          r.error == pb.Routing_Error.MAX_RETRANSMIT) {
+        resendsSpent = true;
+        DiagLog.instance.log('radio',
+            'traceroute: node sent it 3 times, no answer yet; still listening');
+        return;
+      }
+      finish(failed(r.errorName));
     });
     final link = _stateController.stream.listen((s) {
       if (s != RadioConnectionState.ready) finish(failed('LINK_LOST'));
@@ -2024,6 +2130,7 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
                 ((loraConfig?.hopLimit ?? 0) > 0 ? loraConfig!.hopLimit : 3))
             .clamp(1, 7),
       );
+      _lastTracerouteAt = DateTime.now();
     } catch (e) {
       print('MeshRadio: traceroute not sent: $e');
       finish(failed('SEND_FAILED'));
@@ -2035,6 +2142,21 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
       await naks.cancel();
       await link.cancel();
     }
+  }
+
+  /// The node turned a packet of ours away with a notice instead of a
+  /// routing error (`PhoneAPI.cpp:1872-1883`: a trace route within 30 s of
+  /// the last, a multi-hop one to everyone). Ends that trace at once.
+  void _onClientNotification(pb.ClientNotification n) {
+    if (n.message.isNotEmpty) {
+      DiagLog.instance.log('radio', 'node notice: ${n.message}');
+    }
+    final pending = _pendingTraces.remove(n.replyId);
+    if (pending == null) return;
+    pending.completer.complete(TracerouteResult.failed(
+        pending.target,
+        n.message.contains('30 seconds') ? 'RATE_LIMITED' : 'REFUSED',
+        roundTrip: pending.clock.elapsed));
   }
 
   /// Complete the traceroute [packet] answers (ignored unless it is the
@@ -2057,6 +2179,89 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
           roundTrip: pending.clock.elapsed);
     }
     pending.completer.complete(result);
+  }
+
+  // ─── Nearby nodes (zero-hop broadcast trace route) ─────
+
+  /// Our broadcast trace routes' packet ids and when they went out, to
+  /// tell their answers apart ([nearbyTraceAnswerWindow]).
+  final Map<int, DateTime> _nearbyTraces = {};
+
+  /// Answers already passed on, by (sender, packet id): a relayed copy of
+  /// one is dropped. Cleared with each new request.
+  final Set<(int, int)> _nearbyAnswersSeen = {};
+
+  /// How long answers to a [traceNearbyNodes] request are taken as such.
+  /// Every node replies as soon as it hears the request; with several
+  /// answering at once on a slow setting the last can take a while.
+  static const nearbyTraceAnswerWindow = Duration(minutes: 2);
+
+  bool _isNearbyTraceAnswer(int requestId) {
+    final at = _nearbyTraces[requestId];
+    return at != null &&
+        DateTime.now().difference(at) <= nearbyTraceAnswerWindow;
+  }
+
+  /// One TRACEROUTE_APP request to the broadcast address with hop limit 0,
+  /// want_response and no want_ack (docs/design/network-mode.md "Asking
+  /// nearby nodes", firmware v2.8.2):
+  /// - the phone may send it: `PhoneAPI.cpp:1879-1883` refuses a broadcast
+  ///   trace route only with hop_limit > 0 (and any trace route within 30 s
+  ///   of the last, l.1872-1878);
+  /// - hop limit 0 stays 0: `Router.cpp:464-466` replaces it only when
+  ///   want_ack is set; `hop_start` = 0 (l.551-552), so nobody relays it;
+  /// - channel-encrypted on the primary channel, never PKI
+  ///   (`Router.cpp:1151`: no PKI to a broadcast, nor for TRACEROUTE_APP);
+  /// - every node that hears it directly answers
+  ///   (`TraceRouteModule.cpp:486-508` ignores only a relayed broadcast
+  ///   request), to us, with hop limit 0 (`RoutingModule.cpp:74-75`,
+  ///   `MeshModule.cpp:267` via `setReplyTo`): direct only, but only on
+  ///   firmware 2.7.19+ (commit f710cd6, PR #9455); an older node answers
+  ///   with its full hop limit (seen on air 2026-11-29: hop_start 3), so
+  ///   relays may pass a copy on and only the first copy is kept;
+  /// - our own node gets a local copy (`Router.cpp:448-450`) and doesn't
+  ///   answer itself (`MeshModule.cpp:184`), but on 2.7.26 it hands the
+  ///   phone a local ROUTING_APP NO_RESPONSE NAK for the request at once
+  ///   (seen on air 2026-11-29): nothing listens for NAKs to this id, so
+  ///   it neither ends nor fails the ask.
+  /// Answers come in as ordinary packets ([receivedPacketFrom] with
+  /// `answersNearbyTrace`) for [nearbyTraceAnswerWindow]; nothing waits for
+  /// them here. Refused (false)
+  /// while one of [traceroute]'s requests is waiting, so the two never
+  /// share the firmware's 30 s allowance.
+  @override
+  Future<bool> traceNearbyNodes({int channel = 0}) async {
+    if (isDemo || !isReady) return false;
+    if (_pendingTraces.isNotEmpty) return false;
+    // The node's one-per-30-s trace limit (PhoneAPI.cpp) covers both kinds.
+    final last = _lastTracerouteAt;
+    if (last != null && DateTime.now().difference(last) < tracerouteMinGap) {
+      return false;
+    }
+    final id = newPacketId();
+    final now = DateTime.now();
+    _nearbyTraces
+      ..removeWhere((_, at) => now.difference(at) > nearbyTraceAnswerWindow)
+      ..[id] = now;
+    // Requests are minutes apart (well past the answer window).
+    if (_nearbyTraces.length == 1) _nearbyAnswersSeen.clear();
+    try {
+      await sendData(
+        id: id,
+        to: broadcastAddr,
+        portnum: pb.PortNum.TRACEROUTE_APP,
+        payload: pb.RouteDiscovery().writeToBuffer(),
+        channel: channel,
+        wantResponse: true,
+        hopLimit: 0,
+      );
+      _lastTracerouteAt = now;
+      return true;
+    } catch (e) {
+      _nearbyTraces.remove(id);
+      print('MeshRadio: nearby trace not sent: $e');
+      return false;
+    }
   }
 
   // ─── Admin / configuration ───────────────────────────
@@ -2282,6 +2487,41 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
     return device;
   }
 
+  // ─── Buzzer (BuzzerControl) ─────────────────────────────
+
+  /// Writes the device config with [mode] as the buzzer setting. A device
+  /// write that leaves role, relaying and the button/buzzer pins alone
+  /// does not restart the node (firmware `AdminModule::handleSetConfig`);
+  /// if a firmware restarts anyway, the app reconnects by itself.
+  Future<void> _writeBuzzerMode(pb.Config_DeviceConfig_BuzzerMode mode) async {
+    final current = configs[pb.Config_PayloadVariant.device]?.device;
+    if (current == null) throw StateError('Node settings not read yet');
+    final device = current.deepCopy()..buzzerMode = mode;
+    await sendAdmin(pb.AdminMessage(setConfig: pb.Config(device: device)));
+    configs[pb.Config_PayloadVariant.device] = pb.Config(device: device);
+  }
+
+  @override
+  Future<String?> silenceBuzzer() async {
+    final current = configs[pb.Config_PayloadVariant.device]?.device;
+    if (current == null ||
+        current.buzzerMode == pb.Config_DeviceConfig_BuzzerMode.DISABLED) {
+      return null;
+    }
+    final was = current.buzzerMode.name;
+    await _writeBuzzerMode(pb.Config_DeviceConfig_BuzzerMode.DISABLED);
+    return was;
+  }
+
+  @override
+  Future<void> restoreBuzzer(String token) async {
+    final mode = pb.Config_DeviceConfig_BuzzerMode.values
+        .where((m) => m.name == token)
+        .firstOrNull;
+    if (mode == null) return;
+    await _writeBuzzerMode(mode);
+  }
+
   /// Admin sequence: beginEdit → setChannel × 8 →
   /// setConfig(lora) → setConfig(device) → setModuleConfig(telemetry) →
   /// setModuleConfig(rangeTest) → commitEdit. The commit reboots the radio,
@@ -2387,9 +2627,8 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
     // settings (a relay with GPS places itself); every role's position
     // broadcasts are held to the firmware defaults.
     final position = configs[pb.Config_PayloadVariant.position]?.position;
-    final gps = profile.isBase || profile.isRelay
-        ? null
-        : mobileGpsConfig(position);
+    final gps =
+        profile.isBase || profile.isRelay ? null : mobileGpsConfig(position);
     final polite = gps ?? politePositionConfig(position);
     if (gps != null) {
       step('Setting this node\'s GPS (a fix every '
@@ -2398,8 +2637,7 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
       await sendAdmin(pb.AdminMessage(setConfig: pb.Config(position: gps)));
     } else if (polite != null) {
       step('Position broadcasts no more often than the firmware defaults…');
-      await sendAdmin(
-          pb.AdminMessage(setConfig: pb.Config(position: polite)));
+      await sendAdmin(pb.AdminMessage(setConfig: pb.Config(position: polite)));
     }
 
     if (remoteAdminKey != null && adminable) {
@@ -2690,7 +2928,10 @@ class MeshtasticRadio implements HopProbeRadio, RadioCountersSource {
     final all = [for (final k in current.adminKey) k];
     final existing = replacing == null || sameKey(replacing, publicKey)
         ? all
-        : [for (final k in all) if (!sameKey(k, replacing)) k];
+        : [
+            for (final k in all)
+              if (!sameKey(k, replacing)) k
+          ];
     final dropped = existing.length != all.length;
     List<List<int>>? keys;
     try {

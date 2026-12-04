@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/data/radio/hop_probe.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
-import 'package:mesh_analyzer/models/processed_signal_event.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/active_probe_service.dart';
 import 'package:mesh_analyzer/services/base_log/base_log_providers.dart';
@@ -21,9 +20,8 @@ import 'package:mesh_analyzer/services/base_logger_providers.dart';
 import 'package:mesh_analyzer/ui/screens/base_logger_screen.dart';
 import 'package:mesh_analyzer/ui/screens/map_screen.dart' show livePingReadout;
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
-import 'package:mesh_analyzer/ui/widgets/logger_stopped_banner.dart';
+import 'package:mesh_analyzer/ui/live/live.dart';
 import 'package:mesh_analyzer/ui/widgets/out_back_readout.dart';
-import 'package:mesh_analyzer/ui/widgets/signal_display.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -123,101 +121,25 @@ void main() {
     });
   });
 
-  group('HUD', () {
-    Future<void> pump(WidgetTester tester,
-        {required ProbeMode? mode, PingSample? sample}) async {
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          meshRadioProvider.overrideWithValue(radio),
-          liveSignalProvider.overrideWith((ref) => Stream.value(
-              ProcessedSignalEvent(
-                  timestamp: DateTime(2026),
-                  sourceNodeId: baseNum,
-                  sourceNodeName: 'MeshTest Base',
-                  rxSnr: 8,
-                  rxRssi: -90,
-                  hopCount: 0,
-                  packetType: '',
-                  direction: 'rx'))),
-          activeSessionProvider.overrideWith((ref) => Stream.value(null)),
-          airtimeDutyProvider.overrideWith((ref) => Stream.value(0)),
-          probeModeProvider.overrideWithValue(mode),
-          lastTwoWayPingProvider.overrideWithValue(sample),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          home: const Scaffold(body: Center(child: SignalDisplay())),
-        ),
-      ));
-      await tester.pump();
-      await tester.pump();
-    }
-
-    testWidgets('a base logger answers: Out and Back side by side',
-        (tester) async {
-      await setWindow(tester, phone);
-      await pump(tester,
-          mode: ProbeMode.hop,
-          sample: twoWay(backSnr: null, backHops: 1, backRelay: 0x3f));
-      expect(find.byKey(const ValueKey('out-back')), findsOneWidget);
-      final out = find.byKey(const ValueKey('leg-out'));
-      final back = find.byKey(const ValueKey('leg-back'));
-      expect(find.descendant(of: out, matching: find.text('−6.5 dB')),
-          findsOneWidget);
-      expect(find.descendant(of: out, matching: find.text('direct')),
-          findsOneWidget);
-      expect(find.descendant(of: back, matching: find.text('1 hop via Solar')),
-          findsOneWidget);
-      expect(tester.getTopLeft(out).dx, lessThan(tester.getTopLeft(back).dx));
-      expect(find.text('Reply from the base logger'), findsOneWidget);
-      expect(find.text('SNR: '), findsNothing);
-    });
-
-    testWidgets('no logger: the single readout', (tester) async {
-      await pump(tester, mode: ProbeMode.classic, sample: twoWay());
-      expect(find.byKey(const ValueKey('out-back')), findsNothing);
-      expect(find.text('SNR: '), findsOneWidget);
-    });
-
-    testWidgets('an old answer falls back to the single readout',
-        (tester) async {
-      final old = PingSample(
-          sentAt: DateTime.now().subtract(const Duration(minutes: 10)),
-          answeredAt: DateTime.now().subtract(const Duration(minutes: 9)),
-          status: AckStatus.received,
-          snr: 1,
-          uplinkSnr: 1,
-          hopProbe: true);
-      await pump(tester, mode: ProbeMode.hop, sample: old);
-      expect(find.byKey(const ValueKey('out-back')), findsNothing);
-    });
-  });
-
-  testWidgets('the logger-stopped banner shows and closes', (tester) async {
-    DateTime? stopped = DateTime(2026);
+  testWidgets('the base logger alert shows with a close key', (tester) async {
+    // It was a banner of its own; now one of the Live alert slot's.
+    final alert = liveAlertsFrom(LiveAlertInputs(
+            now: DateTime(2026), loggerStoppedAt: DateTime(2026)))
+        .single;
+    expect(alert.id, LiveAlertId.baseLoggerStopped);
     await tester.pumpWidget(ProviderScope(
       key: UniqueKey(),
-      overrides: [
-        loggerStoppedProvider.overrideWith((ref) => stopped),
-      ],
       child: MaterialApp(
         theme: AppTheme.dark(),
-        home: const Scaffold(body: LoggerStoppedBanner()),
+        home: Scaffold(body: LiveAlertCard(alert: alert)),
       ),
     ));
     expect(
         find.textContaining('base logger stopped answering'), findsOneWidget);
-    stopped = null;
-    await tester.pumpWidget(ProviderScope(
-      key: UniqueKey(),
-      overrides: [loggerStoppedProvider.overrideWith((ref) => stopped)],
-      child: MaterialApp(
-        theme: AppTheme.dark(),
-        home: const Scaffold(body: LoggerStoppedBanner()),
-      ),
-    ));
-    expect(find.byKey(const ValueKey('logger-stopped-banner')), findsNothing);
+    expect(find.text('CAUTION · BASE LOGGER'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-alert-close')), findsOneWidget);
+    expect(
+        liveAlertsFrom(LiveAlertInputs(now: DateTime(2026))), isEmpty);
   });
 
   group('Be the base logger screen', () {
@@ -280,12 +202,11 @@ void main() {
           find.textContaining('#12 from MeshTest Mobile · 2 hops via Solar');
       await tester.scrollUntilVisible(line, 200);
       expect(line, findsOneWidget);
-      final answered = tester.widget<Column>(find
-          .descendant(
+      expect(
+          find.descendant(
               of: find.byKey(const ValueKey('logger-answered')),
-              matching: find.byType(Column))
-          .first);
-      expect((answered.children.last as Text).data, '1');
+              matching: find.text('1')),
+          findsOneWidget);
       await tester.scrollUntilVisible(
           find.byKey(const ValueKey('logger-stop')), -200);
       await tester.tap(find.byKey(const ValueKey('logger-stop')));

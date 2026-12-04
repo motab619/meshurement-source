@@ -309,6 +309,18 @@ class MeshCoreRouteType {
 }
 
 /// On-air payload types (src/Packet.h:19-32@sha).
+/// Node discovery control payloads (repeater MyMesh.cpp:786-787): the
+/// upper 4 bits of a CONTROL payload's first byte.
+class MeshCoreDiscover {
+  MeshCoreDiscover._();
+
+  /// NODE_DISCOVER_REQ (bit 0 = prefix_only).
+  static const request = 0x80;
+
+  /// NODE_DISCOVER_RESP (low 4 bits = the answering node's type).
+  static const response = 0x90;
+}
+
 class MeshCorePayloadType {
   MeshCorePayloadType._();
 

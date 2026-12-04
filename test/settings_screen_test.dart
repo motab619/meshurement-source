@@ -56,16 +56,17 @@ void main() {
     expect(find.text('Count relayed packets'), findsNothing);
 
     double y(String header) => tester.getTopLeft(find.text(header).first).dy;
+    // Section names are the panels' silkscreen header strips (caps).
     const order = [
-      'My nodes',
-      'Hardware',
-      'Display',
-      'Terrain',
-      'Active probing',
-      'Notifications',
-      'Data',
-      'Privacy',
-      'About',
+      'MY NODES',
+      'HARDWARE',
+      'DISPLAY',
+      'TERRAIN',
+      'ACTIVE PROBING',
+      'NOTIFICATIONS',
+      'DATA',
+      'PRIVACY',
+      'ABOUT',
     ];
     for (var i = 1; i < order.length; i++) {
       expect(y(order[i - 1]), lessThan(y(order[i])),
@@ -90,8 +91,9 @@ void main() {
       child: const MaterialApp(home: SettingsScreen()),
     ));
     await tester.pumpAndSettle();
-    final tile =
-        tester.widget<ListTile>(find.byKey(const ValueKey('erase-all-data')));
+    final tile = tester.widget<ListTile>(find.descendant(
+        of: find.byKey(const ValueKey('erase-all-data')),
+        matching: find.byType(ListTile)));
     expect(tile.enabled, isFalse);
     expect(find.textContaining('Not available in the demo'), findsOneWidget);
   });

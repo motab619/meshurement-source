@@ -235,6 +235,7 @@ shows no roles. Options are documented at the top of each module in
 | `base-logger` | the phone at the base as the logger: refuses the public channel, answers pings (pongs decoded on the mobile's serial side), base log rows, a readable `.meshlog` | the Mac sends 0x13 from the mobile's serial port (`HopWalker`); base key → public and back |
 | `base-log-import` | a `.meshlog` "from another device" splits a session's lost pings into heard / never heard, per ping; re-import replaces; own log refused | base key away/back; the fixture is built on the Mac |
 | `network-drive` | Network Mode on the private stand-in mesh (MeshTest): rows, paint rule, `track_points`, an automatic traceroute, a link gap; Base Mode still refuses public | base broadcasts telemetry over USB; mobile reboot; mobile key → public (traces off) and back |
+| `trace-route` | one trace route mobile → base answered directly; a second within 30 s `RATE_LIMITED`; deaf base `MAX_RETRANSMIT`; answered again | base `set_primary_psk` away and back |
 | `backups` | originals exist; "put back the way it was" verified over USB; **leaves the mobile un-set-up** | — |
 | `test-mesh-put-back` | every node on the checklist put back (relays, base, mobile); a relay's role and relay mode back, the mobile's admin key gone | — |
 

@@ -13684,6 +13684,351 @@ class NodeReadingsCompanion extends UpdateCompanion<NodeReadingRow> {
   }
 }
 
+class $NeighborReportsTable extends NeighborReports
+    with TableInfo<$NeighborReportsTable, NeighborReportRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NeighborReportsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _sessionIdMeta =
+      const VerificationMeta('sessionId');
+  @override
+  late final GeneratedColumn<int> sessionId = GeneratedColumn<int>(
+      'session_id', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: true,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('REFERENCES sessions (id)'));
+  static const VerificationMeta _timestampMeta =
+      const VerificationMeta('timestamp');
+  @override
+  late final GeneratedColumn<DateTime> timestamp = GeneratedColumn<DateTime>(
+      'timestamp', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _reporterNumMeta =
+      const VerificationMeta('reporterNum');
+  @override
+  late final GeneratedColumn<int> reporterNum = GeneratedColumn<int>(
+      'reporter_num', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _neighborNumMeta =
+      const VerificationMeta('neighborNum');
+  @override
+  late final GeneratedColumn<int> neighborNum = GeneratedColumn<int>(
+      'neighbor_num', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _snrMeta = const VerificationMeta('snr');
+  @override
+  late final GeneratedColumn<double> snr = GeneratedColumn<double>(
+      'snr', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, sessionId, timestamp, reporterNum, neighborNum, snr];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'neighbor_reports';
+  @override
+  VerificationContext validateIntegrity(Insertable<NeighborReportRow> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('session_id')) {
+      context.handle(_sessionIdMeta,
+          sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta));
+    } else if (isInserting) {
+      context.missing(_sessionIdMeta);
+    }
+    if (data.containsKey('timestamp')) {
+      context.handle(_timestampMeta,
+          timestamp.isAcceptableOrUnknown(data['timestamp']!, _timestampMeta));
+    } else if (isInserting) {
+      context.missing(_timestampMeta);
+    }
+    if (data.containsKey('reporter_num')) {
+      context.handle(
+          _reporterNumMeta,
+          reporterNum.isAcceptableOrUnknown(
+              data['reporter_num']!, _reporterNumMeta));
+    } else if (isInserting) {
+      context.missing(_reporterNumMeta);
+    }
+    if (data.containsKey('neighbor_num')) {
+      context.handle(
+          _neighborNumMeta,
+          neighborNum.isAcceptableOrUnknown(
+              data['neighbor_num']!, _neighborNumMeta));
+    } else if (isInserting) {
+      context.missing(_neighborNumMeta);
+    }
+    if (data.containsKey('snr')) {
+      context.handle(
+          _snrMeta, snr.isAcceptableOrUnknown(data['snr']!, _snrMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NeighborReportRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NeighborReportRow(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      sessionId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}session_id'])!,
+      timestamp: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}timestamp'])!,
+      reporterNum: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}reporter_num'])!,
+      neighborNum: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}neighbor_num'])!,
+      snr: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}snr']),
+    );
+  }
+
+  @override
+  $NeighborReportsTable createAlias(String alias) {
+    return $NeighborReportsTable(attachedDatabase, alias);
+  }
+}
+
+class NeighborReportRow extends DataClass
+    implements Insertable<NeighborReportRow> {
+  final int id;
+  final int sessionId;
+  final DateTime timestamp;
+  final int reporterNum;
+  final int neighborNum;
+  final double? snr;
+  const NeighborReportRow(
+      {required this.id,
+      required this.sessionId,
+      required this.timestamp,
+      required this.reporterNum,
+      required this.neighborNum,
+      this.snr});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['session_id'] = Variable<int>(sessionId);
+    map['timestamp'] = Variable<DateTime>(timestamp);
+    map['reporter_num'] = Variable<int>(reporterNum);
+    map['neighbor_num'] = Variable<int>(neighborNum);
+    if (!nullToAbsent || snr != null) {
+      map['snr'] = Variable<double>(snr);
+    }
+    return map;
+  }
+
+  NeighborReportsCompanion toCompanion(bool nullToAbsent) {
+    return NeighborReportsCompanion(
+      id: Value(id),
+      sessionId: Value(sessionId),
+      timestamp: Value(timestamp),
+      reporterNum: Value(reporterNum),
+      neighborNum: Value(neighborNum),
+      snr: snr == null && nullToAbsent ? const Value.absent() : Value(snr),
+    );
+  }
+
+  factory NeighborReportRow.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NeighborReportRow(
+      id: serializer.fromJson<int>(json['id']),
+      sessionId: serializer.fromJson<int>(json['sessionId']),
+      timestamp: serializer.fromJson<DateTime>(json['timestamp']),
+      reporterNum: serializer.fromJson<int>(json['reporterNum']),
+      neighborNum: serializer.fromJson<int>(json['neighborNum']),
+      snr: serializer.fromJson<double?>(json['snr']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'sessionId': serializer.toJson<int>(sessionId),
+      'timestamp': serializer.toJson<DateTime>(timestamp),
+      'reporterNum': serializer.toJson<int>(reporterNum),
+      'neighborNum': serializer.toJson<int>(neighborNum),
+      'snr': serializer.toJson<double?>(snr),
+    };
+  }
+
+  NeighborReportRow copyWith(
+          {int? id,
+          int? sessionId,
+          DateTime? timestamp,
+          int? reporterNum,
+          int? neighborNum,
+          Value<double?> snr = const Value.absent()}) =>
+      NeighborReportRow(
+        id: id ?? this.id,
+        sessionId: sessionId ?? this.sessionId,
+        timestamp: timestamp ?? this.timestamp,
+        reporterNum: reporterNum ?? this.reporterNum,
+        neighborNum: neighborNum ?? this.neighborNum,
+        snr: snr.present ? snr.value : this.snr,
+      );
+  NeighborReportRow copyWithCompanion(NeighborReportsCompanion data) {
+    return NeighborReportRow(
+      id: data.id.present ? data.id.value : this.id,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      timestamp: data.timestamp.present ? data.timestamp.value : this.timestamp,
+      reporterNum:
+          data.reporterNum.present ? data.reporterNum.value : this.reporterNum,
+      neighborNum:
+          data.neighborNum.present ? data.neighborNum.value : this.neighborNum,
+      snr: data.snr.present ? data.snr.value : this.snr,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NeighborReportRow(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('reporterNum: $reporterNum, ')
+          ..write('neighborNum: $neighborNum, ')
+          ..write('snr: $snr')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, sessionId, timestamp, reporterNum, neighborNum, snr);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NeighborReportRow &&
+          other.id == this.id &&
+          other.sessionId == this.sessionId &&
+          other.timestamp == this.timestamp &&
+          other.reporterNum == this.reporterNum &&
+          other.neighborNum == this.neighborNum &&
+          other.snr == this.snr);
+}
+
+class NeighborReportsCompanion extends UpdateCompanion<NeighborReportRow> {
+  final Value<int> id;
+  final Value<int> sessionId;
+  final Value<DateTime> timestamp;
+  final Value<int> reporterNum;
+  final Value<int> neighborNum;
+  final Value<double?> snr;
+  const NeighborReportsCompanion({
+    this.id = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.timestamp = const Value.absent(),
+    this.reporterNum = const Value.absent(),
+    this.neighborNum = const Value.absent(),
+    this.snr = const Value.absent(),
+  });
+  NeighborReportsCompanion.insert({
+    this.id = const Value.absent(),
+    required int sessionId,
+    required DateTime timestamp,
+    required int reporterNum,
+    required int neighborNum,
+    this.snr = const Value.absent(),
+  })  : sessionId = Value(sessionId),
+        timestamp = Value(timestamp),
+        reporterNum = Value(reporterNum),
+        neighborNum = Value(neighborNum);
+  static Insertable<NeighborReportRow> custom({
+    Expression<int>? id,
+    Expression<int>? sessionId,
+    Expression<DateTime>? timestamp,
+    Expression<int>? reporterNum,
+    Expression<int>? neighborNum,
+    Expression<double>? snr,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sessionId != null) 'session_id': sessionId,
+      if (timestamp != null) 'timestamp': timestamp,
+      if (reporterNum != null) 'reporter_num': reporterNum,
+      if (neighborNum != null) 'neighbor_num': neighborNum,
+      if (snr != null) 'snr': snr,
+    });
+  }
+
+  NeighborReportsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? sessionId,
+      Value<DateTime>? timestamp,
+      Value<int>? reporterNum,
+      Value<int>? neighborNum,
+      Value<double?>? snr}) {
+    return NeighborReportsCompanion(
+      id: id ?? this.id,
+      sessionId: sessionId ?? this.sessionId,
+      timestamp: timestamp ?? this.timestamp,
+      reporterNum: reporterNum ?? this.reporterNum,
+      neighborNum: neighborNum ?? this.neighborNum,
+      snr: snr ?? this.snr,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (sessionId.present) {
+      map['session_id'] = Variable<int>(sessionId.value);
+    }
+    if (timestamp.present) {
+      map['timestamp'] = Variable<DateTime>(timestamp.value);
+    }
+    if (reporterNum.present) {
+      map['reporter_num'] = Variable<int>(reporterNum.value);
+    }
+    if (neighborNum.present) {
+      map['neighbor_num'] = Variable<int>(neighborNum.value);
+    }
+    if (snr.present) {
+      map['snr'] = Variable<double>(snr.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NeighborReportsCompanion(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('reporterNum: $reporterNum, ')
+          ..write('neighborNum: $neighborNum, ')
+          ..write('snr: $snr')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -13707,6 +14052,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SessionLinkGapsTable sessionLinkGaps =
       $SessionLinkGapsTable(this);
   late final $NodeReadingsTable nodeReadings = $NodeReadingsTable(this);
+  late final $NeighborReportsTable neighborReports =
+      $NeighborReportsTable(this);
   late final Index idxBaseLogPacketsLogTime = Index(
       'idx_base_log_packets_log_time',
       'CREATE INDEX idx_base_log_packets_log_time ON base_log_packets (log_id, timestamp)');
@@ -13737,6 +14084,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         trackPoints,
         sessionLinkGaps,
         nodeReadings,
+        neighborReports,
         idxBaseLogPacketsLogTime,
         idxBaseLogPacketsFromId,
         idxBaseLogProbesRunSeq
@@ -14849,6 +15197,23 @@ final class $$SessionsTableReferences
     return ProcessedTableManager(
         manager.$state.copyWith(prefetchedData: cache));
   }
+
+  static MultiTypedResultKey<$NeighborReportsTable, List<NeighborReportRow>>
+      _neighborReportsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.neighborReports,
+              aliasName: $_aliasNameGenerator(
+                  db.sessions.id, db.neighborReports.sessionId));
+
+  $$NeighborReportsTableProcessedTableManager get neighborReportsRefs {
+    final manager =
+        $$NeighborReportsTableTableManager($_db, $_db.neighborReports)
+            .filter((f) => f.sessionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache =
+        $_typedResult.readTableOrNull(_neighborReportsRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$SessionsTableFilterComposer
@@ -15154,6 +15519,27 @@ class $$SessionsTableFilterComposer
             $$NodeReadingsTableFilterComposer(
               $db: $db,
               $table: $db.nodeReadings,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
+
+  Expression<bool> neighborReportsRefs(
+      Expression<bool> Function($$NeighborReportsTableFilterComposer f) f) {
+    final $$NeighborReportsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.neighborReports,
+        getReferencedColumn: (t) => t.sessionId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$NeighborReportsTableFilterComposer(
+              $db: $db,
+              $table: $db.neighborReports,
               $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
               joinBuilder: joinBuilder,
               $removeJoinBuilderFromRootComposer:
@@ -15655,6 +16041,27 @@ class $$SessionsTableAnnotationComposer
             ));
     return f(composer);
   }
+
+  Expression<T> neighborReportsRefs<T extends Object>(
+      Expression<T> Function($$NeighborReportsTableAnnotationComposer a) f) {
+    final $$NeighborReportsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.neighborReports,
+        getReferencedColumn: (t) => t.sessionId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$NeighborReportsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.neighborReports,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
 }
 
 class $$SessionsTableTableManager extends RootTableManager<
@@ -15677,7 +16084,8 @@ class $$SessionsTableTableManager extends RootTableManager<
         bool sessionRelaysRefs,
         bool trackPointsRefs,
         bool sessionLinkGapsRefs,
-        bool nodeReadingsRefs})> {
+        bool nodeReadingsRefs,
+        bool neighborReportsRefs})> {
   $$SessionsTableTableManager(_$AppDatabase db, $SessionsTable table)
       : super(TableManagerState(
           db: db,
@@ -15865,7 +16273,8 @@ class $$SessionsTableTableManager extends RootTableManager<
               sessionRelaysRefs = false,
               trackPointsRefs = false,
               sessionLinkGapsRefs = false,
-              nodeReadingsRefs = false}) {
+              nodeReadingsRefs = false,
+              neighborReportsRefs = false}) {
             return PrefetchHooks(
               db: db,
               explicitlyWatchedTables: [
@@ -15874,7 +16283,8 @@ class $$SessionsTableTableManager extends RootTableManager<
                 if (sessionRelaysRefs) db.sessionRelays,
                 if (trackPointsRefs) db.trackPoints,
                 if (sessionLinkGapsRefs) db.sessionLinkGaps,
-                if (nodeReadingsRefs) db.nodeReadings
+                if (nodeReadingsRefs) db.nodeReadings,
+                if (neighborReportsRefs) db.neighborReports
               ],
               addJoins: <
                   T extends TableManagerState<
@@ -16001,6 +16411,19 @@ class $$SessionsTableTableManager extends RootTableManager<
                         referencedItemsForCurrentItem:
                             (item, referencedItems) => referencedItems
                                 .where((e) => e.sessionId == item.id),
+                        typedResults: items),
+                  if (neighborReportsRefs)
+                    await $_getPrefetchedData<Session, $SessionsTable,
+                            NeighborReportRow>(
+                        currentTable: table,
+                        referencedTable: $$SessionsTableReferences
+                            ._neighborReportsRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$SessionsTableReferences(db, table, p0)
+                                .neighborReportsRefs,
+                        referencedItemsForCurrentItem:
+                            (item, referencedItems) => referencedItems
+                                .where((e) => e.sessionId == item.id),
                         typedResults: items)
                 ];
               },
@@ -16029,7 +16452,8 @@ typedef $$SessionsTableProcessedTableManager = ProcessedTableManager<
         bool sessionRelaysRefs,
         bool trackPointsRefs,
         bool sessionLinkGapsRefs,
-        bool nodeReadingsRefs})>;
+        bool nodeReadingsRefs,
+        bool neighborReportsRefs})>;
 typedef $$PacketEventsTableCreateCompanionBuilder = PacketEventsCompanion
     Function({
   Value<int> id,
@@ -22719,6 +23143,292 @@ typedef $$NodeReadingsTableProcessedTableManager = ProcessedTableManager<
     (NodeReadingRow, $$NodeReadingsTableReferences),
     NodeReadingRow,
     PrefetchHooks Function({bool sessionId})>;
+typedef $$NeighborReportsTableCreateCompanionBuilder = NeighborReportsCompanion
+    Function({
+  Value<int> id,
+  required int sessionId,
+  required DateTime timestamp,
+  required int reporterNum,
+  required int neighborNum,
+  Value<double?> snr,
+});
+typedef $$NeighborReportsTableUpdateCompanionBuilder = NeighborReportsCompanion
+    Function({
+  Value<int> id,
+  Value<int> sessionId,
+  Value<DateTime> timestamp,
+  Value<int> reporterNum,
+  Value<int> neighborNum,
+  Value<double?> snr,
+});
+
+final class $$NeighborReportsTableReferences extends BaseReferences<
+    _$AppDatabase, $NeighborReportsTable, NeighborReportRow> {
+  $$NeighborReportsTableReferences(
+      super.$_db, super.$_table, super.$_typedResult);
+
+  static $SessionsTable _sessionIdTable(_$AppDatabase db) =>
+      db.sessions.createAlias(
+          $_aliasNameGenerator(db.neighborReports.sessionId, db.sessions.id));
+
+  $$SessionsTableProcessedTableManager get sessionId {
+    final $_column = $_itemColumn<int>('session_id')!;
+
+    final manager = $$SessionsTableTableManager($_db, $_db.sessions)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sessionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$NeighborReportsTableFilterComposer
+    extends Composer<_$AppDatabase, $NeighborReportsTable> {
+  $$NeighborReportsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get timestamp => $composableBuilder(
+      column: $table.timestamp, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get reporterNum => $composableBuilder(
+      column: $table.reporterNum, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get neighborNum => $composableBuilder(
+      column: $table.neighborNum, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get snr => $composableBuilder(
+      column: $table.snr, builder: (column) => ColumnFilters(column));
+
+  $$SessionsTableFilterComposer get sessionId {
+    final $$SessionsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.sessionId,
+        referencedTable: $db.sessions,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$SessionsTableFilterComposer(
+              $db: $db,
+              $table: $db.sessions,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$NeighborReportsTableOrderingComposer
+    extends Composer<_$AppDatabase, $NeighborReportsTable> {
+  $$NeighborReportsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get timestamp => $composableBuilder(
+      column: $table.timestamp, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get reporterNum => $composableBuilder(
+      column: $table.reporterNum, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get neighborNum => $composableBuilder(
+      column: $table.neighborNum, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get snr => $composableBuilder(
+      column: $table.snr, builder: (column) => ColumnOrderings(column));
+
+  $$SessionsTableOrderingComposer get sessionId {
+    final $$SessionsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.sessionId,
+        referencedTable: $db.sessions,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$SessionsTableOrderingComposer(
+              $db: $db,
+              $table: $db.sessions,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$NeighborReportsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $NeighborReportsTable> {
+  $$NeighborReportsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get timestamp =>
+      $composableBuilder(column: $table.timestamp, builder: (column) => column);
+
+  GeneratedColumn<int> get reporterNum => $composableBuilder(
+      column: $table.reporterNum, builder: (column) => column);
+
+  GeneratedColumn<int> get neighborNum => $composableBuilder(
+      column: $table.neighborNum, builder: (column) => column);
+
+  GeneratedColumn<double> get snr =>
+      $composableBuilder(column: $table.snr, builder: (column) => column);
+
+  $$SessionsTableAnnotationComposer get sessionId {
+    final $$SessionsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.sessionId,
+        referencedTable: $db.sessions,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$SessionsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.sessions,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$NeighborReportsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $NeighborReportsTable,
+    NeighborReportRow,
+    $$NeighborReportsTableFilterComposer,
+    $$NeighborReportsTableOrderingComposer,
+    $$NeighborReportsTableAnnotationComposer,
+    $$NeighborReportsTableCreateCompanionBuilder,
+    $$NeighborReportsTableUpdateCompanionBuilder,
+    (NeighborReportRow, $$NeighborReportsTableReferences),
+    NeighborReportRow,
+    PrefetchHooks Function({bool sessionId})> {
+  $$NeighborReportsTableTableManager(
+      _$AppDatabase db, $NeighborReportsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NeighborReportsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NeighborReportsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NeighborReportsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> sessionId = const Value.absent(),
+            Value<DateTime> timestamp = const Value.absent(),
+            Value<int> reporterNum = const Value.absent(),
+            Value<int> neighborNum = const Value.absent(),
+            Value<double?> snr = const Value.absent(),
+          }) =>
+              NeighborReportsCompanion(
+            id: id,
+            sessionId: sessionId,
+            timestamp: timestamp,
+            reporterNum: reporterNum,
+            neighborNum: neighborNum,
+            snr: snr,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int sessionId,
+            required DateTime timestamp,
+            required int reporterNum,
+            required int neighborNum,
+            Value<double?> snr = const Value.absent(),
+          }) =>
+              NeighborReportsCompanion.insert(
+            id: id,
+            sessionId: sessionId,
+            timestamp: timestamp,
+            reporterNum: reporterNum,
+            neighborNum: neighborNum,
+            snr: snr,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$NeighborReportsTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({sessionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (sessionId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.sessionId,
+                    referencedTable:
+                        $$NeighborReportsTableReferences._sessionIdTable(db),
+                    referencedColumn:
+                        $$NeighborReportsTableReferences._sessionIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$NeighborReportsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $NeighborReportsTable,
+    NeighborReportRow,
+    $$NeighborReportsTableFilterComposer,
+    $$NeighborReportsTableOrderingComposer,
+    $$NeighborReportsTableAnnotationComposer,
+    $$NeighborReportsTableCreateCompanionBuilder,
+    $$NeighborReportsTableUpdateCompanionBuilder,
+    (NeighborReportRow, $$NeighborReportsTableReferences),
+    NeighborReportRow,
+    PrefetchHooks Function({bool sessionId})>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -22757,4 +23467,6 @@ class $AppDatabaseManager {
       $$SessionLinkGapsTableTableManager(_db, _db.sessionLinkGaps);
   $$NodeReadingsTableTableManager get nodeReadings =>
       $$NodeReadingsTableTableManager(_db, _db.nodeReadings);
+  $$NeighborReportsTableTableManager get neighborReports =>
+      $$NeighborReportsTableTableManager(_db, _db.neighborReports);
 }

@@ -17,7 +17,7 @@ import '../screens/radio_setup_screen.dart';
 import '../theme/app_theme.dart';
 import 'connection_banner.dart' show showConnectDialog;
 import 'create_map_dialog.dart';
-import 'pro_tag.dart';
+import '../panel/panel.dart';
 
 /// One step of the checklist: what to do, what has happened, and whether
 /// it is done.
@@ -74,7 +74,7 @@ List<GetStartedStep> getStartedSteps({
           ? (link == RadioConnectionState.ready
               ? 'Connected: $lastName'
               : lastName)
-          : 'Pair over Bluetooth. Connect the node you\'ll carry.',
+          : 'Pair over Bluetooth with the node you\'ll carry.',
       done: connected,
       action: 'Connect',
     ),
@@ -86,9 +86,8 @@ List<GetStartedStep> getStartedSteps({
               ? 'Base set. The mobile still needs doing.'
               : mobile != null
                   ? 'Mobile set. The base still needs doing.'
-                  : 'Puts both nodes alone on a private channel and names '
-                      'one the base, one the mobile. A few minutes; '
-                      'Meshtastic nodes restart.',
+                  : 'Both nodes on a private channel, one base and one '
+                      'mobile. A few minutes; nodes may restart.',
       done: base != null && mobile != null,
       action: 'Open Node Setup',
     ),
@@ -96,7 +95,7 @@ List<GetStartedStep> getStartedSteps({
       title: 'Make a map',
       detail: mapCount > 0
           ? plural(mapCount, 'map')
-          : 'A map is a place: where the base sits. Sessions collect under it.',
+          : 'A map is the place where the base sits.',
       done: mapCount > 0,
       action: 'New map',
     ),
@@ -104,8 +103,8 @@ List<GetStartedStep> getStartedSteps({
       title: 'Record your first walk',
       detail: sessionCount > 0
           ? plural(sessionCount, 'session')
-          : 'Leave the base behind, take the mobile and the phone, then tap '
-              'Start session on the Live tab.',
+          : 'Leave the base, carry the mobile and tap Start session on '
+              'the Live tab.',
       done: sessionCount > 0,
       action: 'Go to Live',
     ),
@@ -240,7 +239,7 @@ class GetStartedPill extends ConsumerWidget {
               button: true,
               label: current == 3
                   ? '$label. Opens the session panel.'
-                  : '$label. Opens the checklist on the Coverage tab.',
+                  : '$label. Opens the checklist on the Results tab.',
               excludeSemantics: true,
               child: InkWell(
                 key: const ValueKey('get-started-pill'),
@@ -284,10 +283,12 @@ class GetStartedPill extends ConsumerWidget {
   }
 }
 
-/// "Get started" checklist at the top of the Coverage tab: four steps that
-/// tick themselves off as the real thing happens, one button for the
-/// current step. Hidden once dismissed (About → Show checklist again
-/// brings it back), for existing installs, and in demo mode.
+/// "Get started" at the top of the Coverage tab, as a manual's PROCEDURE:
+/// four numbered steps that read OK as the real thing happens, the current
+/// one marked NEXT with its key, and the steps ahead keeping a small key
+/// so they can be done out of order. Hidden once dismissed (About → Show
+/// checklist again brings it back), for existing installs, and in demo
+/// mode.
 class GetStartedCard extends ConsumerWidget {
   const GetStartedCard({super.key});
 
@@ -329,204 +330,112 @@ class GetStartedCard extends ConsumerWidget {
     final allDone = current < 0;
     final isPro = ref.watch(isProProvider).valueOrNull ??
         ref.read(proEntitlementProvider).isPro;
+    final c = PanelColors.of(context);
 
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final kicker = theme.readout.label.copyWith(
-      fontFamily: ReadoutStyles.monoFamily,
-      fontSize: 12,
-      letterSpacing: 1.0,
-      color: scheme.primary,
-    );
-
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    allDone
-                        ? 'ALL SET'
-                        : 'GET STARTED · ${current + 1}/${steps.length}',
-                    style: kicker,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Hide checklist',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => _hide(ref),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(
-                allDone
-                    ? "You've recorded a session"
-                    : 'Your first coverage test',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (allDone) ...[
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  'Open a map to see where the signal held and where it gave '
-                  'out. Record more walks on the same route; with Pro you can '
-                  'compare them side by side.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => _hide(ref),
-                  child: const Text('Done'),
-                ),
-              ),
-            ] else
-              for (var i = 0; i < steps.length; i++)
-                _StepRow(
-                  number: i + 1,
-                  step: steps[i],
-                  isCurrent: i == current,
-                  onAction: () => _act(context, ref, i),
-                  // The last step has a second way in: the guided test.
-                  secondAction: i == 3 ? 'Walk me through a test' : null,
-                  // Guided tests are Pro: mark the way in, as the
-                  // Coverage tab's "Plan a test" does.
-                  secondActionPro: i == 3 && !isPro,
-                  onSecondAction:
-                      i == 3 ? () => GuidedTestFlow.open(context) : null,
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A numbered line: mono number (a tick once done, orange while current,
-/// muted when still ahead), title, detail, and a button on every step not
-/// yet done (filled on the current one, outlined on those ahead), plus
-/// the second button on the current
-/// step.
-class _StepRow extends StatelessWidget {
-  const _StepRow({
-    required this.number,
-    required this.step,
-    required this.isCurrent,
-    required this.onAction,
-    this.secondAction,
-    this.onSecondAction,
-    this.secondActionPro = false,
-  });
-
-  final int number;
-  final GetStartedStep step;
-  final bool isCurrent;
-  final VoidCallback onAction;
-
-  /// Optional second key on the current step.
-  final String? secondAction;
-  final VoidCallback? onSecondAction;
-
-  /// Shows a PRO tag on the second key.
-  final bool secondActionPro;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final ahead = !step.done && !isCurrent;
-    final muted = scheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12, right: 8),
+    final title = Padding(
+      padding: const EdgeInsets.only(left: panelGutter, right: 8),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 32,
-            child: step.done
-                ? Icon(Icons.check, size: 18, color: scheme.primary)
-                : Text(
-                    number.toString().padLeft(2, '0'),
-                    style: theme.readout.label.copyWith(
-                      fontFamily: ReadoutStyles.monoFamily,
-                      fontSize: 14,
-                      color: isCurrent ? scheme.primary : muted,
-                    ),
-                  ),
-          ),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  step.title,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: ahead ? muted : null,
-                    decoration: step.done ? TextDecoration.lineThrough : null,
-                    decorationColor: muted,
-                  ),
-                ),
-                if (!ahead) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    step.detail,
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
-                ],
-                // Every step still to do has its button, so they can be
-                // taken out of order (first run 2026-11-06: with Radio
-                // Setup half done, "Make a map" had no way in). The
-                // current one is filled, the ones ahead outlined.
-                if (!step.done) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (isCurrent)
-                        FilledButton.tonal(
-                          onPressed: onAction,
-                          child: Text(step.action),
-                        )
-                      else
-                        OutlinedButton(
-                          onPressed: onAction,
-                          child: Text(step.action),
-                        ),
-                      if (secondAction != null && isCurrent)
-                        OutlinedButton(
-                          onPressed: onSecondAction,
-                          child: secondActionPro
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(child: Text(secondAction!)),
-                                    const SizedBox(width: 6),
-                                    const ProTag(),
-                                  ],
-                                )
-                              : Text(secondAction!),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
+            child: Text(
+              allDone
+                  ? "You've recorded a session"
+                  : 'Your first coverage test',
+              style: PanelText.legend(context, size: 15),
             ),
+          ),
+          IconButton(
+            tooltip: 'Hide checklist',
+            icon: Icon(Icons.close, size: 20, color: c.silkscreen),
+            onPressed: () => _hide(ref),
           ),
         ],
       ),
+    );
+
+    return PanelSurface(
+      headerLeft:
+          allDone ? 'All set' : 'Get started · ${current + 1}/${steps.length}',
+      headerRight: 'Procedure',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          title,
+          const SizedBox(height: 8),
+          if (allDone) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: panelGutter),
+              child: PanelNote(
+                text: 'Open a map to see where the signal held. Record the '
+                    'same route again to compare setups (Pro).',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+              child: RecKey(
+                label: 'Done',
+                kind: RecKeyKind.neutral,
+                onPressed: () => _hide(ref),
+              ),
+            ),
+          ] else
+            ProcedureList(steps: [
+              for (var i = 0; i < steps.length; i++)
+                _step(context, ref, i, steps[i], i == current, proTag: !isPro),
+            ]),
+        ],
+      ),
+    );
+  }
+
+  /// One step: OK once done, NEXT (orange) with its key while current,
+  /// "—" with a quiet key while still ahead. The current last step has a
+  /// second way in: the guided test (PRO for a free user).
+  ProcedureStep _step(BuildContext context, WidgetRef ref, int i,
+      GetStartedStep step, bool isCurrent,
+      {required bool proTag}) {
+    final c = PanelColors.of(context);
+    final ahead = !step.done && !isCurrent;
+    Widget? action;
+    if (!step.done) {
+      final main = PanelButton(
+        label: step.action,
+        color: isCurrent ? null : c.muted,
+        onPressed: () => _act(context, ref, i),
+      );
+      action = isCurrent && i == 3
+          ? Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                main,
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  PanelButton(
+                    label: 'Walk me through a test',
+                    color: c.silkscreen,
+                    onPressed: () => GuidedTestFlow.open(context),
+                  ),
+                  // Guided tests are Pro: mark the way in, as the
+                  // Coverage tab's "Plan a test" does.
+                  if (proTag) ...[
+                    const SizedBox(width: 6),
+                    const PanelTag('Pro'),
+                  ],
+                ]),
+              ],
+            )
+          : main;
+    }
+    return ProcedureStep(
+      number: '${i + 1}',
+      label: step.title,
+      status: step.done ? 'OK' : (isCurrent ? 'Next' : '—'),
+      statusKind: step.done
+          ? ProcedureStatus.ok
+          : (isCurrent ? ProcedureStatus.fix : ProcedureStatus.wait),
+      subtitle: ahead ? null : step.detail,
+      action: action,
     );
   }
 }

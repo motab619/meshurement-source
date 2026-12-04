@@ -13,7 +13,8 @@ import '../../providers.dart';
 import '../../services/live_activity_service.dart';
 import '../../services/pro_entitlement.dart';
 import '../../utils/constants.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/guided/panel_text_key.dart';
 import '../../utils/app_info.dart';
 import '../layout/window_class.dart';
 
@@ -113,117 +114,149 @@ class _ProPaywallScreenState extends ConsumerState<ProPaywallScreen> {
     final service = ref.watch(proEntitlementProvider);
     final status = ref.watch(proStatusProvider).value ?? service.status;
 
+    final c = PanelColors.of(context);
+    final linkStyle = TextButton.styleFrom(
+      foregroundColor: c.display,
+      minimumSize: const Size(48, 48),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text(AppInfo.proName)),
       body: WideColumn(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (status.isPro) ...[
-              _ActiveCard(
-                  status: status,
-                  // Reached from a Pro feature: a plain way back to it
-                  // (field test 2026-11-25: after the purchase the paywall
-                  // stayed with no button, "I'm stuck").
-                  onContinue: widget.feature == null
-                      ? null
-                      : () => Navigator.of(context).maybePop(),
-                  onManage: () => _open(_onPlay(status)
-                      ? playManageSubscriptionsUrl
-                      : manageSubscriptionsUrl)),
-              const SizedBox(height: 16),
-              const _FeatureList(),
-              const SizedBox(height: 16),
-            ] else ...[
-              // What was tapped, then the plan and its button, then what
-              // Pro includes: price and trial without scrolling.
-              if (widget.feature != null) ...[
-                Text('This needs Pro: ${widget.feature!.title}.',
-                    key: const ValueKey('paywall-feature'),
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-              ],
-              Text(
-                '${AppInfo.displayName} stays free: mapping, pings, charts, '
-                'coverage layers and export all work without Pro.',
-                style: Theme.of(context).textTheme.bodyMedium,
+            PanelSurface(
+              headerLeft: AppInfo.proName,
+              headerRight: status.isPro
+                  ? 'Active'
+                  : widget.feature == null
+                      ? 'Plans'
+                      : 'Needs Pro',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (status.isPro) ...[
+                      _ActiveCard(
+                          status: status,
+                          // Reached from a Pro feature: a plain way back to
+                          // it (field test 2026-11-25: after the purchase
+                          // the paywall stayed with no button, "I'm
+                          // stuck").
+                          onContinue: widget.feature == null
+                              ? null
+                              : () => Navigator.of(context).maybePop(),
+                          onManage: () => _open(_onPlay(status)
+                              ? playManageSubscriptionsUrl
+                              : manageSubscriptionsUrl)),
+                      const SizedBox(height: 20),
+                      const _FeatureList(),
+                    ] else ...[
+                      // What was tapped, then the plan and its button, then
+                      // what Pro includes: price and trial without
+                      // scrolling.
+                      if (widget.feature != null) ...[
+                        Text('This needs Pro: ${widget.feature!.title}.',
+                            key: const ValueKey('paywall-feature'),
+                            style: PanelText.body(context, color: c.legend)
+                                .copyWith(
+                                    fontSize: 19,
+                                    height: 1.3,
+                                    fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                      ],
+                      Text(
+                        '${AppInfo.displayName} stays free: mapping, pings, '
+                        'charts, coverage layers and export all work without '
+                        'Pro.',
+                        style: PanelText.body(context).copyWith(fontSize: 14),
+                      ),
+                      const SizedBox(height: 14),
+                      if (status.error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: PanelNote(
+                              kind: PanelNoteKind.caution,
+                              title: 'Store',
+                              text: status.error!),
+                        ),
+                      if (!status.productsLoaded)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (status.yearly != null)
+                        _PlanCard(
+                          key: const Key('plan_yearly'),
+                          title: 'Yearly plan',
+                          // The billed amount is the largest line (App
+                          // Review 3.1.2); the trial is the smaller line
+                          // under it.
+                          headline: '${status.yearly!.displayPrice} per '
+                              '${status.yearly!.periodLabel}',
+                          trial: status.yearly!.trialLabel != null
+                              ? 'First ${status.yearly!.trialLabel}'
+                              : status.yearly!.introPriceLabel,
+                          caption: 'Auto-renews every year. Cancel anytime.',
+                          action: status.yearly!.trialLabel != null
+                              ? 'Try free for ${_trialLength(status.yearly!.trialLabel!)}'
+                              : 'Subscribe',
+                          afterAction: status.yearly!.trialLabel != null ||
+                                  status.yearly!.introPriceLabel != null
+                              ? 'then ${status.yearly!.displayPrice}/'
+                                  '${status.yearly!.periodLabel}'
+                              : null,
+                          busy: status.busy,
+                          onTap: service.buyYearly,
+                        )
+                      else
+                        // No plan came back (store unreachable, products
+                        // not live yet): offer another try instead of a
+                        // dead end.
+                        PanelTextKey(
+                          key: const ValueKey('paywall-retry'),
+                          label: 'Try again',
+                          primary: false,
+                          onPressed: status.busy ? null : service.loadProducts,
+                        ),
+                      Center(
+                        child: TextButton(
+                          style: linkStyle,
+                          onPressed: status.busy ? null : service.restore,
+                          child: const Text('Restore Purchases'),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const _FeatureList(),
+                      const SizedBox(height: 16),
+                      // No plan from the store, no price to state (a fixed
+                      // one would be wrong outside the US); nothing can be
+                      // bought then.
+                      if (status.yearly != null)
+                        _Disclosure(
+                            yearly: status.yearly!, play: _onPlay(status)),
+                    ],
+                    const SizedBox(height: 4),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          style: linkStyle,
+                          onPressed: () => _open(privacyPolicyUrl),
+                          child: const Text('Privacy Policy'),
+                        ),
+                        TextButton(
+                          style: linkStyle,
+                          onPressed: () => _open(
+                              _onPlay(status) ? playTermsUrl : termsOfUseUrl),
+                          child: const Text('Terms of Use'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              if (status.error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(status.error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error)),
-                ),
-              if (!status.productsLoaded)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (status.yearly != null)
-                _PlanCard(
-                  key: const Key('plan_yearly'),
-                  title: 'Yearly plan',
-                  // The billed amount is the largest line (App Review
-                  // 3.1.2); the trial is the smaller line under it.
-                  headline: '${status.yearly!.displayPrice} per '
-                      '${status.yearly!.periodLabel}',
-                  trial: status.yearly!.trialLabel == null
-                      ? null
-                      : 'First ${status.yearly!.trialLabel}',
-                  caption: 'Auto-renews every year. Cancel anytime.',
-                  action: status.yearly!.trialLabel == null
-                      ? 'Subscribe'
-                      : 'Try free for ${_trialLength(status.yearly!.trialLabel!)}',
-                  afterAction: status.yearly!.trialLabel == null
-                      ? null
-                      : 'then ${status.yearly!.displayPrice}/'
-                          '${status.yearly!.periodLabel}',
-                  busy: status.busy,
-                  onTap: service.buyYearly,
-                )
-              else
-                // No plan came back (store unreachable, products not live
-                // yet): offer another try instead of a dead end.
-                Center(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('paywall-retry'),
-                    onPressed: status.busy ? null : service.loadProducts,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Try again'),
-                  ),
-                ),
-              Center(
-                child: TextButton(
-                  onPressed: status.busy ? null : service.restore,
-                  child: const Text('Restore Purchases'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const _FeatureList(),
-              const SizedBox(height: 16),
-              // No plan from the store, no price to state (a fixed one
-              // would be wrong outside the US); nothing can be bought then.
-              if (status.yearly != null)
-                _Disclosure(yearly: status.yearly!, play: _onPlay(status)),
-            ],
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                TextButton(
-                  onPressed: () => _open(privacyPolicyUrl),
-                  child: const Text('Privacy Policy'),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      _open(_onPlay(status) ? playTermsUrl : termsOfUseUrl),
-                  child: const Text('Terms of Use'),
-                ),
-              ],
             ),
           ],
         ),
@@ -252,7 +285,6 @@ List<ProFeature> get proIncludedFeatures => [
       ProFeature.multipleRelays,
       ProFeature.baseLogImport,
       ProFeature.networkDensity,
-      ProFeature.networkFilter,
       // Only once the backend URL is configured.
       if (AppConstants.aiAnalysisUrl != null) ProFeature.aiAnalysis,
     ];
@@ -285,39 +317,72 @@ class _FeatureList extends StatelessWidget {
     ProFeature.multipleRelays: 'Test a mesh with two to six relay nodes '
         'between you and the base (one relay is free; Meshtastic).',
     ProFeature.aiAnalysis:
-        'Plain-English read of a comparison: what held up, what didn\'t, '
-            'what to try next.',
+        'Plain-English read of a comparison or a Survey: what held up, '
+            'what didn\'t, what to try next.',
   };
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Included with Pro',
-            style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 4),
-        for (final f in proIncludedFeatures)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.add_circle_outline),
-            title: Text(f.title),
-            subtitle: Text(_blurbs[f]!),
+    final c = PanelColors.of(context);
+    Widget row(Object mark, String title, String blurb, {Key? key}) =>
+        MergeSemantics(
+          key: key,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: ExcludeSemantics(
+                    child: mark is IconData
+                        ? Icon(mark, size: 16, color: c.accentInk)
+                        : Text('$mark',
+                            style: PanelText.legend(context,
+                                size: 15, color: c.accentInk)),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: PanelText.body(context, color: c.legend)
+                              .copyWith(
+                                  fontSize: 14.5, fontWeight: FontWeight.w700)),
+                      Text(blurb, style: PanelText.body(context)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        const ListTile(
-          key: ValueKey('pro-support-indie'),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.favorite_border),
-          title: Text('Support an independent developer'),
-          subtitle: Text('${AppInfo.displayName} is made by one person, with '
-              'no ads and no tracking. Pro is what keeps it going.'),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text('Included with Pro',
+                style: PanelText.legend(context, size: 12, color: c.silkscreen)
+                    .copyWith(letterSpacing: 1.6)),
+            const SizedBox(width: 10),
+            Expanded(child: Container(height: 1, color: c.hairline)),
+          ],
         ),
-        Text(
-          'If Pro lapses, everything you made stays on your device and stays '
-          'viewable and exportable. Only creating new Pro items needs Pro.',
-          style: Theme.of(context).textTheme.bodySmall,
+        const SizedBox(height: 12),
+        for (final f in proIncludedFeatures) row('+', f.title, _blurbs[f]!),
+        row(
+          Icons.favorite_border,
+          'Support an independent developer',
+          '${AppInfo.displayName} is made by one person, with no ads and no '
+              'tracking. Pro is what keeps it going.',
+          key: const ValueKey('pro-support-indie'),
+        ),
+        const PanelNote(
+          text: 'If Pro lapses, everything you made stays on your device and '
+              'stays viewable and exportable. Only creating new Pro items '
+              'needs Pro.',
         ),
       ],
     );
@@ -356,47 +421,50 @@ class _PlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title,
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+    final c = PanelColors.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: c.keyFace,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.keyEdge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title.toUpperCase(),
+              style: PanelText.silkscreen(context).copyWith(fontSize: 11)),
+          const SizedBox(height: 6),
+          Text(headline,
+              key: const ValueKey('plan_yearly_price'),
+              style: PanelText.forNumber(
+                  PanelText.value(context, size: 26), headline)),
+          if (trial != null)
+            Text(trial!,
+                key: const ValueKey('plan_yearly_trial'),
+                style: PanelText.body(context, color: c.legend)
+                    .copyWith(fontSize: 15)),
+          Text(caption, style: PanelText.body(context, color: c.muted)),
+          const SizedBox(height: 12),
+          PanelTextKey(
+            key: const ValueKey('plan_yearly_buy'),
+            label: action,
+            onPressed: busy ? null : onTap,
+            child: busy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : null,
+          ),
+          if (afterAction != null) ...[
             const SizedBox(height: 4),
-            Text(headline,
-                key: const ValueKey('plan_yearly_price'),
-                style: theme.textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            if (trial != null)
-              Text(trial!,
-                  key: const ValueKey('plan_yearly_trial'),
-                  style: theme.textTheme.bodyMedium),
-            Text(caption, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 12),
-            FilledButton(
-              key: const ValueKey('plan_yearly_buy'),
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-              onPressed: busy ? null : onTap,
-              child: busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(action),
-            ),
-            if (afterAction != null) ...[
-              const SizedBox(height: 4),
-              Text(afterAction!,
-                  key: const ValueKey('plan_yearly_then'),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium),
-            ],
+            Text(afterAction!,
+                key: const ValueKey('plan_yearly_then'),
+                textAlign: TextAlign.center,
+                style: PanelText.body(context).copyWith(fontSize: 14)),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -413,19 +481,24 @@ class _Disclosure extends StatelessWidget {
   Widget build(BuildContext context) {
     final price = yearly.displayPrice;
     if (play) {
+      final intro = yearly.introPriceLabel;
       return Text(
-        '${AppInfo.proName} (yearly): 1 year subscription, $price per year. '
+        '${AppInfo.proName} (yearly): 1 year subscription, $price per year'
+        '${intro == null ? '' : ' after an introductory price of $intro'}. '
         'Payment is charged to your Google Play account when you confirm '
         'the purchase or, with a free trial, when the trial ends unless you '
         'cancel before then. The subscription renews automatically every '
         'year until you cancel it. Manage or cancel in the Google Play Store '
         'app under Payments & subscriptions > Subscriptions.',
-        style: Theme.of(context).textTheme.bodySmall,
+        style: PanelText.body(context, color: PanelColors.of(context).muted)
+            .copyWith(fontSize: 12),
       );
     }
     final trial = yearly.trialLabel;
+    final intro = yearly.introPriceLabel;
     return Text(
-      '${AppInfo.proName} (yearly): 1 year subscription, $price per year. '
+      '${AppInfo.proName} (yearly): 1 year subscription, $price per year'
+      '${intro == null ? '' : ' after an introductory price of $intro'}. '
       '${trial == null ? 'Payment is charged to your Apple Account at '
           'confirmation of purchase.' : 'Starts with a free trial ($trial); '
           'payment is charged to your Apple Account when the trial ends '
@@ -436,7 +509,8 @@ class _Disclosure extends StatelessWidget {
       'Manage or cancel in Settings > your name > Subscriptions, or in the '
       'App Store under your account. Any unused part of a free trial is '
       'forfeited when you purchase a subscription.',
-      style: Theme.of(context).textTheme.bodySmall,
+      style: PanelText.body(context, color: PanelColors.of(context).muted)
+          .copyWith(fontSize: 12),
     );
   }
 }
@@ -468,39 +542,47 @@ class _ActiveCard extends StatelessWidget {
               'the subscription.'
           : 'Pro is enabled for this build.',
     };
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.verified, color: context.status.ok),
-              const SizedBox(width: 8),
+    final c = PanelColors.of(context);
+    // Buttons sit under the display, not in it: the display is one
+    // VoiceOver element and would hide them.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LcdReadout(
+          key: const ValueKey('paywall-active'),
+          semanticLabel: 'You have Pro. $detail',
+          lamps: const [Lamp(label: 'Pro', on: true, semanticValue: 'active')],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text('You have Pro',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ]),
-            const SizedBox(height: 8),
-            Text(detail),
-            if (e.plan == ProPlan.yearly)
-              TextButton(
-                onPressed: onManage,
-                child: const Text('Manage subscription'),
-              ),
-            if (onContinue != null) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const ValueKey('paywall-continue'),
-                  onPressed: onContinue,
-                  child: const Text('Continue'),
-                ),
-              ),
+                  style: PanelText.value(context, size: 22, color: c.lcdText)),
+              const SizedBox(height: 6),
+              Text(detail,
+                  style: PanelText.body(context, color: c.lcdText)
+                      .copyWith(fontSize: 14)),
             ],
-          ],
+          ),
         ),
-      ),
+        if (e.plan == ProPlan.yearly)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: c.display, minimumSize: const Size(48, 48)),
+              onPressed: onManage,
+              child: const Text('Manage subscription'),
+            ),
+          ),
+        if (onContinue != null) ...[
+          const SizedBox(height: 10),
+          PanelTextKey(
+            key: const ValueKey('paywall-continue'),
+            label: 'Continue',
+            onPressed: onContinue,
+          ),
+        ],
+      ],
     );
   }
 }

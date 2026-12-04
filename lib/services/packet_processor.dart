@@ -123,6 +123,9 @@ class PacketProcessor {
       hops: packet.hops,
       relayNode: packet.relayNode,
       hopStart: packet.hopStart,
+      hopLimit: packet.hopLimit,
+      channelIndex: packet.channelIndex,
+      decoded: packet.type != PacketType.other || packet.payload.isNotEmpty,
       snr: packet.snr,
       rssi: packet.rssi,
       lat: position?.latitude,
@@ -296,6 +299,10 @@ class PacketProcessor {
       // Our own radio's packets (e.g. locally generated NAKs) carry no
       // over-the-air signal data; the radio already leaves them out.
       if (fromNode == 0 || fromNode == _radio.myNodeId) return;
+
+      // A Neighbor Info report is the sender's own measurement, not the
+      // phone's, so it is kept even when replayed from the radio's buffer.
+      await _keepNeighborReport(packet);
 
       // Replayed from the radio's buffer, or old by the radio's clock: the
       // phone wasn't necessarily here when it was heard, so it must not
@@ -482,6 +489,7 @@ class PacketProcessor {
           hopLimit: Value(packet.hopLimit),
           relayNode: Value(packet.relayNode),
           radioRxTime: Value(packet.rxTime),
+          uplinkSnr: Value(packet.uplinkSnr),
         ));
         _emitReception(activeSessionId!, packet, event.timestamp, position);
         await _keepReading(activeSessionId!, packet, event.timestamp);
@@ -570,6 +578,27 @@ class PacketProcessor {
     ));
     _emitReception(sessionId, packet, at, position);
     await _keepReading(sessionId, packet, at);
+  }
+
+  /// Keep the links a Meshtastic Neighbor Info report names, while a
+  /// Survey records (Base Mode has no use for them). MQTT copies are left
+  /// out: they say nothing about this mesh's radio links. Never fails the
+  /// packet.
+  Future<void> _keepNeighborReport(ReceivedPacket packet) async {
+    final report = packet.neighborReport;
+    final sessionId = activeSessionId;
+    if (report == null ||
+        sessionId == null ||
+        !networkSession ||
+        packet.viaMqtt) {
+      return;
+    }
+    try {
+      await _db.insertNeighborReport(
+          sessionId, packet.rxTime?.toLocal() ?? DateTime.now(), report);
+    } catch (e) {
+      print('PacketProcessor: neighbor report not saved: $e');
+    }
   }
 
   /// Keep what the sender said about itself (battery, temperature,

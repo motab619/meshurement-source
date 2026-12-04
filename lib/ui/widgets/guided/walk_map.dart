@@ -10,30 +10,92 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../providers.dart';
 import '../../../services/guided/plan_models.dart';
+import '../../../services/radio_roles.dart' show RadioRole;
+import '../../../utils/link_margin.dart';
+import '../../live/elements/live_words.dart';
+import '../../live/elements/margin_meter.dart';
+import '../../live/elements/meter_logic.dart';
+import '../../panel/panel.dart';
 import '../../../utils/constants.dart';
 import '../../theme/app_theme.dart';
 import '../base_map_layers.dart';
-import 'guided_styles.dart';
 
 String _mmss(int sec) {
   final m = sec ~/ 60, s = sec % 60;
   return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
 }
 
-/// "4 s ago" / "2 min ago" for the band.
+/// "4 S AGO" / "2 MIN AGO" for the display.
 String _ago(DateTime? at, DateTime now) {
   if (at == null) return '';
   final d = now.difference(at);
-  if (d.inSeconds < 60) return '${d.inSeconds} s ago';
+  if (d.inSeconds < 60) return '${d.inSeconds.clamp(0, 59)} s ago';
   if (d.inMinutes < 60) return '${d.inMinutes} min ago';
   return '${d.inHours} h ago';
 }
 
-/// "● Base heard · 4 s ago · SNR +7.5" in the ok colours, or an amber
-/// "● Base not heard" band.
-class WalkBand extends StatelessWidget {
-  const WalkBand({super.key, required this.state, this.now});
+/// The base's state on a walk, as the lamp shows it.
+enum WalkBaseLamp {
+  /// Answering now.
+  heard,
+
+  /// Was heard, has gone quiet (out of range, or no answer for a while).
+  lost,
+
+  /// The phone's Bluetooth link to its node is down.
+  linkLost,
+
+  /// Not heard yet on this walk.
+  waiting,
+}
+
+/// How long without an answer before the lamp says LOST when the
+/// out-of-range monitor has no verdict yet.
+const walkBaseStaleAfter = Duration(seconds: 90);
+
+/// The lamp state from the out-of-range monitor's [range] (the same
+/// verdict as the Live map's base bar), else from when the base was last
+/// heard. Field test: the old green "Base heard" band stayed green after
+/// the base was lost, because the walk's flag only says "heard at least
+/// once".
+WalkBaseLamp walkBaseLamp({
+  required RangeState? range,
+  required bool everHeard,
+  required DateTime? lastHeard,
+  required DateTime now,
+}) {
+  switch (range) {
+    case RangeState.radioLost:
+      return WalkBaseLamp.linkLost;
+    case RangeState.outOfRange:
+      return everHeard || lastHeard != null
+          ? WalkBaseLamp.lost
+          : WalkBaseLamp.waiting;
+    case RangeState.inRange:
+      return WalkBaseLamp.heard;
+    case RangeState.unknown:
+    case null:
+      if (lastHeard != null) {
+        return now.difference(lastHeard) > walkBaseStaleAfter
+            ? WalkBaseLamp.lost
+            : WalkBaseLamp.heard;
+      }
+      return everHeard ? WalkBaseLamp.heard : WalkBaseLamp.waiting;
+  }
+}
+
+/// The walk's display: the live link margin big, an S-meter on the margin
+/// scale, the band, SNR and when the base last answered, and a BASE lamp
+/// that goes to LOST when the base stops answering (the "I can't see real
+/// time signal strength" complaint from the field). Live values come from
+/// the providers the Live map's signal readout uses, read-only: the latest
+/// direct packet from the base node, else the walk's own last SNR.
+class WalkLcd extends ConsumerStatefulWidget {
+  const WalkLcd({super.key, required this.state, this.now});
 
   final WalkState state;
 
@@ -41,41 +103,150 @@ class WalkBand extends StatelessWidget {
   final DateTime? now;
 
   @override
+  ConsumerState<WalkLcd> createState() => _WalkLcdState();
+}
+
+class _WalkLcdState extends ConsumerState<WalkLcd> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // "4 s ago" and the stale check move on their own.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.now == null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final status = context.status;
-    final heard = state.baseHeard;
-    final bg = heard ? status.okContainer : status.warningContainer;
-    final fg = heard ? status.onOkContainer : status.onWarningContainer;
-    final ago = _ago(state.baseLastHeardAt, now ?? DateTime.now());
-    final snr = state.lastSnr;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppTheme.radius),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              heard
-                  ? '● Base heard${ago.isEmpty ? '' : ' · $ago'}'
-                  : '● Base not heard${ago.isEmpty ? '' : ' · last $ago'}',
-              style: TextStyle(color: fg, fontSize: 14),
-            ),
+    final c = PanelColors.of(context);
+    final w = widget.state;
+    final now = widget.now ?? DateTime.now();
+    final radio = ref.watch(meshRadioProvider);
+    final scale = MarginScale.of(radio.currentPreset);
+    final baseNode = ref.watch(radioRolesProvider).nodeOf(RadioRole.base);
+    final live = ref.watch(liveSignalProvider).valueOrNull;
+    // Only a direct packet from the base says how the link to it is.
+    final fromBase = live != null &&
+        baseNode != null &&
+        live.sourceNodeId == baseNode &&
+        live.hopCount == 0 &&
+        !live.viaMqtt &&
+        (live.rxSnr != null || live.rxRssi != null);
+    var lastHeard = w.baseLastHeardAt;
+    if (fromBase && (lastHeard == null || live.timestamp.isAfter(lastHeard))) {
+      lastHeard = live.timestamp;
+    }
+    final snr = fromBase && live.rxSnr != null ? live.rxSnr : w.lastSnr;
+    final rssi = fromBase ? live.rxRssi : null;
+    final lamp = walkBaseLamp(
+      range: ref.watch(rangeStateProvider).valueOrNull,
+      everHeard: w.baseHeard,
+      lastHeard: lastHeard,
+      now: now,
+    );
+    final heard = lamp == WalkBaseLamp.heard;
+    final margin = heard ? scale.marginDb(snr: snr, rssi: rssi) : null;
+    final ago = _ago(lastHeard, now);
+    // The big line: the margin (the meter core shared with the Live
+    // screen's Link test meter), else the lamp's word.
+    final headline = switch (lamp) {
+      WalkBaseLamp.heard => null,
+      WalkBaseLamp.lost => 'NO REPLY',
+      WalkBaseLamp.linkLost => 'NO LINK',
+      WalkBaseLamp.waiting => 'LISTENING',
+    };
+    final (lampLabel, lampColour) = switch (lamp) {
+      WalkBaseLamp.heard => ('Base heard', null),
+      WalkBaseLamp.lost => ('Base lost', c.danger),
+      WalkBaseLamp.linkLost => ('Link lost', c.danger),
+      WalkBaseLamp.waiting => ('Waiting', null),
+    };
+    final snrText = heard && snr != null
+        ? 'SNR ${snr >= 0 ? '+' : '-'}${snr.abs().toStringAsFixed(1)} dB'
+        : null;
+    final baseText = switch (lamp) {
+      WalkBaseLamp.heard => ago.isEmpty ? 'Base heard' : 'Base heard $ago',
+      WalkBaseLamp.lost => ago.isEmpty ? 'Base quiet' : 'Base last heard $ago',
+      WalkBaseLamp.linkLost => 'Base: no link',
+      WalkBaseLamp.waiting => 'Base not heard yet',
+    };
+    final lcd = Semantics(
+      liveRegion: true,
+      container: true,
+      child: LiveLcdWindow(
+        key: ValueKey('walk-lcd-${lamp.name}'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        child: MarginMeter(
+          marginDb: margin,
+          headline: headline,
+          unit: 'dB margin',
+          numberSize: 32,
+          freshness: heard && lastHeard != null
+              ? meterFreshness(now.difference(lastHeard))
+              : MeterFreshness.fresh,
+          status: baseText,
+          statusRight: snrText,
+          semanticLabel: [
+            if (margin != null)
+              'Link margin ${spokenMargin(margin)}'
+            else
+              headline!.toLowerCase(),
+            baseText,
+            if (snrText != null) snrText,
+          ].join('. '),
+          trailing: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Lamp(
+                label: lampLabel,
+                on: lamp != WalkBaseLamp.waiting,
+                color: lampColour,
+                semanticValue: switch (lamp) {
+                  WalkBaseLamp.heard => 'answering',
+                  WalkBaseLamp.lost => 'not answering',
+                  WalkBaseLamp.linkLost => 'Bluetooth link down',
+                  WalkBaseLamp.waiting => 'not heard yet',
+                },
+              ),
+              const SizedBox(height: 4),
+              const Lamp(label: 'Rec', on: true),
+            ],
           ),
-          if (snr != null)
-            Text(
-              'SNR ${snr >= 0 ? '+' : ''}${snr.toStringAsFixed(1)}',
-              style: context.guidedMono.copyWith(color: fg),
-            ),
-        ],
+        ),
       ),
+    );
+    final note = switch (lamp) {
+      WalkBaseLamp.lost => const PanelNote(
+          key: ValueKey('walk-lost-note'),
+          kind: PanelNoteKind.caution,
+          text: "The base isn't answering here. Keep going: this stretch "
+              'counts as no margin.'),
+      WalkBaseLamp.linkLost => const PanelNote(
+          key: ValueKey('walk-link-note'),
+          kind: PanelNoteKind.warning,
+          text: 'The Bluetooth link to your node is down. Nothing is '
+              'recorded until it reconnects.'),
+      _ => null,
+    };
+    if (note == null) return lcd;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [lcd, const SizedBox(height: 10), note],
     );
   }
 }
 
-/// Four cells: ELAPSED / PLANNED / ROUTE MATCH / PINGS, mono values.
+/// Four readouts: ELAPSED / PLANNED / ROUTE MATCH / PINGS, two by two
+/// when the window is narrow.
 class WalkHud extends StatelessWidget {
   const WalkHud({super.key, required this.state, this.probeLabel = 'PINGS'});
 
@@ -86,58 +257,42 @@ class WalkHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final line = theme.colorScheme.outlineVariant;
-    Widget cell(String label, String value,
-            {Color? color, bool last = false}) =>
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              border: last ? null : Border(right: BorderSide(color: line)),
-            ),
-            // Large text or a narrow phone: shrink a cell rather than
-            // break "07:40" or "ELAPSED" mid-word. One word per line keeps
-            // "ROUTE MATCH" on two lines as before.
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(label.replaceAll(' ', '\n'),
-                      style: context.guidedMonoLabel.copyWith(fontSize: 10)),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(value,
-                      maxLines: 1,
-                      style: context.readout.value
-                          .copyWith(fontSize: 18, color: color)),
-                ),
-              ],
-            ),
-          ),
-        );
     final match = state.routeMatchPct;
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(AppTheme.radius),
+    final tiles = [
+      ReadoutTile(label: 'Elapsed', value: _mmss(state.elapsedSec)),
+      ReadoutTile(label: 'Planned', value: _mmss(state.plannedSec)),
+      ReadoutTile(
+        label: 'Route match',
+        value: match == null ? '—' : '${match.round()}',
+        unit: match == null ? null : '%',
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
+      ReadoutTile(
+          label: probeLabel,
+          value: '${state.pingsAnswered}/${state.pingsSent}'),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final four = (box.maxWidth - 24) / 4 >= scaler.scale(78);
+      // No IntrinsicHeight: a tile's label measures itself with a
+      // LayoutBuilder. The tiles carry the same two lines, so they line up.
+      Widget row(List<Widget> ts) => Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < ts.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: ts[i]),
+              ],
+            ],
+          );
+      if (four) return row(tiles);
+      return Column(
         children: [
-          cell('ELAPSED', _mmss(state.elapsedSec)),
-          cell('PLANNED', _mmss(state.plannedSec)),
-          cell('ROUTE MATCH', match == null ? '—' : '${match.round()} %',
-              color: theme.colorScheme.secondary),
-          cell(probeLabel, '${state.pingsAnswered}/${state.pingsSent}',
-              color: theme.status.ok, last: true),
+          row(tiles.sublist(0, 2)),
+          const SizedBox(height: 8),
+          row(tiles.sublist(2)),
         ],
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -241,6 +396,7 @@ class _WalkMapState extends State<WalkMap> {
             FlutterMap(
               mapController: _controller,
               options: MapOptions(
+                interactionOptions: northUpInteraction,
                 initialCenter: me ??
                     widget.base ??
                     const LatLng(
@@ -328,30 +484,34 @@ class _WalkMapState extends State<WalkMap> {
             ),
             Positioned(
               left: 10,
+              right: 60,
               bottom: 10,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: chrome.overlay,
-                  border: Border.all(color: chrome.hairline),
-                  borderRadius: BorderRadius.circular(AppTheme.radius),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _LegendLine(
-                        color: ink,
-                        label: 'this walk',
-                        fg: chrome.onOverlayMuted),
-                    if (widget.state.ghostRoute.isNotEmpty) ...[
-                      const SizedBox(width: 12),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: chrome.overlay,
+                    border: Border.all(color: chrome.hairline),
+                    borderRadius: BorderRadius.circular(AppTheme.radius),
+                  ),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
                       _LegendLine(
-                          color: scheme.secondary,
-                          label: 'walk 1 (follow it)',
+                          color: ink,
+                          label: 'this walk',
                           fg: chrome.onOverlayMuted),
+                      if (widget.state.ghostRoute.isNotEmpty) ...[
+                        _LegendLine(
+                            color: scheme.secondary,
+                            label: 'walk 1 (follow it)',
+                            fg: chrome.onOverlayMuted),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -375,7 +535,9 @@ class _LegendLine extends StatelessWidget {
         children: [
           Container(width: 14, height: 3, color: color),
           const SizedBox(width: 5),
-          Text(label, style: TextStyle(fontSize: 12, color: fg)),
+          Flexible(
+            child: Text(label, style: TextStyle(fontSize: 12, color: fg)),
+          ),
         ],
       );
 }

@@ -137,7 +137,20 @@ final class LiveActivityBridge: NSObject {
       packets: (args["packets"] as? NSNumber)?.intValue ?? 0,
       pingsOk: (args["pingsOk"] as? NSNumber)?.intValue ?? 0,
       pingsTotal: (args["pingsTotal"] as? NSNumber)?.intValue ?? 0,
-      nodes: (args["nodes"] as? NSNumber)?.intValue
+      nodes: (args["nodes"] as? NSNumber)?.intValue,
+      phase: args["phase"] as? String,
+      since: (args["sinceMs"] as? NSNumber).map {
+        Date(timeIntervalSince1970: $0.doubleValue / 1000)
+      },
+      band: args["band"] as? String,
+      marginColor: (args["marginColor"] as? NSNumber)?.intValue,
+      lastName: args["lastName"] as? String,
+      lastHow: args["lastHow"] as? String,
+      lastMesh: args["lastMesh"] as? String,
+      nodesLabel: args["nodesLabel"] as? String,
+      nodesDirect: (args["nodesDirect"] as? NSNumber)?.intValue,
+      mainMesh: args["mainMesh"] as? String,
+      secondMesh: args["secondMesh"] as? String
     )
   }
 }

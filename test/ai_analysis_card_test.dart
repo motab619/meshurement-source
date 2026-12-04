@@ -96,8 +96,8 @@ void main() {
     final env = await _env(tester);
     await tester
         .pumpWidget(_app(env, FakeAiAnalysisGateway(), available: false));
-    expect(find.text('Reading it'), findsNothing);
-    expect(find.text('Analyze with AI'), findsNothing);
+    expect(find.text('READING IT'), findsNothing);
+    expect(find.text('ANALYZE WITH AI'), findsNothing);
   });
 
   testWidgets('demo sample is labelled and not cached', (tester) async {
@@ -105,16 +105,16 @@ void main() {
     await env.prefs.setBool(AppConstants.prefAiConsent, true);
     final gateway = FakeAiAnalysisGateway(result: DemoAiAnalysisGateway.sample);
     await tester.pumpWidget(_app(env, gateway));
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await _settle(tester);
     expect(find.text('Sample analysis (demo)'), findsOneWidget);
     expect(find.text(DemoAiAnalysisGateway.sample.headline), findsOneWidget);
-    expect(find.textContaining('Written in advance for the demo'),
-        findsOneWidget);
+    expect(
+        find.textContaining('Written in advance for the demo'), findsOneWidget);
     expect(find.textContaining('Written by Claude Haiku'), findsNothing);
     expect(
-        env.prefs.getKeys().where((k) =>
-            '${env.prefs.get(k)}'.contains(AiAnalysisResult.demoModel)),
+        env.prefs.getKeys().where(
+            (k) => '${env.prefs.get(k)}'.contains(AiAnalysisResult.demoModel)),
         isEmpty);
   });
 
@@ -123,9 +123,9 @@ void main() {
     final env = await _env(tester);
     final gateway = FakeAiAnalysisGateway();
     await tester.pumpWidget(_app(env, gateway));
-    expect(find.text('Reading it'), findsOneWidget);
+    expect(find.text('READING IT'), findsOneWidget);
 
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await tester.pumpAndSettle();
     expect(find.text('What is sent'), findsOneWidget);
     expect(find.text('What is not sent'), findsOneWidget);
@@ -142,7 +142,7 @@ void main() {
     expect(gateway.received, isEmpty);
     expect(env.prefs.getBool(AppConstants.prefAiConsent), isNull);
 
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send & analyze'));
     await _settle(tester);
@@ -150,9 +150,9 @@ void main() {
     expect(gateway.received, hasLength(1));
     expect(find.text(FakeAiAnalysisGateway.sample.headline), findsOneWidget);
     expect(find.textContaining('18 of 20'), findsOneWidget);
-    expect(find.text('Next step'), findsOneWidget);
+    expect(find.text('NEXT STEP'), findsOneWidget);
     expect(find.textContaining('Written by Claude Haiku'), findsOneWidget);
-    expect(find.text('Report a problem'), findsOneWidget);
+    expect(find.text('REPORT A PROBLEM'), findsOneWidget);
     expect(env.prefs.getBool(AppConstants.prefAiConsent), isTrue);
     // Same state the Settings → Privacy switch shows.
     expect(
@@ -162,7 +162,7 @@ void main() {
         isTrue);
 
     // Analyze again: no second consent sheet, a fresh request.
-    await tester.tap(find.text('Analyze again'));
+    await tester.tap(find.text('ANALYZE AGAIN'));
     await _settle(tester);
     expect(find.text('What is sent'), findsNothing);
     expect(gateway.received, hasLength(2));
@@ -176,10 +176,11 @@ void main() {
     final gateway =
         FakeAiAnalysisGateway(error: const HttpStatusException(429));
     await tester.pumpWidget(_app(env, gateway));
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await _settle(tester);
-    expect(find.text('Daily limit reached. Try again tomorrow.'), findsOneWidget);
-    expect(find.text('Analyze with AI'), findsOneWidget);
+    expect(
+        find.text('Daily limit reached. Try again tomorrow.'), findsOneWidget);
+    expect(find.text('ANALYZE WITH AI'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));
   });
@@ -190,7 +191,7 @@ void main() {
     final gateway =
         FakeAiAnalysisGateway(error: const AiUnavailableException());
     await tester.pumpWidget(_app(env, gateway));
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await _settle(tester);
     expect(find.text('AI analysis is unavailable.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -204,16 +205,16 @@ void main() {
             "You've used this month's 300 analyses; more on the 1st (UTC).",
             reason: 'monthly'));
     await tester.pumpWidget(_app(env, gateway));
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await _settle(tester);
-    expect(find.text('Analysis limit reached'), findsOneWidget);
+    expect(find.text('ANALYSIS LIMIT REACHED'), findsOneWidget);
     final line = find
         .text("You've used this month's 300 analyses; more on the 1st (UTC).");
     expect(line, findsOneWidget);
     final context = tester.element(line);
     expect(tester.widget<Text>(line).style?.color,
         isNot(Theme.of(context).colorScheme.error));
-    expect(find.text('Analyze with AI'), findsOneWidget);
+    expect(find.text('ANALYZE WITH AI'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));
   });
@@ -238,7 +239,7 @@ void main() {
     final env = await _env(tester);
     final gateway = FakeAiAnalysisGateway();
     await tester.pumpWidget(_app(env, gateway, pro: false));
-    await tester.tap(find.text('Analyze with AI'));
+    await tester.tap(find.text('ANALYZE WITH AI'));
     await tester.pumpAndSettle();
     expect(find.text('This needs Pro: AI analysis.'), findsOneWidget);
     expect(gateway.received, isEmpty);

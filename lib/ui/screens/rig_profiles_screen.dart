@@ -16,6 +16,8 @@ import '../../services/rig_presets.dart';
 import '../theme/app_theme.dart';
 import 'pro_paywall_screen.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 
 /// Settings → Hardware → Rig profiles.
 class RigProfilesScreen extends ConsumerWidget {
@@ -55,6 +57,11 @@ class RigProfilesScreen extends ConsumerWidget {
             : ListView(
                 padding: const EdgeInsets.only(bottom: 88),
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Silkscreen(
+                        '${rigs.length} profile${rigs.length == 1 ? '' : 's'}'),
+                  ),
                   for (final rig in rigs)
                     Dismissible(
                       key: ValueKey(rig.id),
@@ -69,38 +76,47 @@ class RigProfilesScreen extends ConsumerWidget {
                       confirmDismiss: (_) => _confirmArchive(context, rig),
                       onDismissed: (_) =>
                           ref.read(databaseProvider).archiveRigProfile(rig.id),
-                      child: ListTile(
-                        title: Text(rig.name),
-                        subtitle: Text([
-                          if (rig.radioModel.isNotEmpty) rig.radioModel,
-                          '${rig.antennaGainDbi.toStringAsFixed(1)} dBi antenna',
-                        ].join(' · ')),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              formatGainDb(netGainDb(rig)),
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            Text('net gain',
-                                style: Theme.of(context).textTheme.bodySmall),
-                          ],
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                              bottom: BorderSide(
+                                  color: PanelColors.of(context).hairline)),
                         ),
-                        onTap: () => showRigEditor(context, ref, rig: rig),
+                        child: ListTile(
+                          minVerticalPadding: 12,
+                          title: Text(rig.name, style: panelRowTitle(context)),
+                          subtitle: Text(
+                              [
+                                if (rig.radioModel.isNotEmpty) rig.radioModel,
+                                '${rig.antennaGainDbi.toStringAsFixed(1)} dBi antenna',
+                              ].join(' · '),
+                              style: PanelText.body(context)),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              PanelReadout(formatGainDb(netGainDb(rig)),
+                                  size: 17),
+                              Text('NET GAIN',
+                                  style: PanelText.silkscreen(context).copyWith(
+                                      fontSize: 9.5, letterSpacing: 1.6)),
+                            ],
+                          ),
+                          onTap: () => showRigEditor(context, ref, rig: rig),
+                        ),
                       ),
                     ),
                   if (!(ref.watch(isProProvider).valueOrNull ??
                       ref.read(proEntitlementProvider).isPro))
-                    Padding(
-                      key: const ValueKey('rig-free-note'),
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: Text(
-                        'Free: up to $freeHardwareProfiles hardware profiles '
-                        'at a time. Archiving one (swipe left) makes room, '
-                        "but an archived profile can't be brought back yet. "
-                        'Pro allows more.',
-                        style: Theme.of(context).textTheme.bodySmall,
+                    const Padding(
+                      key: ValueKey('rig-free-note'),
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: PanelNote(
+                        title: 'Free',
+                        text: 'Up to $freeHardwareProfiles hardware profiles '
+                            'at a time. Archiving one (swipe left) makes room, '
+                            "but an archived profile can't be brought back "
+                            'yet. Pro allows more.',
                       ),
                     ),
                 ],
@@ -325,16 +341,26 @@ class _RigEditScreenState extends ConsumerState<RigEditScreen> {
     } else {
       bandLine = 'At 868 MHz this antenna is ${_num(g868)} dBi.';
     }
-    final small = Theme.of(context).textTheme.bodySmall;
-    return Card(
+    final c = PanelColors.of(context);
+    final small = PanelText.body(context);
+    return Container(
       key: const ValueKey('rig-preset-info'),
+      decoration: BoxDecoration(
+        color: c.accentInk.withValues(alpha: 0.06),
+        border: Border(
+          left: BorderSide(color: c.accentInk, width: 3),
+          top: BorderSide(color: c.accentInk),
+          right: BorderSide(color: c.accentInk),
+          bottom: BorderSide(color: c.accentInk),
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(11, 8, 10, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Filled from: ${p.name}',
-                style: Theme.of(context).textTheme.titleSmall),
+                style: panelRowTitle(context, color: c.accentInk)),
             const SizedBox(height: 4),
             Text('Confidence: ${p.confidence.label}. ${p.sourceNote}',
                 style: small),
@@ -441,210 +467,209 @@ class _RigEditScreenState extends ConsumerState<RigEditScreen> {
             : 'Edit hardware profile'),
         actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       ),
-      body: WideColumn(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Net gain'),
-                    Text(
-                      formatGainDb(net),
-                      style: Theme.of(context).textTheme.headlineSmall,
+      body: PanelControlsTheme(
+        child: WideColumn(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              LcdReadout(
+                big: formatGainDb(net),
+                lines: const [
+                  LcdLine('Net gain', 'antenna − cable − connectors'),
+                ],
+                semanticLabel: 'Net gain ${formatGainDb(net)}',
+              ),
+              if (widget.rig == null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const ValueKey('rig-preset-picker'),
+                  onPressed: _pickPreset,
+                  icon: const Icon(Icons.list_alt),
+                  label: const Text('Start from a common node'),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Name'),
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              const Silkscreen('Used as'),
+              const SizedBox(height: 8),
+              PanelSelector<String>(
+                values: const [rigRoleMobile, rigRoleBase, rigRoleEither],
+                selected: _role,
+                label: (v) => switch (v) {
+                  rigRoleMobile => 'Mobile',
+                  rigRoleBase => 'Base',
+                  _ => 'Either',
+                },
+                onChanged: (v) => setState(() {
+                  _role = v;
+                  if (_autoFilled) _setRadio(_detectedModel(), auto: true);
+                }),
+              ),
+              const SizedBox(height: 12),
+              Autocomplete<String>(
+                initialValue: TextEditingValue(text: _radio),
+                // A field already holding a full model name (the detected
+                // node, or an earlier pick) lists every model, so the others
+                // can still be found without clearing it first.
+                optionsBuilder: (v) {
+                  final q = v.text.trim().toLowerCase();
+                  if (supportedRadioModels.any((m) => m.toLowerCase() == q)) {
+                    return supportedRadioModels;
+                  }
+                  return supportedRadioModels
+                      .where((m) => m.toLowerCase().contains(q));
+                },
+                onSelected: (v) {
+                  _radio = v;
+                  _autoFilled = false;
+                  _offerPresetsFor(v);
+                },
+                fieldViewBuilder: (context, controller, focus, onSubmit) {
+                  _radioField = controller;
+                  final detected = _detectedModel();
+                  // Free text: any typed value is kept, suggestions are optional.
+                  return TextField(
+                    controller: controller,
+                    focusNode: focus,
+                    onChanged: (v) {
+                      _radio = v;
+                      _autoFilled = false;
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Hardware model',
+                      helperText: detected.isEmpty
+                          ? null
+                          : 'Reported by the '
+                              '${_role == rigRoleBase ? 'base' : 'connected'} '
+                              'node: $detected',
+                      suffixIcon: detected.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.sensors),
+                              tooltip: 'Use $detected',
+                              onPressed: () => setState(
+                                  () => _setRadio(detected, auto: true)),
+                            ),
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
-            ),
-            if (widget.rig == null) ...[
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const ValueKey('rig-preset-picker'),
-                onPressed: _pickPreset,
-                icon: const Icon(Icons.list_alt),
-                label: const Text('Start from a common node'),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _antenna,
+                      decoration: const InputDecoration(labelText: 'Antenna'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _gain,
+                      keyboardType: decimal,
+                      decoration:
+                          const InputDecoration(labelText: 'Gain (dBi)'),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ],
               ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Name'),
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: rigRoleMobile, label: Text('Mobile')),
-                ButtonSegment(value: rigRoleBase, label: Text('Base')),
-                ButtonSegment(value: rigRoleEither, label: Text('Either')),
-              ],
-              selected: {_role},
-              onSelectionChanged: (s) => setState(() {
-                _role = s.first;
-                if (_autoFilled) _setRadio(_detectedModel(), auto: true);
-              }),
-            ),
-            const SizedBox(height: 12),
-            Autocomplete<String>(
-              initialValue: TextEditingValue(text: _radio),
-              // A field already holding a full model name (the detected
-              // node, or an earlier pick) lists every model, so the others
-              // can still be found without clearing it first.
-              optionsBuilder: (v) {
-                final q = v.text.trim().toLowerCase();
-                if (supportedRadioModels.any((m) => m.toLowerCase() == q)) {
-                  return supportedRadioModels;
-                }
-                return supportedRadioModels
-                    .where((m) => m.toLowerCase().contains(q));
-              },
-              onSelected: (v) {
-                _radio = v;
-                _autoFilled = false;
-                _offerPresetsFor(v);
-              },
-              fieldViewBuilder: (context, controller, focus, onSubmit) {
-                _radioField = controller;
-                final detected = _detectedModel();
-                // Free text: any typed value is kept, suggestions are optional.
-                return TextField(
-                  controller: controller,
-                  focusNode: focus,
-                  onChanged: (v) {
-                    _radio = v;
-                    _autoFilled = false;
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Hardware model',
-                    helperText: detected.isEmpty
-                        ? null
-                        : 'Reported by the '
-                            '${_role == rigRoleBase ? 'base' : 'connected'} '
-                            'node: $detected',
-                    suffixIcon: detected.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.sensors),
-                            tooltip: 'Use $detected',
-                            onPressed: () =>
-                                setState(() => _setRadio(detected, auto: true)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: DropdownButtonFormField<String>(
+                      // Keyed by value so a filled preset replaces the choice.
+                      key: ValueKey('rig-cable-$_cable'),
+                      initialValue: _cable,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Cable'),
+                      items: [
+                        for (final c in cableTypes)
+                          DropdownMenuItem(
+                            value: c.key,
+                            child: Text(
+                              c.lossDbPerM == 0
+                                  ? c.label
+                                  : '${c.label} (${c.lossDbPerM} dB/m)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
+                      ],
+                      onChanged: (v) => setState(() => _cable = v ?? 'none'),
+                    ),
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _antenna,
-                    decoration: const InputDecoration(labelText: 'Antenna'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _length,
+                      keyboardType: decimal,
+                      decoration:
+                          const InputDecoration(labelText: 'Length (m)'),
+                      onChanged: (_) => setState(() {}),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _gain,
-                    keyboardType: decimal,
-                    decoration: const InputDecoration(labelText: 'Gain (dBi)'),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: DropdownButtonFormField<String>(
-                    // Keyed by value so a filled preset replaces the choice.
-                    key: ValueKey('rig-cable-$_cable'),
-                    initialValue: _cable,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Cable'),
-                    items: [
-                      for (final c in cableTypes)
-                        DropdownMenuItem(
-                          value: c.key,
-                          child: Text(
-                            c.lossDbPerM == 0
-                                ? c.label
-                                : '${c.label} (${c.lossDbPerM} dB/m)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Flexible(
+                          child: Text('Connectors',
+                              overflow: TextOverflow.ellipsis),
                         ),
-                    ],
-                    onChanged: (v) => setState(() => _cable = v ?? 'none'),
+                        IconButton(
+                          icon: const Icon(Icons.remove_circle_outline),
+                          onPressed: _connectors > 0
+                              ? () => setState(() => _connectors--)
+                              : null,
+                        ),
+                        Text('$_connectors'),
+                        IconButton(
+                          icon: const Icon(Icons.add_circle_outline),
+                          onPressed: () => setState(() => _connectors++),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _length,
-                    keyboardType: decimal,
-                    decoration: const InputDecoration(labelText: 'Length (m)'),
-                    onChanged: (_) => setState(() {}),
+                  SizedBox(
+                    width: 100,
+                    child: TextField(
+                      controller: _connLoss,
+                      keyboardType: decimal,
+                      decoration: const InputDecoration(labelText: 'dB each'),
+                      onChanged: (_) => setState(() {}),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      const Flexible(
-                        child:
-                            Text('Connectors', overflow: TextOverflow.ellipsis),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle_outline),
-                        onPressed: _connectors > 0
-                            ? () => setState(() => _connectors--)
-                            : null,
-                      ),
-                      Text('$_connectors'),
-                      IconButton(
-                        icon: const Icon(Icons.add_circle_outline),
-                        onPressed: () => setState(() => _connectors++),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 100,
-                  child: TextField(
-                    controller: _connLoss,
-                    keyboardType: decimal,
-                    decoration: const InputDecoration(labelText: 'dB each'),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _notes,
-              minLines: 2,
-              maxLines: 5,
-              decoration: const InputDecoration(labelText: 'Notes'),
-            ),
-            if (_preset != null) ...[
+                ],
+              ),
               const SizedBox(height: 12),
-              _presetInfo(context, _preset!),
+              TextField(
+                controller: _notes,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(labelText: 'Notes'),
+              ),
+              if (_preset != null) ...[
+                const SizedBox(height: 12),
+                _presetInfo(context, _preset!),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

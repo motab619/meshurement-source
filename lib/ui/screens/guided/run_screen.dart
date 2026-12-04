@@ -19,6 +19,7 @@ import '../../../services/guided/plan_builder.dart' show variantName;
 import '../../../services/guided/plan_models.dart';
 import '../../../services/radio_roles.dart' show RadioRole;
 import '../../protocol_text.dart';
+import '../../panel/panel.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/connection_banner.dart' show showConnectDialog;
 import '../../widgets/guided/check_list.dart';
@@ -333,30 +334,29 @@ class _RunScreenState extends ConsumerState<RunScreen>
               )
             : Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('STEP ${p.stepNumber} OF ${p.stepCount}',
-                            style: context.guidedCaption),
-                        const SizedBox(height: 10),
-                        StepProgressStrip(
-                            count: p.stepCount,
-                            current: p.current.step.ordinal),
-                      ],
-                    ),
-                  ),
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.all(16),
-                      children: _body(p, theme),
+                      children: [
+                        GuidedPanel(
+                          headerLeft: 'Guided test',
+                          headerRight: 'Step ${p.stepNumber} of ${p.stepCount}',
+                          children: [
+                            StepProgressStrip(
+                                count: p.stepCount,
+                                current: p.current.step.ordinal),
+                            const SizedBox(height: 16),
+                            ..._body(p, theme),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                   GuidedFooter(children: [
                     ..._keys(p),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    // Wraps on a narrow phone at large text.
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
                       children: [
                         GuidedTextLink('Pause',
                             onPressed: _working ? null : _pause),
@@ -388,14 +388,14 @@ class _RunScreenState extends ConsumerState<RunScreen>
 
   /// [text] with [highlight] in orange and bold.
   Widget _rich(String text, String highlight, TextStyle style) {
-    final scheme = Theme.of(context).colorScheme;
+    final c = PanelColors.of(context);
     final at = highlight.isEmpty ? -1 : text.indexOf(highlight);
     if (at < 0) return Text(text, style: style);
     return Text.rich(TextSpan(style: style, children: [
       TextSpan(text: text.substring(0, at)),
       TextSpan(
         text: highlight,
-        style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w700),
+        style: TextStyle(color: c.accentInk, fontWeight: FontWeight.w700),
       ),
       TextSpan(text: text.substring(at + highlight.length)),
     ]));
@@ -417,22 +417,25 @@ class _RunScreenState extends ConsumerState<RunScreen>
           const SizedBox(height: 10),
           CheckList(rows: rows, onFix: (fix) => _fix(p, fix)),
           const SizedBox(height: 12),
-          Text(
-            remote
-                ? 'Remote changes need one Bluetooth connection to the base: '
-                    "the app gives it your mobile node's key, then it can be "
-                    'changed from a distance. Or let the plan walk you to the '
-                    'base for each change.'
-                : problem
-                    ? 'Fix the rows marked Fix, then check again.'
-                    : advice
-                        ? 'The rows marked Check are worth a look, but you '
-                            'can continue.'
-                        : rows.isEmpty
-                            ? 'Checking…'
-                            : 'All good. Starting…',
-            style: fine,
-          ),
+          if (remote)
+            const PanelNote(
+              text: 'Remote changes need one Bluetooth connection to the '
+                  "base: the app gives it your mobile node's key, then it "
+                  'can be changed from a distance. Or let the plan walk you '
+                  'to the base for each change.',
+            )
+          else
+            Text(
+              problem
+                  ? 'Fix the rows marked Fix, then check again.'
+                  : advice
+                      ? 'The rows marked Check are worth a look, but you '
+                          'can continue.'
+                      : rows.isEmpty
+                          ? 'Checking…'
+                          : 'All good. Starting…',
+              style: fine,
+            ),
         ];
 
       case StepKind.swapHardware:
@@ -452,7 +455,7 @@ class _RunScreenState extends ConsumerState<RunScreen>
                 Text('THIS WALK WILL BE SAVED AS',
                     style: context.guidedCaption),
                 const SizedBox(height: 6),
-                Text.rich(TextSpan(children: [
+                Text.rich(TextSpan(style: context.guidedSoft, children: [
                   TextSpan(text: '${p.plan.title} · $n of $total · '),
                   variantValueSpan(context, v,
                       onTap: step.variant == null
@@ -497,21 +500,27 @@ class _RunScreenState extends ConsumerState<RunScreen>
           if (g.setsBaseLocation)
             // Nothing to walk towards yet: the step is "stand next to the
             // base and tap", so show the GPS, not an empty compass.
-            GuidedCard(
+            LcdReadout(
               key: const ValueKey('goto-gps'),
+              lamps: [
+                Lamp(
+                    label: 'GPS',
+                    on: !g.waitingForGps,
+                    semanticValue: g.waitingForGps ? 'no fix' : 'fix'),
+              ],
               child: Text(
                 g.waitingForGps
                     ? 'Waiting for GPS…'
                     : g.accuracyM == null
                         ? 'GPS ready'
                         : 'GPS ±${g.accuracyM!.round()} m',
-                style: context.guidedTitle,
+                style: PanelText.value(context,
+                    size: 22, color: PanelColors.of(context).lcdText),
               ),
             )
           else
             GoToCompass(
-                state: g,
-                caption: toBase ? 'TO THE BASE' : 'TO THE START PIN'),
+                state: g, caption: toBase ? 'TO THE BASE' : 'TO THE START PIN'),
           const SizedBox(height: 12),
           Text(
             g.setsBaseLocation
@@ -548,32 +557,27 @@ class _RunScreenState extends ConsumerState<RunScreen>
           const SizedBox(height: 6),
           Text(step.instruction,
               key: const ValueKey('walk-instruction'),
-              style: theme.textTheme.bodyMedium),
+              style: context.guidedSoft.copyWith(fontSize: 16)),
           const SizedBox(height: 12),
         ];
         if (w.startError != null) {
           return [
             ...heading,
-            GuidedCard(
+            PanelNote(
               key: const ValueKey('walk-not-started'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text("THE WALK DIDN'T START", style: context.guidedCaption),
-                  const SizedBox(height: 6),
-                  Text(w.startError!, style: context.guidedBig),
-                  const SizedBox(height: 6),
-                  Text('Fix that, then tap Try again.', style: fine),
-                ],
-              ),
+              kind: PanelNoteKind.warning,
+              title: "The walk didn't start",
+              text: w.startError!,
             ),
+            const SizedBox(height: 8),
+            Text('Fix that, then tap Try again.', style: fine),
           ];
         }
         final reach = p.plan.intent.template == PlanTemplate.reach;
         final mins = (w.plannedSec / 60).round();
         return [
           ...heading,
-          WalkBand(state: w),
+          WalkLcd(state: w),
           const SizedBox(height: 10),
           WalkHud(
               state: w,
@@ -672,17 +676,23 @@ class _RunScreenState extends ConsumerState<RunScreen>
                         baseDistanceM: c.baseDistanceM,
                         reminder: true),
                   )
-                : Text.rich(TextSpan(style: fine, children: [
-                    const TextSpan(
-                        text: 'Changing the base from here has a risk. The app '
-                            'explains it before it starts. '),
-                    TextSpan(
-                      text: 'What can go wrong?',
-                      style: TextStyle(color: theme.colorScheme.secondary),
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = () => _changeRadios(c),
-                    ),
-                  ]))
+                : _CautionBox(
+                    key: const ValueKey('risk-caution-line'),
+                    child: Text.rich(
+                        TextSpan(style: PanelText.body(context), children: [
+                      const TextSpan(
+                          text: 'Changing the base from here has a risk. '
+                              'The app explains it before it starts. '),
+                      TextSpan(
+                        text: 'What can go wrong?',
+                        style: TextStyle(
+                            color: PanelColors.of(context).display,
+                            decoration: TextDecoration.underline),
+                        recognizer: TapGestureRecognizer()
+                          ..onTap = () => _changeRadios(c),
+                      ),
+                    ])),
+                  )
           else if (c.phase == ChangePhase.ready)
             who == ChangeWho.mobile
                 ? const SizedBox.shrink()
@@ -713,12 +723,15 @@ class _RunScreenState extends ConsumerState<RunScreen>
                   ? 'A short wait so both nodes are back on the air.'
                   : step.instruction,
               style: context.guidedBig),
-          const SizedBox(height: 24),
-          Center(
+          const SizedBox(height: 16),
+          LcdReadout(
+            semanticLabel: '$s seconds left',
+            lines: const [LcdLine('Settle', 'nodes back on the air')],
             child: Text.rich(
               TextSpan(
                 text: '$s',
-                style: context.readout.valueLarge.copyWith(fontSize: 56),
+                style: PanelText.value(context,
+                    size: 56, color: PanelColors.of(context).lcdText),
                 children: const [
                   TextSpan(text: ' s', style: TextStyle(fontSize: 20))
                 ],
@@ -819,8 +832,7 @@ class _RunScreenState extends ConsumerState<RunScreen>
             !remoteFix &&
             rows.every((r) =>
                 r.status == CheckStatus.ok || r.status == CheckStatus.warn);
-        if (canGoOn &&
-            rows.every((r) => r.status == CheckStatus.ok)) {
+        if (canGoOn && rows.every((r) => r.status == CheckStatus.ok)) {
           // Every row green: the runner moves on by itself in a moment.
           return [const GuidedKey('Starting…', tall: true, onPressed: null)];
         }
@@ -879,19 +891,19 @@ class _RunScreenState extends ConsumerState<RunScreen>
         }
         // Not there yet: unlit but always tappable.
         return [
-          FilledButton.tonal(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(double.infinity, 56),
-              textStyle:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          SizedBox(
+            width: double.infinity,
+            child: RecKey(
+              key: const ValueKey('goto-unlit'),
+              label: label,
+              kind: RecKeyKind.neutral,
+              onPressed: off
+                  ? null
+                  : () {
+                      GuidedHaptics.tap();
+                      _complete();
+                    },
             ),
-            onPressed: off
-                ? null
-                : () {
-                    GuidedHaptics.tap();
-                    _complete();
-                  },
-            child: Text(label),
           ),
         ];
 
@@ -907,7 +919,8 @@ class _RunScreenState extends ConsumerState<RunScreen>
         }
         if (p.walk?.startError != null) {
           return [
-            GuidedKey('Try again', tall: true, onPressed: off ? null : _complete)
+            GuidedKey('Try again',
+                tall: true, onPressed: off ? null : _complete)
           ];
         }
         final can = p.walk?.canFinish ?? false;
@@ -954,8 +967,8 @@ class _RunScreenState extends ConsumerState<RunScreen>
                     child: GuidedGhostKey('Walk to it instead',
                         onPressed: off
                             ? null
-                            : () => _do(() =>
-                                _runner.useBluetoothPath(widget.planId))),
+                            : () => _do(
+                                () => _runner.useBluetoothPath(widget.planId))),
                   ),
                   const SizedBox(width: 10),
                 ],
@@ -1049,8 +1062,9 @@ String? skipText(PlanProgress p) {
       if (rows.any((r) => r.status == CheckStatus.fail)) return null;
       return 'The result says it was skipped.';
     case StepKind.changeRadios:
-      final nodes =
-          changeWho(p) == ChangeWho.both ? 'Your nodes stay' : 'Your node stays';
+      final nodes = changeWho(p) == ChangeWho.both
+          ? 'Your nodes stay'
+          : 'Your node stays';
       final what = changeWho(p) == ChangeWho.base ? 'The base stays' : nodes;
       if (step.params['restore'] == true) {
         final them = changeWho(p) == ChangeWho.both ? 'them' : 'it';
@@ -1067,5 +1081,42 @@ String? skipText(PlanProgress p) {
       return null;
     default:
       return 'The result says it was skipped.';
+  }
+}
+
+/// The manual's boxed CAUTION around a sentence with a link in it (the
+/// kit's [PanelNote] takes plain text only).
+class _CautionBox extends StatelessWidget {
+  const _CautionBox({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.accentInk.withValues(alpha: 0.07),
+        border: Border(
+          left: BorderSide(color: c.accentInk, width: 3),
+          top: BorderSide(color: c.accentInk),
+          right: BorderSide(color: c.accentInk),
+          bottom: BorderSide(color: c.accentInk),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(11, 8, 10, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('CAUTION',
+              style: PanelText.silkscreen(context, color: c.accentInk).copyWith(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2)),
+          const SizedBox(height: 3),
+          child,
+        ],
+      ),
+    );
   }
 }

@@ -36,8 +36,8 @@ void main() {
     expect(geoDistanceM(b.south, b.west, b.south, b.east), closeTo(150, 0.5));
   });
 
-  test('a fix is credited within 500 m ...', () {
-    // 15 m/s: 450 m at 30 s; the 600–750 m cell is all beyond 500 m.
+  test('a fix is credited within 250 m ...', () {
+    // 15 m/s: 225 m at 15 s; the 300–450 m cell is all beyond 250 m.
     final d = density([
       NetworkDrive(
           sessionId: 1,
@@ -46,8 +46,8 @@ void main() {
           receptions: [rx(0, a, east: 0)]),
     ]);
     expect(nodesAt(d, 0), {a});
-    expect(nodesAt(d, 450), {a});
-    expect(nodesAt(d, 650), isEmpty);
+    expect(nodesAt(d, 200), {a});
+    expect(nodesAt(d, 350), isEmpty);
   });
 
   test('... and within 60 s', () {
@@ -75,7 +75,7 @@ void main() {
           sessionId: 1,
           start: t0,
           track: straightDrive(fromS: 0, toS: 60),
-          receptions: [rx(30, a, east: 450)]),
+          receptions: [rx(15, a, east: 225)]),
     ]);
     expect(nodesAt(d, 0), {a});
   });

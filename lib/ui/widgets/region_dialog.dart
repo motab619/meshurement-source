@@ -7,7 +7,8 @@ import 'package:flutter/material.dart';
 
 import '../../data/radio/meshtastic/meshtastic_radio.dart';
 import '../../data/radio/meshtastic/meshtastic_regions.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../../utils/user_errors.dart';
 
 /// Ask for the radio's LoRa region and write it. A new radio has none and
@@ -71,17 +72,19 @@ class _RegionDialogState extends State<_RegionDialog> {
   @override
   Widget build(BuildContext context) {
     final name = widget.radio.displayName;
-    final theme = Theme.of(context);
-    return AlertDialog(
+    return PanelControlsTheme(
+        child: AlertDialog(
       title: Text(widget.newRadio ? 'Set up $name' : 'LoRa region'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.newRadio
-              ? 'This node has no LoRa region yet, so it can\'t transmit. '
-                  'Pick the region for the country you\'re in.'
-              : 'Pick the region for the country you\'re in.'),
+          Text(
+              widget.newRadio
+                  ? 'This node has no LoRa region yet, so it can\'t transmit. '
+                      'Pick the region for the country you\'re in.'
+                  : 'Pick the region for the country you\'re in.',
+              style: PanelText.body(context).copyWith(fontSize: 14)),
           const SizedBox(height: 12),
           DropdownButtonFormField<MeshtasticRegion>(
             initialValue: _region,
@@ -103,12 +106,11 @@ class _RegionDialogState extends State<_RegionDialog> {
             onChanged:
                 _saving ? null : (r) => setState(() => _region = r ?? _region),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Using the wrong region can be illegal where you are. '
-            'The node restarts after saving.',
-            style:
-                theme.textTheme.bodySmall?.copyWith(color: theme.status.muted),
+          const SizedBox(height: 12),
+          const PanelNote(
+            kind: PanelNoteKind.caution,
+            text: 'Using the wrong region can be illegal where you are. '
+                'The node restarts after saving.',
           ),
           if (_saving) ...[
             const SizedBox(height: 12),
@@ -124,9 +126,8 @@ class _RegionDialogState extends State<_RegionDialog> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.error)),
+            PanelNote(
+                kind: PanelNoteKind.warning, title: 'Failed', text: _error!),
           ],
         ],
       ),
@@ -140,6 +141,6 @@ class _RegionDialogState extends State<_RegionDialog> {
           child: const Text('Set region'),
         ),
       ],
-    );
+    ));
   }
 }

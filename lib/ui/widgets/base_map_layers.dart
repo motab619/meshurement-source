@@ -297,22 +297,17 @@ class MapCreditChip extends ConsumerWidget {
 
 /// Small round layers button: Standard / Terrain (when terrain is hosted)
 /// and the Automatic / Bright / Night [Appearance]. Hidden while map tiles
-/// are off.
-///
-/// With [labelUntilOpened] (the Live map) it is a compact extended button
-/// reading "Layers" until the user has opened the menu once
-/// ([prefMapLayersOpened]), then the plain round icon: a bare glyph says
-/// little on first use and iOS users never see the tooltip.
+/// are off. Opening it counts as having opened the map layers once
+/// ([prefMapLayersOpened]: the Live map's LAYERS key then drops its word).
 class MapStyleButton extends ConsumerStatefulWidget {
-  const MapStyleButton({super.key, this.labelUntilOpened = false});
-
-  final bool labelUntilOpened;
+  const MapStyleButton({super.key});
 
   @override
   ConsumerState<MapStyleButton> createState() => _MapStyleButtonState();
 }
 
-/// Set once the map style menu has been opened (see [MapStyleButton]).
+/// Set once the map layers have been opened ([MapStyleButton], the Live
+/// map's `LiveLayersKey`).
 const prefMapLayersOpened = 'map_layers_opened_v1';
 
 class _MapStyleButtonState extends ConsumerState<MapStyleButton> {
@@ -331,18 +326,15 @@ class _MapStyleButtonState extends ConsumerState<MapStyleButton> {
     final appearance = ref.watch(appearanceProvider);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final labelled = widget.labelUntilOpened &&
-        ref.read(sharedPreferencesProvider).getBool(prefMapLayersOpened) !=
-            true;
     final icon = Icon(Icons.layers, color: scheme.onSurface);
     final side = BorderSide(color: theme.mapChrome.hairline);
     return Material(
       color: scheme.surfaceContainerHigh,
-      shape: labelled ? StadiumBorder(side: side) : CircleBorder(side: side),
+      shape: CircleBorder(side: side),
       clipBehavior: Clip.antiAlias,
       child: PopupMenuButton<Object>(
         tooltip: 'Map style',
-        icon: labelled ? null : icon,
+        icon: icon,
         onOpened: _opened,
         onSelected: (v) {
           if (v is MapStyle) ref.read(mapStyleProvider.notifier).set(v);
@@ -366,25 +358,14 @@ class _MapStyleButtonState extends ConsumerState<MapStyleButton> {
               child: Text(a.label),
             ),
         ],
-        child: labelled
-            ? SizedBox(
-                height: 40,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 16),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      icon,
-                      const SizedBox(width: 8),
-                      Text('Layers',
-                          style: theme.textTheme.labelLarge
-                              ?.copyWith(color: scheme.onSurface)),
-                    ],
-                  ),
-                ),
-              )
-            : null,
       ),
     );
   }
 }
+
+/// Maps you study (a saved map, Compare, a guided walk) stay north up: a
+/// pinch never turns them, and they have no compass key to turn them back
+/// (field test 2026-11-27). Only the Live map rotates.
+const northUpInteraction = InteractionOptions(
+  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+);

@@ -146,7 +146,7 @@ void main() {
                     unnamed: unnamedRelays([drive], paintable),
                     nodes: const <int, Node>{})))));
     expect(find.textContaining('Everything else reached you'), findsNothing);
-    expect(find.text('A relay ending in 13'), findsOneWidget);
+    expect(find.text('RELAY …13'), findsOneWidget);
     expect(
         find.byKey(const ValueKey('network-unnamed-relay-19')), findsOneWidget);
   });
@@ -183,12 +183,14 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('Your links into the mesh'), findsOneWidget);
-    expect(find.textContaining('Brought you 4 nodes'), findsOneWidget);
-    expect(
-        find.textContaining('Hears you: yes, at −8.0 dB SNR'), findsOneWidget);
+    expect(find.text('YOUR LINKS INTO THE MESH'), findsOneWidget);
+    expect(find.textContaining('Brought 4 nodes'), findsOneWidget);
+    expect(find.textContaining('Hears you at −8.0 dB SNR'), findsOneWidget);
     expect(find.textContaining('1 trace route got no answer'), findsOneWidget);
-    expect(find.textContaining('not checked yet'), findsOneWidget);
+    // One lamp per link: two-way, no answer, heard only (not checked).
+    expect(find.text('TWO-WAY'), findsOneWidget);
+    expect(find.text('NO ANSWER'), findsOneWidget);
+    expect(find.text('HEARD ONLY'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-link-$d520')));
     expect(tapped, d520);
   });

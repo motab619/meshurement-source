@@ -180,6 +180,80 @@ void main() {
     await radio.dispose();
   });
 
+  // Firmware v2.8.2 adds want_ack to a phone's trace route to one node
+  // (PhoneAPI.cpp:1905-1909); our node resends it and then NAKs it itself
+  // with MAX_RETRANSMIT (NextHopRouter.cpp:473-477) when no answer came.
+  test('our node giving up resending is not the end: a late answer counts',
+      () async {
+    late pb.MeshPacket sent;
+    final (radio, t) = await connected((p) {
+      sent = p;
+      return [
+        routingFrame(p, from: mobileNum, error: pb.Routing_Error.MAX_RETRANSMIT)
+      ];
+    });
+    final f = radio.traceroute(baseNum,
+        timeout: const Duration(milliseconds: 500));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    t.push(traceAnswer(sent, snrTowards: [-40], snrBack: [-44]));
+    final r = await f.timeout(const Duration(seconds: 2));
+    expect(r.ok, isTrue);
+    expect(r.snrAtTarget, -10.0);
+    await radio.dispose();
+  });
+
+  test('our node gave up and nothing came: MAX_RETRANSMIT at the timeout',
+      () async {
+    final (radio, _) = await connected((p) => [
+          routingFrame(p,
+              from: mobileNum, error: pb.Routing_Error.MAX_RETRANSMIT)
+        ]);
+    final r = await radio
+        .traceroute(baseNum, timeout: const Duration(milliseconds: 100))
+        .timeout(const Duration(seconds: 2));
+    expect(r.failureReason, 'MAX_RETRANSMIT');
+    expect(r.roundTrip.inMilliseconds, greaterThanOrEqualTo(90));
+    await radio.dispose();
+  });
+
+  test('a second trace within 30 s is RATE_LIMITED and not sent', () async {
+    final (radio, t) = await connected((p) => [
+          traceAnswer(p, snrTowards: [4], snrBack: [8])
+        ]);
+    expect((await radio.traceroute(baseNum)).ok, isTrue);
+    final r = await radio.traceroute(baseNum);
+    expect(r.failureReason, 'RATE_LIMITED');
+    expect(t.packets.where(isTrace), hasLength(1));
+    await radio.dispose();
+  });
+
+  test('a trace the node turns away with a notice ends at once', () async {
+    final (radio, _) = await connected((p) => [
+          pb.FromRadio(
+              clientNotification: pb.ClientNotification(
+                  replyId: p.id,
+                  level: pb.LogRecord_Level.WARNING,
+                  message: 'TraceRoute can only be sent once every 30 seconds'))
+        ]);
+    final r =
+        await radio.traceroute(baseNum).timeout(const Duration(seconds: 2));
+    expect(r.failureReason, 'RATE_LIMITED');
+    await radio.dispose();
+  });
+
+  test('the trace goes out on the channel asked for', () async {
+    final (radio, t) = await connected((p) => [
+          traceAnswer(p, snrTowards: [4], snrBack: [8])
+        ]);
+    await radio.traceroute(baseNum, hopLimit: 1, channel: 2);
+    final sent = t.packets.where(isTrace).single;
+    expect(sent.channel, 2);
+    expect(sent.hopLimit, 1);
+    expect(sent.pkiEncrypted, isFalse);
+    expect(sent.to, baseNum);
+    await radio.dispose();
+  });
+
   test('an ACK does not end the trace; the answer does', () async {
     final (radio, _) = await connected((p) => [
           routingFrame(p, from: baseNum),

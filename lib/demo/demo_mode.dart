@@ -23,7 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// the test mesh and Network Mode (`DemoMeshScreens.names`, their data is
 /// seeded only for them): relays, twoway, relay-compare, logger,
 /// base-report, relay-setup, network, network-density, network-live,
-/// report-mesh.
+/// network-all, report-mesh.
 /// `-demoSite cove|polo` (or MESH_DEMO_SITE) picks the place
 /// (`DemoSite`): the La Quinta Cove drive by default, or the original
 /// Empire Polo walk.

@@ -14,6 +14,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/database/network_queries.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
@@ -28,6 +29,8 @@ import 'package:mesh_analyzer/ui/screens/node_list_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/network/network_map_layers.dart';
 import 'package:mesh_analyzer/ui/widgets/network/network_providers.dart';
 import 'package:mesh_analyzer/ui/widgets/network/network_start_form.dart';
+import 'package:mesh_analyzer/ui/panel_screens/start/start_kit.dart'
+    show startModePrefKey;
 import 'package:mesh_analyzer/ui/widgets/session_panel.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,24 +93,30 @@ void main() {
   group('start sheet (D5)', () {
     testWidgets('Base and Network are separate; Network on the public channel',
         (tester) async {
+      // Link test chosen last time (the shared chosen mode would
+      // otherwise open on Survey: the node is on a public channel).
       await pump(tester, () => const SessionPanel(),
+          prefsValues: {startModePrefKey: 'linkTest'},
           radioSetup: (r) => r
             ..primaryChannelName = ''
             ..onPublicChannel = true);
       expect(find.byKey(const ValueKey('session-mode')), findsOneWidget);
       expect(find.byType(NetworkStartForm), findsNothing);
       // Base on the public channel: Node Setup is offered, as before.
-      expect(find.text('Open Node Setup'), findsOneWidget);
+      expect(find.text('OPEN NODE SETUP'), findsOneWidget);
 
-      await tester.tap(find.text('Network'));
+      // Below the Ready block now: scroll to the key first.
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('session-mode-survey')));
+      await tester.tap(find.byKey(const ValueKey('session-mode-survey')));
       await settle(tester);
       expect(find.byType(NetworkStartForm), findsOneWidget);
-      expect(find.text('Open Node Setup'), findsNothing);
+      expect(find.text('OPEN NODE SETUP'), findsNothing);
       expect(
-          find.text('Listening on: Default channel (public) · Long Fast · US'),
+          find.text('Meshtastic: Default channel (public) · Long Fast · US'),
           findsOneWidget);
-      final start = tester.widget<FilledButton>(find.ancestor(
-          of: find.text('Start drive'), matching: find.byType(FilledButton)));
+      final start =
+          tester.widget<RecKey>(find.byKey(const ValueKey('network-start')));
       expect(start.onPressed, isNotNull);
       // No network map yet: only "start from scratch" (a name field).
       expect(find.byKey(const ValueKey('network-map-choice')), findsNothing);
@@ -119,15 +128,18 @@ void main() {
     testWidgets('on MeshTest: Start off, ways back offered with a warning',
         (tester) async {
       await pump(tester, () => const SessionPanel());
-      await tester.tap(find.text('Network'));
+      // Below the Ready block now: scroll to the key first.
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('session-mode-survey')));
+      await tester.tap(find.byKey(const ValueKey('session-mode-survey')));
       await settle(tester);
       expect(find.byKey(const ValueKey('network-on-meshtest')), findsOneWidget);
       expect(
           find.byKey(const ValueKey('network-public-default')), findsOneWidget);
       expect(find.text('The node restarts and reconnects by itself.'),
           findsOneWidget);
-      final start = tester.widget<FilledButton>(find.ancestor(
-          of: find.text('Start drive'), matching: find.byType(FilledButton)));
+      final start =
+          tester.widget<RecKey>(find.byKey(const ValueKey('network-start')));
       expect(start.onPressed, isNull);
       await tearDownTree(tester);
     });
@@ -136,7 +148,10 @@ void main() {
         (tester) async {
       await pump(tester, () => const SessionPanel(),
           protocol: RadioProtocol.meshcore);
-      await tester.tap(find.text('Network'));
+      // Below the Ready block now: scroll to the key first.
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('session-mode-survey')));
+      await tester.tap(find.byKey(const ValueKey('session-mode-survey')));
       await settle(tester);
       expect(
           find.byKey(const ValueKey('network-meshcore-note')), findsOneWidget);
@@ -153,9 +168,14 @@ void main() {
             await db.createCoverageMap(name: 'Yard');
             await db.createCoverageMap(name: 'Valley', kind: MapKind.network);
           });
-      await tester.tap(find.text('Network'));
+      // Below the Ready block now: scroll to the key first.
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('session-mode-survey')));
+      await tester.tap(find.byKey(const ValueKey('session-mode-survey')));
       await settle(tester);
-      await tester.tap(find.text('Continue a previous drive'));
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('network-map-continue')));
+      await tester.tap(find.byKey(const ValueKey('network-map-continue')));
       await settle(tester);
       expect(find.byKey(const ValueKey('network-map-pick')), findsOneWidget);
       expect(find.text('Valley'), findsOneWidget);
@@ -214,7 +234,7 @@ void main() {
     expect(find.byKey(const ValueKey('node-list-filter')), findsOneWidget);
     expect(find.text('MeshTest Base'), findsOneWidget);
     expect(find.text('Hilltop'), findsNothing);
-    await tester.tap(find.text('Heard on drives (1)'));
+    await tester.tap(find.text('HEARD ON DRIVES (1)'));
     await settle(tester);
     expect(find.text('Hilltop'), findsOneWidget);
     expect(find.text('MeshTest Base'), findsNothing);
@@ -255,7 +275,14 @@ void main() {
     });
     final container = ProviderScope.containerOf(
         tester.element(find.byType(NetworkMapDetailScreen)));
-    expect(find.text('1 node heard on 1 drive'), findsOneWidget);
+    // The summary's headline (live view 1.1: a written summary; its
+    // spoken label carries the one count).
+    expect(
+        tester
+            .widget<Semantics>(find.byKey(const ValueKey('network-summary')))
+            .properties
+            .label,
+        allOf(startsWith('You heard 1 node'), endsWith('1 node (1 direct).')));
     expect(find.byIcon(Icons.cell_tower), findsNothing, reason: 'no base');
     expect(find.byKey(const ValueKey('network-legend')), findsOneWidget);
     // The drives list under the summary card (phase 4).
@@ -267,11 +294,13 @@ void main() {
                 matching: find.byType(Scrollable))
             .first);
     expect(find.byKey(const ValueKey('network-summary-card')), findsOneWidget);
-    await tester.scrollUntilVisible(
-        find.textContaining('Default channel'), 100,
-        scrollable: find.descendant(
-            of: find.byKey(const ValueKey('network-results')),
-            matching: find.byType(Scrollable)));
+    // The list itself: the AI card's question field scrolls too.
+    await tester.scrollUntilVisible(find.textContaining('Default channel'), 100,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const ValueKey('network-results')),
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.textContaining('Default channel'), findsOneWidget);
 
     // The popover of a cell.
@@ -282,7 +311,9 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('network-cell-node-${0x11110029}')),
         findsOneWidget);
-    expect(find.text('HILL'), findsOneWidget);
+    final popover = find.byKey(const ValueKey('network-cell-popover'));
+    expect(find.descendant(of: popover, matching: find.text('Hilltop')),
+        findsOneWidget);
     expect(find.textContaining('4.5 dB SNR · direct'), findsOneWidget);
     await tearDownTree(tester);
   });

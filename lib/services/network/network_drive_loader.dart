@@ -10,6 +10,7 @@ import '../../data/database/network_queries.dart';
 import 'network_density.dart';
 import 'network_grid.dart';
 import 'network_links.dart';
+import 'network_meshes.dart';
 import 'network_stops.dart';
 import 'network_summary.dart';
 import 'network_types.dart';
@@ -32,9 +33,10 @@ List<NetworkDrive> networkDrivesFrom({
   DateTime? now,
 }) {
   final at = now ?? DateTime.now();
+  final meshOf = {for (final s in sessions) s.id: s.protocol};
   final recs = <int, List<NetReception>>{};
   for (final e in events) {
-    final r = NetReception.fromEvent(e);
+    final r = NetReception.fromEvent(e, mesh: meshOf[e.sessionId] ?? '');
     if (r == null || own.contains(r.fromNodeNum)) continue;
     (recs[e.sessionId] ??= []).add(r);
   }
@@ -59,6 +61,7 @@ List<NetworkDrive> networkDrivesFrom({
     for (final s in ordered)
       NetworkDrive(
         sessionId: s.id,
+        protocol: s.protocol,
         start: s.startedAt,
         end: s.isActive ? null : s.endedAt,
         track: track[s.id] ?? const [],
@@ -147,11 +150,33 @@ class NetworkMapReport {
 
   NetworkSummary get combined => analysis.combined;
   NetworkSummary? summaryFor(int sessionId) => analysis.perDrive[sessionId];
-  List<NetworkStop> get stops =>
-      [for (final s in analysis.stopsBySession.values) ...s];
+
+  /// The map's stops, once per route (a two-node Survey's two drives
+  /// share one track: their stops are drawn once).
+  List<NetworkStop> get stops => analysis.combined.stops;
+
+  /// The meshes of the map's drives, Meshtastic first.
+  List<String> get meshes =>
+      orderedMeshes([for (final d in drives) d.protocol]);
+
+  /// The map has drives of more than one mesh (a two-node Survey).
+  bool get twoMeshes => meshes.length > 1;
+
+  /// Node → the meshes it was heard on (normally one).
+  Map<int, Set<String>> get nodeMeshes => networkNodeMeshes(drives);
 
   /// Density and filter may show for at least one drive.
   bool get proAvailable => proSessions.isNotEmpty;
+
+  /// The density layer says something on this map: some square holds
+  /// [networkDensityMinNodes] nodes or more.
+  /// Judged over every drive, so a free user is only offered the Pro
+  /// layer where it would show something.
+  bool get densityUseful =>
+      analysis.density.maxCount >= networkDensityMinNodes;
+
+  /// Density may be drawn: allowed (D3) and worth showing.
+  bool get densityAvailable => proAvailable && densityUseful;
 
   /// Tap-to-filter on [node], limited to [proSessions].
   NetworkNodeFilter filterFor(int node) {
@@ -168,12 +193,31 @@ class NetworkMapReport {
   }
 }
 
+/// Distinct senders heard directly / only through a relay, counted per
+/// mesh and added up (two meshes' numbers are never merged).
 ({int direct, int viaRelay}) _nodeCounts(Iterable<NetReception> recs) {
-  final direct = <int>{}, relayed = <int>{};
+  final direct = <String, Set<int>>{}, relayed = <String, Set<int>>{};
   for (final r in recs) {
-    (r.direct ? direct : relayed).add(r.fromNodeNum);
+    ((r.direct ? direct : relayed)[r.mesh] ??= {}).add(r.fromNodeNum);
   }
-  return (direct: direct.length, viaRelay: relayed.difference(direct).length);
+  var d = 0, v = 0;
+  for (final m in {...direct.keys, ...relayed.keys}) {
+    final dm = direct[m] ?? const <int>{};
+    d += dm.length;
+    v += (relayed[m] ?? const <int>{}).difference(dm).length;
+  }
+  return (direct: d, viaRelay: v);
+}
+
+/// Node → the meshes it sent on, over [drives].
+Map<int, Set<String>> networkNodeMeshes(Iterable<NetworkDrive> drives) {
+  final out = <int, Set<String>>{};
+  for (final d in drives) {
+    for (final r in d.receptions) {
+      (out[r.fromNodeNum] ??= {}).add(d.protocol);
+    }
+  }
+  return out;
 }
 
 /// The analysis of [drives] (see [NetworkMapReport]). Pure; may run on

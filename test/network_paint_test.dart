@@ -184,14 +184,43 @@ void main() {
       expect(cellAt(cells, 33.71, lon), isNull);
     });
 
-    test('a reading that does not paint makes no cell of its own', () {
+    test(
+        'a relayed reading whose relay has no name makes a hollow cell: the '
+        "signal that reached us, the sender's row, never a node of its own",
+        () {
       final rs = classifyReceptions([
         ev(0x22220077, hops: 1, relay: 0x99, lat: 33.70001),
         ev(0x33330001, lat: 33.71001),
       ]);
       final cells = aggregateNetworkCells(rs, grid: grid);
-      expect(cells, hasLength(1));
-      expect(cells.single.contains(33.71001, -116.2), isTrue);
+      expect(cells, hasLength(2));
+      final direct = cells.singleWhere((c) => !c.viaRelayOnly);
+      expect(direct.contains(33.71001, -116.2), isTrue);
+      final hollow = cells.singleWhere((c) => c.viaRelayOnly);
+      expect(hollow.contains(33.70001, -116.2), isTrue);
+      // The unnamed relay's signal as it reached us.
+      expect(hollow.bestMarginDb, rs.first.heardMarginDb);
+      expect(hollow.bestMarginDb, isNotNull);
+      expect(rs.first.marginDb, isNull);
+      expect(rs.first.paints, isFalse);
+      // The sender is listed by its hops, with no signal of its own, and
+      // nothing counts as heard directly.
+      expect(hollow.nodes.single.nodeNum, 0x22220077);
+      expect(hollow.nodes.single.minHops, 1);
+      expect(hollow.nodes.single.bestSnr, isNull);
+      expect(hollow.directNodeCount, 0);
+      expect(paintedNodeCount(rs), 1);
+    });
+
+    test('a square with a painted reading is never hollow', () {
+      final rs = classifyReceptions([
+        ev(0x22220077, hops: 1, relay: 0x99, lat: 33.71001),
+        ev(0x33330001, lat: 33.71001),
+      ]);
+      final cells = aggregateNetworkCells(rs, grid: grid);
+      expect(cells.single.viaRelayOnly, isFalse);
+      expect(cells.single.nodes.map((n) => n.nodeNum),
+          containsAll([0x33330001, 0x22220077]));
     });
 
     test('points 60 m apart fall in different cells; 10 m apart in one', () {

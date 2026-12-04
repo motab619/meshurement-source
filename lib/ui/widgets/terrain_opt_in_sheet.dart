@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../demo/demo_mode.dart';
 import '../../services/privacy_settings.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 /// True when terrain elevation may be fetched. When it is off, explains what
 /// would be sent and asks; "Turn on" sets the same switch as
@@ -18,6 +20,7 @@ Future<bool> ensureTerrainOptIn(BuildContext context, WidgetRef ref) async {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: PanelColors.of(context).face,
     builder: (_) => const TerrainOptInSheet(),
   );
   if (ok != true) return false;
@@ -30,48 +33,39 @@ class TerrainOptInSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Look up terrain elevation?', style: text.titleMedium),
-              const SizedBox(height: 12),
-              const Text(
-                  'To see the ground between two points, the app sends the '
-                  'coordinates of those points (this can include your base '
-                  'location) to Open Topo Data, api.opentopodata.org. Nothing '
-                  'else is sent. Elevations you have already looked up are '
-                  'kept on the phone and work offline.'),
-              const SizedBox(height: 8),
-              Text('You can switch this off any time in Settings → Privacy.',
-                  style: text.bodySmall),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Not now'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Turn on'),
-                    ),
-                  ),
-                ],
+    final c = PanelColors.of(context);
+    return PanelSheetBody(
+      title: 'Look up terrain elevation?',
+      children: [
+        Text(
+            'To draw the ground between two points, the app sends the '
+            'coordinates of those points (this can include your base '
+            'location) to Open Topo Data, api.opentopodata.org. Nothing else '
+            'is sent. Elevations already looked up stay on the phone and '
+            'work offline.',
+            style: PanelText.body(context)),
+        const SizedBox(height: 12),
+        const PanelNote(
+            text: 'You can switch this off any time in Settings → Privacy.'),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            PanelButton(
+              label: 'Not now',
+              color: c.silkscreen,
+              onPressed: () => Navigator.pop(context, false),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: RecKey(
+                label: 'Turn on',
+                kind: RecKeyKind.neutral,
+                onPressed: () => Navigator.pop(context, true),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
+      ],
     );
   }
 }

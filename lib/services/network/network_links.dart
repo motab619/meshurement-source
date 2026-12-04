@@ -31,6 +31,9 @@ class LinkTrace {
 class MeshLink {
   final int node;
 
+  /// The mesh the link is on (`sessions.protocol`; '' when not said).
+  final String mesh;
+
   /// Packets of its own heard directly, and the best SNR among them.
   final int directPackets;
   final double? bestSnr;
@@ -48,6 +51,7 @@ class MeshLink {
 
   const MeshLink({
     required this.node,
+    this.mesh = '',
     required this.directPackets,
     required this.bestSnr,
     required this.relayedPackets,
@@ -71,24 +75,28 @@ List<MeshLink> meshLinks(
   NetworkPaintable paintable, {
   Iterable<LinkTrace> traces = const [],
 }) {
-  final direct = <int, int>{};
-  final best = <int, double>{};
-  final relayed = <int, int>{};
-  final brought = <int, Set<int>>{};
+  // Keyed by (mesh, node): two meshes' numbers are never merged.
+  final direct = <(String, int), int>{};
+  final best = <(String, int), double>{};
+  final relayed = <(String, int), int>{};
+  final brought = <(String, int), Set<int>>{};
   for (final d in drives) {
     for (final r in d.receptions) {
       final n = paintable.paintsFor(r);
       if (n == null) continue;
+      final k = (r.mesh, n);
       if (r.direct) {
-        direct[n] = (direct[n] ?? 0) + 1;
+        direct[k] = (direct[k] ?? 0) + 1;
         final s = r.snr;
-        if (s != null && (best[n] == null || s > best[n]!)) best[n] = s;
+        if (s != null && (best[k] == null || s > best[k]!)) best[k] = s;
       } else {
-        relayed[n] = (relayed[n] ?? 0) + 1;
-        (brought[n] ??= {}).add(r.fromNodeNum);
+        relayed[k] = (relayed[k] ?? 0) + 1;
+        (brought[k] ??= {}).add(r.fromNodeNum);
       }
     }
   }
+  // Trace routes are Meshtastic only and carry no mesh: they count for the
+  // node number on whichever mesh has it.
   final sent = <int, int>{}, answered = <int, int>{};
   final hears = <int, LinkTrace>{};
   for (final t in traces) {
@@ -101,17 +109,19 @@ List<MeshLink> meshLinks(
     }
   }
   final out = [
-    for (final n in paintable.directNodes)
-      MeshLink(
-        node: n,
-        directPackets: direct[n] ?? 0,
-        bestSnr: best[n],
-        relayedPackets: relayed[n] ?? 0,
-        brought: brought[n] ?? const {},
-        traces: sent[n] ?? 0,
-        tracesAnswered: answered[n] ?? 0,
-        hearsUsSnr: hears[n]?.outSnr,
-      ),
+    for (final m in paintable.meshes)
+      for (final n in paintable.directNodesOf(m))
+        MeshLink(
+          node: n,
+          mesh: m,
+          directPackets: direct[(m, n)] ?? 0,
+          bestSnr: best[(m, n)],
+          relayedPackets: relayed[(m, n)] ?? 0,
+          brought: brought[(m, n)] ?? const {},
+          traces: sent[n] ?? 0,
+          tracesAnswered: answered[n] ?? 0,
+          hearsUsSnr: hears[n]?.outSnr,
+        ),
   ];
   out.sort((a, b) {
     final byBrought = b.brought.length.compareTo(a.brought.length);
@@ -129,6 +139,9 @@ List<MeshLink> meshLinks(
 /// known ([relayByte]; null when the packet carried none).
 class UnnamedRelay {
   final int? relayByte;
+
+  /// The mesh it relayed on ('' when not said).
+  final String mesh;
   final int packets;
   final Set<int> brought;
   final double? bestSnr;
@@ -138,6 +151,7 @@ class UnnamedRelay {
 
   const UnnamedRelay({
     required this.relayByte,
+    this.mesh = '',
     required this.packets,
     required this.brought,
     required this.bestSnr,
@@ -212,35 +226,38 @@ double _metres(RelayHeardAt a, RelayHeardAt b) {
 /// relayed packet was heard from one of them.
 List<UnnamedRelay> unnamedRelays(
     Iterable<NetworkDrive> drives, NetworkPaintable paintable) {
-  final packets = <int, int>{};
-  final brought = <int, Set<int>>{};
-  final best = <int, double>{};
-  final at = <int, List<RelayHeardAt>>{};
+  // Keyed by (mesh, byte): a byte on one mesh is not the other's relay.
+  final packets = <(String, int), int>{};
+  final brought = <(String, int), Set<int>>{};
+  final best = <(String, int), double>{};
+  final at = <(String, int), List<RelayHeardAt>>{};
   for (final d in drives) {
     for (final r in d.receptions) {
       if (r.direct || paintable.exclude.contains(r.fromNodeNum)) continue;
       if (paintable.paintsFor(r) != null) continue;
       final relay = r.relayNode;
       // Byte 0 = "not said" (older firmware).
-      final b = relay == null || relay & 0xff == 0 ? -1 : relay & 0xff;
-      packets[b] = (packets[b] ?? 0) + 1;
-      (brought[b] ??= {}).add(r.fromNodeNum);
+      final k =
+          (r.mesh, relay == null || relay & 0xff == 0 ? -1 : relay & 0xff);
+      packets[k] = (packets[k] ?? 0) + 1;
+      (brought[k] ??= {}).add(r.fromNodeNum);
       final s = r.snr;
-      if (s != null && (best[b] == null || s > best[b]!)) best[b] = s;
+      if (s != null && (best[k] == null || s > best[k]!)) best[k] = s;
       if (r.hasPosition) {
-        (at[b] ??= []).add(
+        (at[k] ??= []).add(
             RelayHeardAt(lat: r.lat!, lon: r.lon!, snr: r.snr, rssi: r.rssi));
       }
     }
   }
   final out = [
-    for (final b in packets.keys)
+    for (final k in packets.keys)
       UnnamedRelay(
-          relayByte: b < 0 ? null : b,
-          packets: packets[b]!,
-          brought: brought[b]!,
-          bestSnr: best[b],
-          heardAt: at[b] ?? const []),
+          relayByte: k.$2 < 0 ? null : k.$2,
+          mesh: k.$1,
+          packets: packets[k]!,
+          brought: brought[k]!,
+          bestSnr: best[k],
+          heardAt: at[k] ?? const []),
   ];
   out.sort((a, b) {
     if ((a.relayByte == null) != (b.relayByte == null)) {

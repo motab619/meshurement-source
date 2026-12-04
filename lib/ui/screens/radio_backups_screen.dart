@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../../services/radio_backup_service.dart';
 import '../widgets/radio_backups_section.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 
 /// Settings → Radios → Radio backups: every saved radio setting, grouped
 /// per radio (moved out of Radio Setup, new-user walkthrough 2026-11-08).
@@ -25,14 +27,25 @@ class RadioBackupsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Node backups')),
-      body: WideColumn(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            RadioBackupsSection(
-                service: service, showHeading: false, openedFile: openedFile),
-            const SizedBox(height: 24),
-          ],
+      body: PanelControlsTheme(
+        child: WideColumn(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              PanelSurface(
+                headerLeft: 'Node backups',
+                headerRight: 'Restore',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+                  child: RadioBackupsSection(
+                      service: service,
+                      showHeading: false,
+                      openedFile: openedFile),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
     );

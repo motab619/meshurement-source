@@ -14,10 +14,12 @@ import '../../services/ping_tries.dart';
 import '../../services/range_stats.dart';
 import '../../services/units.dart';
 import '../protocol_text.dart';
-import '../theme/app_theme.dart';
+import '../../utils/signal_color_mapper.dart';
 import '../../utils/coverage_raster.dart'
     show comparisonBetterAColor, comparisonBetterBColor;
 import 'range_polar_plot.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 /// "By distance from base": headline, grouped bar chart of ping success per
 /// distance band, side-by-side table and polar plots. Works whether or not
@@ -53,128 +55,117 @@ class _RangeComparisonSectionState extends State<RangeComparisonSection> {
   @override
   Widget build(BuildContext context) {
     final r = widget.range;
-    final text = Theme.of(context).textTheme;
+    final c = PanelColors.of(context);
+    final body = PanelText.body(context);
+    final small =
+        PanelText.body(context, color: c.muted).copyWith(fontSize: 12);
     final outer = polarOuterRingM(r.maxDistanceM);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('By distance from base', style: text.titleMedium),
-            const SizedBox(height: 8),
-            if (widget.comparabilityNote case final note?) ...[
-              Text(
-                note,
-                key: const ValueKey('comparability-note'),
-                style: text.bodyMedium
-                    ?.copyWith(color: Theme.of(context).status.warning),
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (r.baseLooksMisplaced) ...[
-              Text(
-                'Nothing here came closer than '
+    const gap = SizedBox(height: 18);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Silkscreen('By distance from base'),
+        const SizedBox(height: 10),
+        if (widget.comparabilityNote case final note?) ...[
+          PanelNote(
+            key: const ValueKey('comparability-note'),
+            kind: PanelNoteKind.caution,
+            text: note,
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (r.baseLooksMisplaced) ...[
+          PanelNote(
+            key: const ValueKey('base-misplaced'),
+            kind: PanelNoteKind.caution,
+            title: 'Base in the wrong place?',
+            text: 'Nothing here came closer than '
                 '${polarRingLabel(r.nearestPointM)} to the base location, so '
                 'the map\'s base is probably in the wrong place. Fix it from '
                 'the map menu (Set base location…) or by long-pressing the '
                 'map, and these numbers will follow.',
-                key: const ValueKey('base-misplaced'),
-                style: text.bodyMedium
-                    ?.copyWith(color: Theme.of(context).status.warning),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Text(r.headline, style: PanelText.legend(context, size: 15)),
+        if (r.summary.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(r.summary, style: body),
+        ],
+        if (r.proved != null) ...[
+          const SizedBox(height: 12),
+          PanelNote(title: 'What this test showed', text: r.proved!),
+        ],
+        if (r.strengths.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('WHERE EACH SIDE LED', style: PanelText.silkscreen(context)),
+          for (final s in r.strengths) _Bullet(s, style: body),
+        ],
+        gap,
+        const Silkscreen('Answers by distance from base'),
+        const SizedBox(height: 10),
+        _BandChart(a: r.a, b: r.b),
+        gap,
+        const Silkscreen('Side by side'),
+        const SizedBox(height: 6),
+        _SideBySide(
+          a: r.a,
+          b: r.b,
+          protocol: widget.protocol,
+          miles: widget.miles,
+        ),
+        gap,
+        const Silkscreen('Range rings'),
+        const SizedBox(height: 10),
+        LedKeyGroup(
+          keys: [
+            for (final m in PolarColorMode.values)
+              LedKey(
+                label: m.label,
+                selected: _mode == m,
+                onPressed: () => setState(() => _mode = m),
               ),
-              const SizedBox(height: 8),
-            ],
-            Text(r.headline, style: text.titleSmall),
-            if (r.summary.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(r.summary, style: text.bodyMedium),
-            ],
-            if (r.proved != null) ...[
-              const SizedBox(height: 12),
-              Text('What this test showed', style: text.labelLarge),
-              const SizedBox(height: 2),
-              Text(r.proved!, style: text.bodyMedium),
-            ],
-            if (r.strengths.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text('Where each side led', style: text.labelLarge),
-              for (final s in r.strengths) _Bullet(s, style: text.bodyMedium),
-            ],
-            const SizedBox(height: 16),
-            Text('Answers by distance from base', style: text.titleSmall),
-            const SizedBox(height: 8),
-            _BandChart(a: r.a, b: r.b),
-            const SizedBox(height: 16),
-            Text('Side by side', style: text.titleSmall),
-            const SizedBox(height: 4),
-            _SideBySide(
-              a: r.a,
-              b: r.b,
-              protocol: widget.protocol,
-              miles: widget.miles,
-            ),
-            const SizedBox(height: 16),
-            Text('Range rings', style: text.titleSmall),
-            const SizedBox(height: 8),
-            SegmentedButton<PolarColorMode>(
-              segments: [
-                for (final m in PolarColorMode.values)
-                  ButtonSegment(value: m, label: Text(m.label)),
-              ],
-              selected: {_mode},
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-              onSelectionChanged: (v) => setState(() => _mode = v.first),
-            ),
-            const SizedBox(height: 8),
-            LayoutBuilder(builder: (context, c) {
-              Widget plot(SideRangeStats s, Color accent) => RangePolarPlot(
-                  stats: s, accent: accent, outerRingM: outer, mode: _mode);
-              final pa = plot(r.a, comparisonBetterAColor);
-              final pb = plot(r.b, comparisonBetterBColor);
-              if (c.maxWidth >= 560) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: pa),
-                    const SizedBox(width: 12),
-                    Expanded(child: pb),
-                  ],
-                );
-              }
-              return Column(children: [pa, const SizedBox(height: 12), pb]);
-            }),
-            const SizedBox(height: 6),
-            _PlotLegend(mode: _mode, outerRingM: outer),
-            const SizedBox(height: 16),
-            Text('What the numbers say', style: text.titleSmall),
-            const SizedBox(height: 4),
-            for (final b in r.readingIt) _Bullet(b, style: text.bodySmall),
-            if (r.dataNotes.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text('Heads up', style: text.labelLarge),
-              for (final n in r.dataNotes)
-                _Bullet(n,
-                    style: text.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.tertiary)),
-            ],
-            if (r.nextStep != null) ...[
-              const SizedBox(height: 12),
-              Text('Next', style: text.labelLarge),
-              const SizedBox(height: 2),
-              Text(r.nextStep!, style: text.bodyMedium),
-            ],
-            const SizedBox(height: 10),
-            Text(r.footnote,
-                style: text.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
         ),
-      ),
+        const SizedBox(height: 10),
+        LayoutBuilder(builder: (context, box) {
+          Widget plot(SideRangeStats s, Color accent) => RangePolarPlot(
+              stats: s, accent: accent, outerRingM: outer, mode: _mode);
+          final pa = plot(r.a, comparisonBetterAColor);
+          final pb = plot(r.b, comparisonBetterBColor);
+          if (box.maxWidth >= 560) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: pa),
+                const SizedBox(width: 12),
+                Expanded(child: pb),
+              ],
+            );
+          }
+          return Column(children: [pa, const SizedBox(height: 12), pb]);
+        }),
+        const SizedBox(height: 6),
+        _PlotLegend(mode: _mode, outerRingM: outer),
+        gap,
+        const Silkscreen('What the numbers say'),
+        const SizedBox(height: 6),
+        for (final b in r.readingIt) _Bullet(b, style: small),
+        if (r.dataNotes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          PanelNote(
+            kind: PanelNoteKind.caution,
+            title: 'Heads up',
+            text: r.dataNotes.join('\n'),
+          ),
+        ],
+        if (r.nextStep != null) ...[
+          const SizedBox(height: 12),
+          PanelNote(title: 'Next', text: r.nextStep!),
+        ],
+        const SizedBox(height: 10),
+        Text(r.footnote, style: small),
+      ],
     );
   }
 }
@@ -206,7 +197,8 @@ class _PlotLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelSmall;
+    final style = PanelText.body(context, color: PanelColors.of(context).muted)
+        .copyWith(fontSize: 11.5);
     Widget dot(Color c, String t) =>
         Row(mainAxisSize: MainAxisSize.min, children: [
           Container(
@@ -225,9 +217,9 @@ class _PlotLegend extends StatelessWidget {
           dot(polarMissedColor, 'missed'),
           dot(polarImplicitColor, 'answered via a relay only'),
         ] else ...[
-          dot(const Color(0xFF27AE60), 'strong SNR'),
-          dot(const Color(0xFFC0392B), 'weak SNR'),
-          dot(const Color(0xFFBBBBBB), 'no answer'),
+          dot(SignalColorMapper.good, 'strong SNR'),
+          dot(SignalColorMapper.bad, 'weak SNR'),
+          dot(SignalColorMapper.noData, 'no answer'),
         ],
         Text('Rings every 250 m · north up · same scale on both', style: style),
       ],
@@ -245,8 +237,9 @@ class _BandChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.labelSmall!;
+    final pc = PanelColors.of(context);
+    final small = PanelText.value(context, size: 11, color: pc.body)
+        .copyWith(fontWeight: FontWeight.w400, letterSpacing: 0);
 
     Widget bar(BandStat s, Color color) {
       final rate = s.rate;
@@ -269,7 +262,7 @@ class _BandChart extends StatelessWidget {
               height: rate == null ? 1 : math.max(1, rate * (_plotHeight - 28)),
               margin: const EdgeInsets.symmetric(horizontal: 2),
               decoration: BoxDecoration(
-                color: rate == null ? scheme.outlineVariant : color,
+                color: rate == null ? pc.hairline : color,
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(3)),
               ),
@@ -298,8 +291,7 @@ class _BandChart extends StatelessWidget {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                        border:
-                            Border(bottom: BorderSide(color: scheme.outline))),
+                        border: Border(bottom: BorderSide(color: pc.keyEdge))),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -338,7 +330,8 @@ class _BandChart extends StatelessWidget {
           _key(comparisonBetterAColor, a.name, small),
           _key(comparisonBetterBColor, b.name, small),
           Text('Distance from base (m) · under each bar: answered/sent',
-              style: small),
+              style: PanelText.body(context, color: pc.muted)
+                  .copyWith(fontSize: 11.5)),
         ]),
       ],
     );
@@ -404,33 +397,25 @@ class _SideBySide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final pc = PanelColors.of(context);
     final firstTry = protocol == RadioProtocol.meshtastic &&
         (a.pingTries != null || b.pingTries != null);
     Widget head(String t, Color c) => Expanded(
           flex: 3,
-          child: Text(t,
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: text.labelLarge
-                  ?.copyWith(color: c, fontWeight: FontWeight.w700)),
-        );
-    Widget row(String label, String va, String vb) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 4, child: Text(label, style: text.bodyMedium)),
-              Expanded(
-                  flex: 3,
-                  child: Text(va,
-                      textAlign: TextAlign.end, style: text.labelLarge)),
-              Expanded(
-                  flex: 3,
-                  child: Text(vb,
-                      textAlign: TextAlign.end, style: text.labelLarge)),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Text(t.toUpperCase(),
+                textAlign: TextAlign.end,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                style: PanelText.legend(context, size: 12, color: c)),
           ),
+        );
+    // A value that differs between the sides is drawn in the accent ink.
+    Widget row(String label, String va, String vb) => LeaderRow(
+          label: label,
+          values: [va, vb],
+          accent: [va != vb, va != vb],
         );
     return Column(
       children: [
@@ -439,7 +424,10 @@ class _SideBySide extends StatelessWidget {
           head(a.name, comparisonBetterAColor),
           head(b.name, comparisonBetterBColor),
         ]),
-        const Divider(height: 10),
+        Container(
+            height: 1.5,
+            color: pc.hairline,
+            margin: const EdgeInsets.only(top: 4)),
         row(
             'Packet airtime',
             a.packetAirtimeMs > 0 ? _ms(a.packetAirtimeMs) : '–',
@@ -502,8 +490,8 @@ class _SideBySide extends StatelessWidget {
             child: Text(
               firstTryExplainer,
               key: const ValueKey('first-try-caption'),
-              style: text.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: PanelText.body(context, color: pc.muted)
+                  .copyWith(fontSize: 12),
             ),
           ),
       ],

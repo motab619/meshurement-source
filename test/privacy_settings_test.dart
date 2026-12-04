@@ -34,6 +34,7 @@ Widget _app(SharedPreferences prefs, Widget home) => ProviderScope(
     );
 
 void main() {
+  _mapTilesInfo();
   test('defaults: tiles on, terrain off, AI off', () async {
     final s = PrivacyState.load(await _prefs());
     expect(s.mapTiles, isTrue);
@@ -82,6 +83,11 @@ void main() {
 
   testWidgets('AI switch shares the consent sheet pref; off revokes + clears',
       (tester) async {
+    // Tall enough for the whole panel page (the AI switch is the last row
+    // of its panel).
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    addTearDown(tester.view.reset);
     final prefs = await _prefs({
       '${AppConstants.prefAiAnalysisPrefix}abc': '{}',
       AppConstants.prefAiDeviceId: 'id',
@@ -157,20 +163,20 @@ void main() {
         await tester.tap(find.text(tap));
         await tester.pumpAndSettle();
       } else {
-        expect(find.text('Turn on'), findsNothing);
+        expect(find.text('TURN ON'), findsNothing);
       }
       return result;
     }
 
     testWidgets('Not now leaves it off', (tester) async {
       final prefs = await _prefs();
-      expect(await run(tester, prefs, 'Not now'), isFalse);
+      expect(await run(tester, prefs, 'NOT NOW'), isFalse);
       expect(AppConstants.terrainOnlineEnabled(prefs), isFalse);
     });
 
     testWidgets('Turn on sets the same pref', (tester) async {
       final prefs = await _prefs();
-      expect(await run(tester, prefs, 'Turn on'), isTrue);
+      expect(await run(tester, prefs, 'TURN ON'), isTrue);
       expect(AppConstants.terrainOnlineEnabled(prefs), isTrue);
     });
 
@@ -184,5 +190,20 @@ void main() {
       addTearDown(() => DemoMode.enabled = false);
       expect(await run(tester, await _prefs(), null), isTrue);
     });
+  });
+}
+
+void _mapTilesInfo() {
+  testWidgets('Map tiles: the info button says our server keeps no logs',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(await _prefs(), const PrivacyScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('About Map tiles'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('It keeps no logs'), findsOneWidget);
+    expect(find.textContaining("OpenStreetMap's servers"), findsOneWidget);
   });
 }

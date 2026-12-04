@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/range_test_detector.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// Confirmation dialog when a Range Test beacon from a node other than our
 /// base is detected during a session.
@@ -45,31 +45,61 @@ class RangeTestDialog extends StatelessWidget {
     // showDialog's default barrierDismissible.
     return PopScope(
       canPop: false,
-      child: AlertDialog(
-        icon: Icon(Icons.radar, color: context.status.warning, size: 32),
-        title: const Text('Test beacon detected'),
-        content: Text(
-          'Test beacons are coming from $nodeName, which is not your '
-          'base.\n\n'
-          'Record them in this session? They are being recorded until you '
-          'answer.',
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: PanelSurface(
+              headerLeft: 'Test beacon',
+              headerRight: 'Detected',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: panelGutter),
+                    child: PanelNote(
+                      kind: PanelNoteKind.caution,
+                      title: 'Not your base',
+                      text: 'Test beacons are coming from $nodeName, which '
+                          'is not your base. Record them in this session? '
+                          'They are being recorded until you answer.',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: panelGutter),
+                    child: PanelKeyRow(keys: [
+                      PanelKey(
+                        key: const ValueKey('range-test-ignore'),
+                        title: 'No, ignore',
+                        description: 'Leave them out of this session.',
+                        onPressed: () {
+                          onResult(false);
+                          Navigator.pop(context);
+                        },
+                      ),
+                      PanelKey(
+                        key: const ValueKey('range-test-record'),
+                        title: 'Yes, record',
+                        description: 'Keep them with this session.',
+                        onPressed: () {
+                          onResult(true);
+                          Navigator.pop(context);
+                        },
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              onResult(false);
-              Navigator.pop(context);
-            },
-            child: const Text('No, ignore'),
-          ),
-          FilledButton(
-            onPressed: () {
-              onResult(true);
-              Navigator.pop(context);
-            },
-            child: const Text('Yes, record'),
-          ),
-        ],
       ),
     );
   }

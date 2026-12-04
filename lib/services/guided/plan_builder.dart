@@ -177,7 +177,7 @@ class _Builder {
       instruction: 'Nothing to do here; the next step starts when every '
           'check passes.',
       summary: intent.template == PlanTemplate.radios
-          // Said up front: this test can't be done with two nodes (a tester
+          // Said up front: this test can't be done with two nodes (tester
           // assessment A4).
           ? 'Needs three nodes: the base, plus two you carry in turn'
           : changes

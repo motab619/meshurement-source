@@ -8,6 +8,7 @@ import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 
 import '../theme/status_colors.dart';
+import '../panel/panel.dart';
 
 /// The one picture that explains the app (welcome page 04): the base node
 /// at the left, a dashed radio link to the mobile node carried next to a
@@ -28,12 +29,9 @@ class CoverageDiagram extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final status = theme.status;
-    final label = theme.readout.label.copyWith(
-      fontFamily: ReadoutStyles.monoFamily,
-      fontSize: 10,
-      letterSpacing: 1.0,
-      color: scheme.onSurfaceVariant,
-    );
+    final panel = PanelColors.of(context);
+    final label = PanelText.silkscreen(context, color: panel.silkscreen)
+        .copyWith(fontSize: 10, letterSpacing: 1.2);
     return Semantics(
       label: semanticsLabel,
       image: true,
@@ -46,7 +44,7 @@ class CoverageDiagram extends StatelessWidget {
             node: scheme.primary,
             onNode: scheme.onPrimary,
             link: status.info,
-            route: scheme.outlineVariant,
+            route: panel.hairline,
             phone: scheme.onSurface,
             dots: [status.ok, status.warning, status.lost, status.danger],
             labelStyle: label,

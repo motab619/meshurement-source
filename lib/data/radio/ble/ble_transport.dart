@@ -113,8 +113,7 @@ class BleTransport implements RadioTransport {
     BluetoothBondState? last;
     _bondSub = device.bondState.listen((s) {
       if (s == last) return;
-      DiagLog.instance
-          .log('ble', 'bond ${last?.name ?? 'start'} -> ${s.name}');
+      DiagLog.instance.log('ble', 'bond ${last?.name ?? 'start'} -> ${s.name}');
       last = s;
     }, onError: (Object e) {});
   }
@@ -130,8 +129,10 @@ class BleTransport implements RadioTransport {
       // Android keeps a bonded radio's GATT table across connections; after
       // a reflash (Meshtastic <-> MeshCore on the same board) it can hand
       // back the old firmware's services. Drop the cache and look again.
-      DiagLog.instance.log('ble', '$protocolName service missing: '
-          'clearing the GATT cache');
+      DiagLog.instance.log(
+          'ble',
+          '$protocolName service missing: '
+              'clearing the GATT cache');
       try {
         await device.clearGattCache();
         services = await device.discoverServices();
@@ -198,8 +199,10 @@ class BleTransport implements RadioTransport {
         if (DateTime.now().add(_pairingRetry).isAfter(end)) rethrow;
         if (!logged) {
           logged = true;
-          DiagLog.instance.log('ble', 'encryption insufficient: waiting for '
-              'the PIN to be entered, retrying');
+          DiagLog.instance.log(
+              'ble',
+              'encryption insufficient: waiting for '
+                  'the PIN to be entered, retrying');
         }
         await Future<void>.delayed(_pairingRetry);
       }

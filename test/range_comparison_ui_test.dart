@@ -20,6 +20,7 @@ import 'package:mesh_analyzer/ui/protocol_text.dart';
 import 'package:mesh_analyzer/ui/screens/rig_comparison_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/range_polar_plot.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 
 const _baseLat = 33.68, _baseLon = -116.24;
 const _degPerM = 1 / 111320;
@@ -159,13 +160,13 @@ void main() {
       final list = find.byType(Scrollable).last;
       Future<void> see(Finder f) =>
           tester.scrollUntilVisible(f, 300, scrollable: list);
-      await see(find.text('Answers by distance from base'));
-      expect(find.text('By distance from base'), findsOneWidget);
-      await see(find.text('Side by side'));
+      await see(find.text('ANSWERS BY DISTANCE FROM BASE'));
+      expect(find.text('BY DISTANCE FROM BASE'), findsOneWidget);
+      await see(find.text('SIDE BY SIDE'));
       expect(find.text('Medium Fast'), findsWidgets);
       expect(find.text('Short Fast'), findsWidgets);
       expect(find.text('Answered'), findsOneWidget);
-      await see(find.text('What the numbers say'));
+      await see(find.text('WHAT THE NUMBERS SAY'));
       expect(find.byType(RangePolarPlot), findsNWidgets(2));
       expect(
           find.textContaining('Base position placed by you'), findsOneWidget);
@@ -243,8 +244,8 @@ void main() {
         find.byKey(const ValueKey('comparability-note')), 300,
         scrollable: list);
     final note = tester
-        .widget<Text>(find.byKey(const ValueKey('comparability-note')))
-        .data!;
+        .widget<PanelNote>(find.byKey(const ValueKey('comparability-note')))
+        .text;
     expect(note, contains('62.5 kHz vs 250 kHz'));
     expect(note, contains('link margin'));
     await _dispose(tester);
@@ -276,7 +277,7 @@ void main() {
     final env = await _env(tester, aDir: 1, bDir: 1);
     await _open(tester, env);
     final list = find.byType(Scrollable).last;
-    await tester.scrollUntilVisible(find.text('By distance from base'), 300,
+    await tester.scrollUntilVisible(find.text('BY DISTANCE FROM BASE'), 300,
         scrollable: list);
     expect(find.byKey(const ValueKey('comparability-note')), findsNothing);
     await _dispose(tester);

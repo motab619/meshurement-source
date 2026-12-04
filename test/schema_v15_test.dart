@@ -57,7 +57,7 @@ void main() {
     }));
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     final map = (await db.getCoverageMap(1))!;
     expect(map.kind, MapKind.base);
     expect(map.isNetwork, isFalse);

@@ -40,6 +40,10 @@ class TraceRouteRun {
 /// What a failed trace route says, in words.
 String traceFailureText(String? reason) => switch (reason) {
       'TIMEOUT' => 'No answer from the base (trace route timed out).',
+      'MAX_RETRANSMIT' =>
+        'No answer from the base (your node sent the trace route 3 times).',
+      'RATE_LIMITED' => 'Your node takes one trace route every 30 s.',
+      'REFUSED' => 'Your node didn\'t send the trace route.',
       'LINK_LOST' => 'The Bluetooth link to your node dropped.',
       'NOT_READY' => 'Your node isn\'t connected.',
       'SEND_FAILED' => 'Your node didn\'t send the trace route.',

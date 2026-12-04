@@ -17,6 +17,8 @@ import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_radio.dart';
 import 'package:mesh_analyzer/data/radio/radio_types.dart';
 import 'package:mesh_analyzer/providers.dart';
+import 'package:mesh_analyzer/services/live/live_alert.dart'
+    show liveTickProvider;
 import 'package:mesh_analyzer/proto/meshtastic/channel.pb.dart' as pb;
 import 'package:mesh_analyzer/proto/meshtastic/config.pb.dart' as pb;
 import 'package:mesh_analyzer/services/gps_service.dart';
@@ -165,7 +167,8 @@ void main() {
       expect(r.frequencyMHz, 915.5);
     });
 
-    test('power 0 stays 0 ("Max"), never the region limit; hop limit and '
+    test(
+        'power 0 stays 0 ("Max"), never the region limit; hop limit and '
         'region carried', () {
       final r = MeshtasticFrequency.settingsFor(
           _lora(_P.LONG_FAST, txPower: 0, hopLimit: 5))!;
@@ -285,7 +288,7 @@ void main() {
     }));
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     final old = (await db.getSessionById(1))!;
     expect(old.loraPreset, 'LONG_FAST');
     expect(old.region, isNull);
@@ -336,6 +339,10 @@ void main() {
           meshRadioProvider.overrideWithValue(radio),
           gpsServiceProvider
               .overrideWithValue(GpsService(backend: FakeLocationBackend())),
+          // The live tick's periodic timer would outlive the test's zone
+          // (the foundation says: override it in tests).
+          liveTickProvider
+              .overrideWith((ref) => Stream.value(DateTime(2026, 11, 27))),
         ]);
         final base = await db.upsertNode(nodeId: 2);
         await db.upsertNode(nodeId: 3);
@@ -362,7 +369,7 @@ void main() {
         await tester.pump();
       }
       // Setup facts are folded under "Setup" while recording.
-      await tester.tap(find.text('Setup'));
+      await tester.tap(find.byKey(const ValueKey('session-setup')));
       await tester.pumpAndSettle();
       expect(find.text('Range setting: Long Fast'), findsOneWidget);
       expect(
@@ -438,7 +445,7 @@ void main() {
 
       await settle(20);
       await tester.drag(
-          find.text('Signal (base → you)'), const Offset(0, -700));
+          find.byKey(const ValueKey('layer-signal')), const Offset(0, -700));
       await settle();
       expect(
           find.textContaining(

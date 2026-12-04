@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_frames.dart';
@@ -19,6 +20,7 @@ import 'package:mesh_analyzer/data/radio/meshcore/meshcore_presets.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_protocol.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_radio.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_sha256.dart';
+import 'package:mesh_analyzer/ui/widgets/meshcore_region_dialog.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 
 import 'fake_meshcore_transport.dart';
@@ -273,8 +275,8 @@ void main() {
     });
 
     test(
-        'a flood with 2 relays: hops 2, last hop resolved, sender from the '
-        'source hash', () async {
+        'a flood with 2 relays: hops 2, last hop resolved, sender unknown '
+        '(a one-byte source hash is never credited)', () async {
       // TXT_MSG (2) flood: dest_hash, src_hash, MAC + ciphertext.
       t.push(rxLog([
         0x09, 0x02, 0xB0, 0xC7, // path: base, then the relay
@@ -299,7 +301,8 @@ void main() {
       expect(got[0].from, 0, reason: 'source hash unknown before the advert');
       final p = got[1];
       expect(p.type, PacketType.direct);
-      expect(p.from, meshCoreNodeNum(otherKey));
+      // Known or not, a one-byte source hash is a guess (2026-11-30).
+      expect(p.from, 0);
       expect(p.hops, 2);
       expect(p.hopsKnown, isTrue);
       expect(p.routeDirect, isFalse);
@@ -326,13 +329,15 @@ void main() {
       expect(p.hops, 0);
     });
 
-    test('a zero-hop direct packet is heard from its sender', () async {
+    test(
+        'a zero-hop direct packet: its one-byte source hash names no node '
+        '(2026-11-30, strangers credited to Relay One)', () async {
       t.push(rxLog([0x0A, 0x00, 0x11, 0xB0, ...List.filled(18, 1)]));
       await pump();
       final p = got.single;
       expect(p.routeDirect, isTrue);
       expect(p.hopsKnown, isTrue);
-      expect(p.from, 0xB05E0001);
+      expect(p.from, 0, reason: '0xB0 matches the base, but only by one byte');
     });
 
     test('RSSI below -128 dBm wraps in the int8 and is unwrapped', () async {
@@ -614,6 +619,64 @@ void main() {
       await r.dispose();
     });
 
+    test('factory setting (new or reset): no region chosen', () async {
+      final t = fakeRadio()
+        ..selfInfo = selfInfoFrame(
+            key: ownKey, freqKHz: 869618, sf: 8, cr: 5, name: '11223344');
+      final r = await connected(t);
+      expect(r.onFactoryRadioDefault, isTrue);
+      expect(r.regionName, '', reason: 'matches no community preset');
+      await r.dispose();
+
+      final usa = await connected(fakeRadio());
+      expect(usa.onFactoryRadioDefault, isFalse);
+      await usa.dispose();
+      final eu = fakeRadio()
+        ..selfInfo = selfInfoFrame(key: ownKey, freqKHz: 869618, sf: 8, cr: 8);
+      final euRadio = await connected(eu);
+      expect(euRadio.onFactoryRadioDefault, isFalse,
+          reason: 'EU/UK (Narrow) is a chosen setting');
+      await euRadio.dispose();
+      expect(radioOn(fakeRadio()).onFactoryRadioDefault, isFalse,
+          reason: 'unknown until SELF_INFO');
+    });
+
+    testWidgets('region dialog writes the phone\'s country preset',
+        (tester) async {
+      final t = fakeRadio()
+        ..selfInfo = selfInfoFrame(key: ownKey, freqKHz: 869618, sf: 8, cr: 5);
+      final r = (await tester.runAsync(() => connected(t)))!;
+      bool? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result =
+                await showMeshCoreRegionDialog(context, r, newRadio: true),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('factory setting'), findsOneWidget);
+      // flutter_test's locale is en_US.
+      expect(find.text('USA (910.525 MHz)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('meshcore-region-save')));
+      await tester.runAsync(() => pump(100));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
+      expect(
+          t.writes.lastWhere((w) => w.first == MeshCoreCmd.setRadioParams),
+          MeshCoreCommands.setRadioParams(
+              frequencyMHz: 910.525,
+              bandwidthKHz: 62.5,
+              spreadingFactor: 7,
+              codingRate: 5,
+              clientRepeat: false));
+      expect(t.writtenCodes.last, MeshCoreCmd.reboot);
+      await tester.runAsync(r.dispose);
+    });
+
     test('public until the parameters are known', () {
       final r = radioOn(fakeRadio());
       expect(r.onPublicChannel, isTrue);
@@ -715,8 +778,7 @@ void main() {
       await r.dispose();
     });
 
-    test('a float-truncated frequency (kHz off by one) is no change',
-        () async {
+    test('a float-truncated frequency (kHz off by one) is no change', () async {
       final t = fakeRadio()
         ..selfInfo = selfInfoFrame(
             key: ownKey, txPower: 20, freqKHz: 917999, sf: 8, cr: 5);
@@ -741,10 +803,9 @@ void main() {
       final t = fakeRadio();
       final r = await connected(t);
       final steps = <String>[];
-      await r.applyCommunityPreset(MeshCorePresets.usaSoCal,
-          onStep: steps.add);
-      final write = t.writes
-          .lastWhere((w) => w.first == MeshCoreCmd.setRadioParams);
+      await r.applyCommunityPreset(MeshCorePresets.usaSoCal, onStep: steps.add);
+      final write =
+          t.writes.lastWhere((w) => w.first == MeshCoreCmd.setRadioParams);
       expect(
           write,
           MeshCoreCommands.setRadioParams(

@@ -115,8 +115,7 @@ void main() {
         'MC_SF7_BW62.5_CR5');
   });
 
-  test('the ladder covers every community modulation once, fastest first',
-      () {
+  test('the ladder covers every community modulation once, fastest first', () {
     final ids = MeshCoreModulations.all.map((m) => m.id).toList();
     expect(ids.toSet().length, ids.length);
     for (final p in MeshCorePresets.all) {
@@ -149,5 +148,47 @@ void main() {
     expect(d.getUint32(1, Endian.little), 916575);
     expect(d.getUint32(5, Endian.little), 62500);
     expect(f.sublist(9), [7, 7]);
+  });
+
+  test('the firmware\'s own setting is no community preset', () {
+    // platformio.ini LORA_FREQ/BW/SF + MyMesh.h LORA_CR, companion-v1.18.0.
+    expect(
+        MeshCorePresets.isFirmwareDefault(
+            frequencyKHz: 869618,
+            bandwidthHz: 62500,
+            spreadingFactor: 8,
+            codingRate: 5),
+        isTrue);
+    expect(
+        MeshCorePresets.isFirmwareDefault(
+            frequencyKHz: 869617, // the firmware's float truncation
+            bandwidthHz: 62500,
+            spreadingFactor: 8,
+            codingRate: 5),
+        isTrue);
+    for (final p in MeshCorePresets.all) {
+      expect(
+          MeshCorePresets.isFirmwareDefault(
+              frequencyKHz: p.frequencyKHz,
+              bandwidthHz: p.bandwidthHz,
+              spreadingFactor: p.spreadingFactor,
+              codingRate: p.codingRate),
+          isFalse,
+          reason: '${p.id} is a chosen setting, not the factory one');
+    }
+  });
+
+  test('guesses a community preset from the phone\'s country', () {
+    expect(MeshCorePresets.guessFor('US'), MeshCorePresets.usa);
+    expect(MeshCorePresets.guessFor('us'), MeshCorePresets.usa);
+    expect(MeshCorePresets.guessFor('CA'), MeshCorePresets.canada);
+    expect(MeshCorePresets.guessFor('GB'), MeshCorePresets.euUkNarrow);
+    expect(MeshCorePresets.guessFor('DE'), MeshCorePresets.euUkNarrow);
+    expect(MeshCorePresets.guessFor('NL'), MeshCorePresets.netherlands);
+    expect(MeshCorePresets.guessFor('AU'), MeshCorePresets.australia);
+    expect(MeshCorePresets.guessFor(null), MeshCorePresets.usa);
+    for (final cc in ['US', 'GB', 'AU', 'NZ', 'BR', 'VN', 'XX']) {
+      expect(MeshCorePresets.guessFor(cc).deprecated, isFalse, reason: cc);
+    }
   });
 }

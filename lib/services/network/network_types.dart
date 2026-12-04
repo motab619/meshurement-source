@@ -32,6 +32,20 @@ class NetReception {
   /// 7); null when the firmware didn't say.
   final int? hopStart;
 
+  /// The hops it had left when we heard it (`hop_limit`); null when not
+  /// known.
+  final int? hopLimit;
+
+  /// The channel it came in on (`channel_index`): our channel index when
+  /// our node could read it, the 8-bit channel hash when it couldn't
+  /// (Meshtastic hands undecodable packets to the phone with the hash in
+  /// the same field). Null when not known.
+  final int? channelIndex;
+
+  /// Whether our node could decrypt it; null when not known (rows read
+  /// back from the database, where only [channelIndex] tells).
+  final bool? decoded;
+
   final double? snr;
   final int? rssi;
 
@@ -41,6 +55,12 @@ class NetReception {
   /// GPS accuracy (m) of that position, null when unknown.
   final double? accuracyM;
 
+  /// The mesh it was heard on (`sessions.protocol`: "meshtastic" /
+  /// "meshcore"); '' when the caller didn't say (one mesh). Node numbers
+  /// and relay bytes of two meshes are never matched with each other
+  /// ([NetworkPaintable] keeps a direct set per mesh).
+  final String mesh;
+
   const NetReception({
     this.sessionId = 0,
     required this.time,
@@ -48,21 +68,48 @@ class NetReception {
     this.hops = 0,
     this.relayNode,
     this.hopStart,
+    this.hopLimit,
+    this.channelIndex,
+    this.decoded,
     this.snr,
     this.rssi,
     this.lat,
     this.lon,
     this.accuracyM,
+    this.mesh = '',
   });
 
   bool get direct => hops == 0;
+
+  /// The highest channel index a Meshtastic node has (8 channels); a
+  /// larger [channelIndex] can only be a channel hash.
+  static const maxChannelIndex = 7;
+
+  /// A Meshtastic trace route to the sender could be read by it and
+  /// answered from right here (the automatic trace's target rule,
+  /// 2026-11-29): heard directly with the hop count *known* (firmware
+  /// `getHopsAway`, NodeDB.cpp:3703-3708: hop_start 0 with hops left, or
+  /// hop_start below hop_limit, is unknown, even though [hops] reads 0
+  /// then), and on a channel our node could read, so the sender has it too
+  /// ([decoded] not false, [channelIndex] a channel index, not a hash).
+  /// Painting and node counts still use [direct].
+  bool get traceable {
+    if (!direct || decoded == false) return false;
+    final ch = channelIndex;
+    if (ch != null && (ch < 0 || ch > maxChannelIndex)) return false;
+    final start = hopStart, left = hopLimit;
+    if (start != null && left != null && start < left) return false;
+    if (start == 0 && left == null) return false;
+    return true;
+  }
   bool get hasPosition => lat != null && lon != null;
 
   /// A received row as a reception, or null when the row is not one: not
   /// received (tx/ack), no sender number, heard over MQTT, or not a signal
   /// sample at the phone (`SourceKind.notSamples`: trace routes, misses,
   /// log-only packets, late replies).
-  static NetReception? fromEvent(PacketEvent e) {
+  /// [mesh]: the protocol of the row's session ([NetReception.mesh]).
+  static NetReception? fromEvent(PacketEvent e, {String mesh = ''}) {
     if (e.direction != PacketDirection.rx) return null;
     if (e.viaMqtt) return null;
     if (SourceKind.notSamples.contains(e.sourceKind)) return null;
@@ -75,11 +122,14 @@ class NetReception {
       hops: e.hopCount,
       relayNode: e.relayNode,
       hopStart: e.hopStart,
+      hopLimit: e.hopLimit,
+      channelIndex: e.channelIndex,
       snr: e.rxSnr,
       rssi: e.rxRssi,
       lat: e.rxLat,
       lon: e.rxLon,
       accuracyM: e.gpsAccuracy,
+      mesh: mesh,
     );
   }
 
@@ -126,6 +176,11 @@ class TimeSpan {
 class NetworkDrive {
   final int sessionId;
 
+  /// The mesh it recorded (`sessions.protocol`); '' when not said. A
+  /// two-node Survey is two drives of different meshes over the same time
+  /// and the same phone track ([networkRouteGroups]).
+  final String protocol;
+
   /// When the session started and ended; [end] null = still recording
   /// (the last fix or reception then stands in).
   final DateTime start;
@@ -143,6 +198,7 @@ class NetworkDrive {
 
   const NetworkDrive({
     required this.sessionId,
+    this.protocol = '',
     required this.start,
     this.end,
     this.track = const [],
@@ -171,7 +227,7 @@ class NetworkDrive {
 const networkWindow = Duration(seconds: 60);
 
 /// ... and this distance (metres) of it.
-const networkWindowM = 500.0;
+const networkWindowM = 250.0;
 
 const _earthRadiusM = 6371008.8;
 

@@ -33,11 +33,14 @@ class AppConstants {
 
   // Default intervals (seconds)
 
-  /// Only a placeholder until a session sets the probe interval. The
-  /// default a user gets is the 2 % recommendation for their radio
-  /// (`SessionManager.requestedPingIntervalSec`, Meshtastic LLC 2026-11-25);
-  /// it used to be a flat 15 s.
-  static const int defaultPingIntervalSec = 60;
+  /// The default ping interval (Andy, 2026-11-29: "make the ping to base
+  /// 30 sec"), floored by the airtime limits
+  /// (`SessionManager.recommendedPingIntervalSec`). It was the 2 %
+  /// recommendation per radio (2026-11-25), and a flat 15 s before that.
+  static const int defaultPingIntervalSec = 30;
+
+  /// Set once the pre-30 s ping interval choices were dropped (main.dart).
+  static const String prefPingInterval30Done = 'ping_interval_30_v1';
   static const int defaultOutOfRangeTimeoutSec = 90;
 
   /// No longer forces anything (Phase 2: intervals are clamped by
@@ -195,6 +198,10 @@ class PacketType {
 
   // MeshCore packet kinds (payload type of the raw frame).
   static const String advert = 'advert';
+  /// A repeater's answer to our zero-hop discovery request (MeshCore,
+  /// docs/design/meshcore.md §11): heard directly, with how it heard us in
+  /// `uplink_snr`.
+  static const String discover = 'discover';
   static const String trace = 'trace';
 
   /// Group (channel) text or data.

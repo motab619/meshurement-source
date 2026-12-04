@@ -63,6 +63,7 @@ class MeshAnalyzerApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: ref.watch(appearanceProvider).themeMode,
       home: const MainScaffold(),
+      navigatorObservers: [KeyboardDismissObserver()],
       builder:
           showSplash ? (context, child) => SplashOverlay(child: child!) : null,
     );
@@ -191,12 +192,28 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
       debugPrint('Map base back-fill failed: $e');
     }
 
+    // Once: drop MeshCore messages credited to a node by a one-byte guess
+    // (Andy 2026-11-30, 41 rows on that day's drive).
+    try {
+      final prefs = ref.read(sharedPreferencesProvider);
+      const done = 'meshcore_hash_sender_cleanup_v1';
+      if (!(prefs.getBool(done) ?? false)) {
+        final n = await ref.read(databaseProvider).deleteHashCreditedMessages();
+        await prefs.setBool(done, true);
+        DiagLog.instance.log('cleanup', 'hash-credited MeshCore messages deleted: $n');
+      }
+    } catch (e) {
+      debugPrint('Hash-credited message cleanup failed: $e');
+    }
+
     // No prompt at launch: the first Start Session asks for location (and
     // says why). Starts right away if already allowed; retried on resume.
     await ref.read(gpsServiceProvider).ensureStarted(request: false);
 
     try {
       await ref.read(sessionManagerProvider).initialize();
+      // The second node (both meshes on one Survey drive).
+      await ref.read(secondNodeProvider).restore();
     } catch (e) {
       debugPrint('Session resume failed: $e');
     }
@@ -435,6 +452,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     // Every Pro status change (launch refresh, resume, the reminder timer)
     // checks for the free-trial reminder.
     ref.listen(proStatusProvider, (_, __) => _maybeShowTrialReminder());
+    // A tab change hides the keyboard: a text field on a tab that is no
+    // longer shown kept it up (Andy 2026-11-30, after the guided Ask).
+    ref.listen(mainTabProvider, (_, __) => dismissKeyboard());
     // Android back from Coverage or Settings returns to Live first (the
     // platform convention for a tab shell); from Live it puts the app
     // behind the home screen rather than finishing it: finishing destroys
@@ -472,7 +492,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
           AppNavDestination(
             icon: Icons.layers_outlined,
             selectedIcon: Icons.layers,
-            label: 'Coverage',
+            label: 'Results',
           ),
           AppNavDestination(
             icon: Icons.settings_outlined,
@@ -526,4 +546,19 @@ class _FadeIndexedStack extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Drops text focus, so the keyboard goes away.
+void dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
+/// Hides the keyboard whenever a screen is pushed or popped, so a text
+/// field's keyboard never stays up over the next screen.
+class KeyboardDismissObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      dismissKeyboard();
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      dismissKeyboard();
 }

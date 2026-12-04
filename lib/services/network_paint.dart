@@ -26,6 +26,10 @@ class NetworkReception {
   /// Last byte of the node we heard it from (`relay_node`), when relayed.
   final int? relayByte;
 
+  /// The mesh of the row's session (`sessions.protocol`); '' when the
+  /// caller didn't say. Relays are matched on their own mesh only.
+  final String mesh;
+
   /// Signal of the transmission we heard: the sender's when [hops] is 0,
   /// else the relay's. Never the originator's when relayed.
   final double? snr;
@@ -41,6 +45,12 @@ class NetworkReception {
   /// null when it doesn't paint or carried no signal.
   final double? marginDb;
 
+  /// Link margin (dB) of the transmission we heard, whoever sent it: the
+  /// same as [marginDb] when the reading paints; for a relayed packet whose
+  /// relay can't be named it is that unknown relay's signal (the map's
+  /// hollow marks: "a signal reached you here"). Null without a signal.
+  final double? heardMarginDb;
+
   const NetworkReception({
     required this.eventId,
     required this.sessionId,
@@ -50,10 +60,12 @@ class NetworkReception {
     required this.originNum,
     required this.hops,
     this.relayByte,
+    this.mesh = '',
     this.snr,
     this.rssi,
     this.paintsFor,
     this.marginDb,
+    this.heardMarginDb,
   });
 
   bool get paints => paintsFor != null;
@@ -65,8 +77,8 @@ class NetworkReception {
 /// A row that can be a reception ([NetReception.fromEvent]: received over
 /// the air, not MQTT, with the sender's number, a coverage sample) with a
 /// position, as a [NetReception]; null otherwise.
-NetReception? _reception(PacketEvent e) {
-  final r = NetReception.fromEvent(e);
+NetReception? _reception(PacketEvent e, String mesh) {
+  final r = NetReception.fromEvent(e, mesh: mesh);
   return r == null || !r.hasPosition ? null : r;
 }
 
@@ -103,25 +115,36 @@ int? resolveRelay(int relayByte, Set<int> direct,
 /// [events] are the map's rows with relayed ones included
 /// (`NetworkQueries.watchNetworkEventsForMap`). [scales] gives each
 /// session's margin scale (its range setting); the default scale otherwise.
-/// [direct] defaults to [directlyHeardNodes] of [events]. [own] are our
-/// own nodes (the mobile, and what Node Setup knows): they never paint,
-/// neither as sender nor as relay, and their packets are not receptions.
+/// [direct] defaults to the nodes heard directly in [events], per mesh.
+/// [own] are our own nodes (the mobile, and what Node Setup knows): they
+/// never paint, neither as sender nor as relay, and their packets are not
+/// receptions. [meshOf] gives each session's mesh (`sessions.protocol`):
+/// a map recorded with two nodes resolves each mesh's relays against its
+/// own direct nodes; without it every row is one mesh.
 List<NetworkReception> classifyReceptions(
   Iterable<PacketEvent> events, {
   Map<int, MarginScale> scales = const {},
   Set<int>? direct,
   Set<int> own = const {},
+  Map<int, String> meshOf = const {},
 }) {
   final list = events.toList();
-  final resolver = paint.NetworkPaintable(
-      direct ?? directlyHeardNodes(list, own: own),
-      exclude: own);
+  String meshFor(PacketEvent e) => meshOf[e.sessionId] ?? '';
+  final meshes = {for (final e in list) meshFor(e)};
+  final resolver = direct != null
+      ? paint.NetworkPaintable.byMesh({for (final m in meshes) m: direct},
+          exclude: own)
+      : paint.NetworkPaintable.fromReceptions(
+          [for (final e in list) NetReception.fromEvent(e, mesh: meshFor(e))]
+              .nonNulls,
+          exclude: own);
   final out = <NetworkReception>[];
   for (final e in list) {
-    final r = _reception(e);
+    final r = _reception(e, meshFor(e));
     if (r == null || own.contains(r.fromNodeNum)) continue;
     final paintsFor = resolver.paintsFor(r);
     final scale = scales[e.sessionId] ?? MarginScale.fallback;
+    final heard = scale.marginDb(snr: e.rxSnr, rssi: e.rxRssi);
     out.add(NetworkReception(
       eventId: e.id,
       sessionId: e.sessionId,
@@ -131,12 +154,12 @@ List<NetworkReception> classifyReceptions(
       originNum: r.fromNodeNum,
       hops: r.hops,
       relayByte: r.hops > 0 ? r.relayNode : null,
+      mesh: r.mesh,
       snr: r.snr,
       rssi: r.rssi,
       paintsFor: paintsFor,
-      marginDb: paintsFor == null
-          ? null
-          : scale.marginDb(snr: e.rxSnr, rssi: e.rxRssi),
+      marginDb: paintsFor == null ? null : heard,
+      heardMarginDb: heard,
     ));
   }
   return out;
@@ -148,10 +171,11 @@ List<NetworkReception> paintableReceptions(
   Map<int, MarginScale> scales = const {},
   Set<int>? direct,
   Set<int> own = const {},
+  Map<int, String> meshOf = const {},
 }) =>
     [
       for (final r in classifyReceptions(events,
-          scales: scales, direct: direct, own: own))
+          scales: scales, direct: direct, own: own, meshOf: meshOf))
         if (r.paints) r
     ];
 

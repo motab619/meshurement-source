@@ -5,6 +5,7 @@
 
 import '../data/database/app_database.dart';
 import '../utils/link_margin.dart';
+import 'network/network_meshes.dart';
 import 'network_cells.dart';
 import 'network_paint.dart';
 
@@ -20,7 +21,11 @@ class NetworkMapData {
   /// newest. Null when the map has no sessions.
   final int? currentSessionId;
 
-  /// Cells of the current drive (drawn bright).
+  /// The current drive and the drives recorded with it (a two-node
+  /// Survey: the other mesh's drive over the same time), drawn bright.
+  final Set<int> currentSessionIds;
+
+  /// Cells of the current drive(s) (drawn bright).
   final List<NetworkCell> currentCells;
 
   /// Cells of the earlier drives (the base layer, drawn faint).
@@ -40,9 +45,23 @@ class NetworkMapData {
   /// Receptions stored that don't paint (relay unknown or ambiguous).
   final int notPainted;
 
+  /// Session → the session whose track stands for its route: a two-node
+  /// Survey's two drives share the phone's track, drawn once (from the
+  /// main node's). Missing = its own.
+  final Map<int, int> routeOf;
+
+  /// Every reception the cells were made from, with what it paints for
+  /// (the all-drives view's node list and selection read these).
+  final List<NetworkReception> receptions;
+
+  /// The grid the cells sit on (null without receptions): a layer built
+  /// later from [receptions] uses it so its squares sit on these.
+  final NetworkGrid? grid;
+
   const NetworkMapData({
     required this.sessions,
     required this.currentSessionId,
+    this.currentSessionIds = const {},
     required this.currentCells,
     required this.earlierCells,
     required this.allCells,
@@ -50,7 +69,21 @@ class NetworkMapData {
     required this.nodesHeardBySession,
     required this.nodesHeard,
     required this.notPainted,
+    this.routeOf = const {},
+    this.receptions = const [],
+    this.grid,
   });
+
+  /// The meshes of the map's sessions, Meshtastic first.
+  List<String> get meshes =>
+      orderedMeshes([for (final s in sessions) s.protocol]);
+
+  /// Cells of more than one mesh can be on the map.
+  bool get twoMeshes => meshes.length > 1;
+
+  /// [sessionId]'s track is drawn (it is its own route).
+  bool drawsTrack(int sessionId) =>
+      (routeOf[sessionId] ?? sessionId) == sessionId;
 
   static const empty = NetworkMapData(
     sessions: [],
@@ -86,14 +119,35 @@ NetworkMapData buildNetworkMapData(
   final scales = {
     for (final s in ordered) s.id: MarginScale.forPresetId(s.loraPreset),
   };
-  final receptions = classifyReceptions(events, scales: scales, own: own);
+  // Each mesh's relays are matched on that mesh only; cells are per mesh.
+  final routeOf = routeOwners(
+      networkRouteGroups<Session>(ordered,
+          id: (s) => s.id,
+          protocol: (s) => s.protocol,
+          start: (s) => s.startedAt,
+          end: (s) => s.isActive ? null : s.endedAt),
+      (s) => s.id);
+  final currentIds = current == null
+      ? const <int>{}
+      : {
+          for (final s in ordered)
+            if (routeOf[s.id] == routeOf[current]) s.id
+        };
+  final receptions = classifyReceptions(events,
+      scales: scales,
+      own: own,
+      meshOf: {for (final s in ordered) s.id: s.protocol});
   final painted = [
     for (final r in receptions)
       if (r.paints) r
   ];
   // One grid for every layer, so a cell of the current drive sits exactly
   // over the same cell of an earlier one.
-  final grid = painted.isEmpty ? null : NetworkGrid(refLat: painted.first.lat);
+  final grid = painted.isNotEmpty
+      ? NetworkGrid(refLat: painted.first.lat)
+      : receptions.isEmpty
+          ? null
+          : NetworkGrid(refLat: receptions.first.lat);
 
   List<NetworkCell> cellsOf(bool Function(NetworkReception) keep) =>
       grid == null
@@ -125,8 +179,9 @@ NetworkMapData buildNetworkMapData(
   return NetworkMapData(
     sessions: ordered,
     currentSessionId: current,
-    currentCells: cellsOf((r) => r.sessionId == current),
-    earlierCells: cellsOf((r) => r.sessionId != current),
+    currentSessionIds: currentIds,
+    currentCells: cellsOf((r) => currentIds.contains(r.sessionId)),
+    earlierCells: cellsOf((r) => !currentIds.contains(r.sessionId)),
     allCells: cellsOf((_) => true),
     tracks: tracks,
     nodesHeardBySession: {
@@ -134,5 +189,8 @@ NetworkMapData buildNetworkMapData(
     },
     nodesHeard: paintedNodeCount(painted),
     notPainted: receptions.length - painted.length,
+    routeOf: routeOf,
+    receptions: receptions,
+    grid: grid,
   );
 }

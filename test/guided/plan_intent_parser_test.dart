@@ -109,8 +109,37 @@ const _rows = [
 ];
 
 void main() {
+  test('questions about the mesh around are a Survey', () {
+    for (final t in [
+      'how many nodes are around me?',
+      'Which nodes can I hear from here',
+      'any repeaters near me',
+      'who can I hear',
+      'map the local mesh',
+      'I want to go wardriving',
+    ]) {
+      expect(looksLikeSurvey(t), isTrue, reason: t);
+    }
+    for (final t in [
+      'how far does it reach',
+      'compare my two antennas',
+      'which of my two nodes reaches further around the hill',
+      'test my tx power',
+      'I want to see how to eat pepperoni pizza.',
+    ]) {
+      expect(looksLikeSurvey(t), isFalse, reason: t);
+    }
+  });
+
   group('LocalPlanIntentParser', () {
     const parser = LocalPlanIntentParser();
+
+    test('text about something else is not understood', () async {
+      final g = await parser.parse('I want to see how to eat pepperoni pizza.',
+          ctx: _ctx);
+      expect(g.understood, isFalse);
+      expect(g.clarification, LocalPlanIntentParser.notUnderstood);
+    });
 
     for (final r in _rows) {
       test('"${r.text}"', () async {

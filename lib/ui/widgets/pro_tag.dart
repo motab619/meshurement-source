@@ -5,28 +5,17 @@
 
 import 'package:flutter/material.dart';
 
-/// A small "PRO" tag beside a setting or row that needs Pro.
+import '../panel/panel.dart';
+
+/// A small "PRO" tag beside a setting or row that needs Pro: the panel
+/// kit's boxed tag, in the display colour.
 class ProTag extends StatelessWidget {
   const ProTag({super.key, this.color});
 
-  /// Text and border colour; the theme's primary (orange) by default. Pass
-  /// the button's foreground when the tag sits on a filled orange button.
+  /// Text and border colour; the panel's display colour by default. Pass
+  /// the button's foreground when the tag sits on a filled button.
   final Color? color;
 
   @override
-  Widget build(BuildContext context) {
-    final c = color ?? Theme.of(context).colorScheme.primary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        border: Border.all(color: c),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text('PRO',
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(color: c, fontWeight: FontWeight.bold)),
-    );
-  }
+  Widget build(BuildContext context) => PanelTag('Pro', color: color);
 }

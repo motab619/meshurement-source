@@ -12,7 +12,7 @@ import '../../data/radio/radio_types.dart';
 import '../../providers.dart';
 import '../../services/radio_roles.dart';
 import '../../services/rig_math.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// Short node id, `!` and the last 4 hex digits (e.g. `!a385`).
 String shortNodeHex(int num) =>
@@ -55,9 +55,9 @@ class SessionRadios extends ConsumerWidget {
     final linkState = ref.watch(meshLinkStateProvider).valueOrNull;
     final roles = ref.watch(radioRolesProvider);
     final nodes = ref.watch(nodesProvider).valueOrNull ?? const [];
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final c = PanelColors.of(context);
+    final body = PanelText.body(context);
+    final muted = body.copyWith(color: c.muted);
 
     final myNum = radio.myNodeId;
     final mobileName =
@@ -84,12 +84,13 @@ class SessionRadios extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(icon, size: 16),
+                child: Icon(icon, size: 16, color: c.silkscreen),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text.rich(
                   TextSpan(children: [TextSpan(text: '$role: '), ...spans]),
+                  style: body,
                   softWrap: true,
                 ),
               ),
@@ -126,8 +127,7 @@ class SessionRadios extends ConsumerWidget {
             child: Text(
               'Your phone is connected to the base node. Connect to the '
               'node you carry before recording.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.status.warning),
+              style: body.copyWith(color: c.fix, fontSize: 12),
             ),
           ),
       ],

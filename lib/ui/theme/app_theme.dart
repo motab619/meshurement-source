@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../panel/panel_colors.dart';
 import 'status_colors.dart';
 
 export 'status_colors.dart';
@@ -130,7 +131,12 @@ abstract final class AppTheme {
       splashFactory: InkSparkle.splashFactory,
       visualDensity: VisualDensity.standard,
       dividerColor: scheme.outlineVariant,
-      extensions: [status, MapChrome.of(brightness), ReadoutStyles.base],
+      extensions: [
+        status,
+        MapChrome.of(brightness),
+        ReadoutStyles.base,
+        PanelColors.forBrightness(brightness),
+      ],
     );
 
     return base.copyWith(

@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../providers.dart';
 import '../../../services/guided/plan_models.dart';
+import '../../panel/panel.dart';
+import '../../panel_screens/guided/guided_units.dart';
 import '../../widgets/guided/guided_styles.dart';
 import '../../widgets/guided/lead_bars.dart';
 import '../../widgets/guided/plan_ai_card.dart';
@@ -143,10 +145,14 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final c = PanelColors.of(context);
+    final miles = ref.watch(useMilesProvider);
     final r = _result;
     final (walks, minutes) = _walksAndMinutes;
+    String units(String t) => localiseDistances(t, miles: miles);
+    final winner = r == null || r.winner == null
+        ? null
+        : r.variants.where((v) => v.variant == r.winner).firstOrNull;
     return Scaffold(
       appBar: AppBar(
           title: Text(
@@ -166,78 +172,75 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                       : ListView(
                           padding: const EdgeInsets.all(16),
                           children: [
-                            Text(
-                              '${widget.plan.title.toUpperCase()} · $walks '
-                              '${walks == 1 ? 'WALK' : 'WALKS'} · $minutes MIN',
-                              style: context.guidedCaption,
-                            ),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.only(left: 12),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  left: BorderSide(
-                                      color: scheme.primary, width: 3),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(r.headline,
-                                      style: context.guidedTitle
-                                          .copyWith(fontSize: 21)),
-                                  if (r.fairness.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(r.fairness, style: context.guidedFine),
+                            GuidedPanel(
+                              headerLeft: 'Result',
+                              headerRight:
+                                  '${widget.plan.title.toUpperCase()} · $walks '
+                                  '${walks == 1 ? 'WALK' : 'WALKS'} · $minutes MIN',
+                              children: [
+                                LcdReadout(
+                                  key: const ValueKey('result-verdict'),
+                                  semanticLabel: units(r.headline),
+                                  lines: [
+                                    if (r.variants.length > 1)
+                                      LcdLine(
+                                          'Verdict',
+                                          winner == null
+                                              ? 'tie'
+                                              : 'setup ${r.variants.indexOf(winner) + 1} leads'),
                                   ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            ResultTable(result: r),
-                            // One setup has nobody to lead: no bars.
-                            if (r.variants.length > 1) ...[
-                              const SizedBox(height: 18),
-                              LeadBars(result: r),
-                            ],
-                            const SizedBox(height: 10),
-                            GuidedCard(
-                              padding:
-                                  const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('NEXT STEP',
-                                      style: context.guidedCaption),
-                                  const SizedBox(height: 4),
-                                  Text(r.nextStep,
-                                      style: theme.textTheme.bodyMedium),
-                                ],
-                              ),
-                            ),
-                            for (final note in r.dataNotes) ...[
-                              const SizedBox(height: 14),
-                              GuidedCard(
-                                padding:
-                                    const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('DATA NOTE',
-                                        style: context.guidedCaption),
-                                    const SizedBox(height: 4),
-                                    Text(note,
-                                        style: context.guidedSoft
-                                            .copyWith(fontSize: 14)),
-                                  ],
+                                  child: Text(
+                                    units(r.headline),
+                                    style: PanelText.body(context,
+                                            color: c.lcdText)
+                                        .copyWith(
+                                            fontSize: 19,
+                                            height: 1.3,
+                                            fontWeight: FontWeight.w700),
+                                  ),
                                 ),
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            PlanAiCard(
-                              planId: widget.plan.id,
-                              digest: r.digest,
-                              question: widget.plan.intent.question,
+                                if (r.fairness.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Text(units(r.fairness),
+                                      style: context.guidedFine),
+                                ],
+                                const SizedBox(height: 18),
+                                const Silkscreen('Readings'),
+                                const SizedBox(height: 10),
+                                ResultTable(result: r, miles: miles),
+                                // One setup has nobody to lead: no bars.
+                                if (r.variants.length > 1) ...[
+                                  const SizedBox(height: 18),
+                                  LeadBars(result: r),
+                                ],
+                                const SizedBox(height: 10),
+                                PanelNote(
+                                    title: 'Next step',
+                                    text: units(r.nextStep)),
+                                for (final note in r.dataNotes) ...[
+                                  const SizedBox(height: 12),
+                                  PanelNote(
+                                      title: 'Data note', text: units(note)),
+                                ],
+                                const SizedBox(height: 14),
+                                PlanAiCard(
+                                  planId: widget.plan.id,
+                                  digest: r.digest,
+                                  question: widget.plan.intent.question,
+                                ),
+                                const SizedBox(height: 18),
+                                const Silkscreen('More'),
+                                const SizedBox(height: 10),
+                                GuidedGhostKey('Share as text',
+                                    key: _shareKey, onPressed: () => _share(r)),
+                                const SizedBox(height: 10),
+                                GuidedGhostKey('Open on map',
+                                    onPressed: _openMap),
+                                const SizedBox(height: 10),
+                                GuidedGhostKey('Plan the follow-up',
+                                    key: const ValueKey('result-plan-again'),
+                                    onPressed: _planAgain),
+                              ],
                             ),
                           ],
                         ),
@@ -246,37 +249,17 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               const SizedBox.shrink()
             else if (r != null)
               GuidedFooter(children: [
-                Row(children: [
-                  Expanded(
-                    child: GuidedGhostKey('Share as picture',
-                        key: const ValueKey('result-field-report'),
-                        onPressed: _fieldReport),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GuidedGhostKey('Share as text',
-                        key: _shareKey, onPressed: () => _share(r)),
-                  ),
-                ]),
-                Row(children: [
-                  Expanded(
-                    child: GuidedGhostKey('Open on map', onPressed: _openMap),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GuidedGhostKey('Plan the follow-up',
-                        key: const ValueKey('result-plan-again'),
-                        onPressed: _planAgain),
-                  ),
-                ]),
-                GuidedKey('Done', onPressed: _done),
+                GuidedKey('Share field report',
+                    key: const ValueKey('result-field-report'),
+                    onPressed: _fieldReport),
+                GuidedGhostKey('Done', onPressed: _done),
               ])
             else
               GuidedFooter(children: [
                 if (_sessionIds.isNotEmpty)
                   Row(children: [
                     Expanded(
-                      child: GuidedGhostKey('Share as picture',
+                      child: GuidedGhostKey('Share field report',
                           key: const ValueKey('result-field-report'),
                           onPressed: _fieldReport),
                     ),
@@ -315,21 +298,28 @@ class _NoResult extends StatelessWidget {
             ? 'The walk you recorded is on the map.'
             : 'The $walks walks you recorded are on the map.';
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          error ??
-              (stopped
-                  ? 'You stopped this test before it finished.'
-                  : 'No result was saved for this test.'),
-          key: const ValueKey('result-none'),
-          style: context.guidedTitle.copyWith(fontSize: 21),
+        GuidedPanel(
+          headerLeft: 'Result',
+          headerRight: stopped ? 'Stopped' : 'No result',
+          children: [
+            Text(
+              error ??
+                  (stopped
+                      ? 'You stopped this test before it finished.'
+                      : 'No result was saved for this test.'),
+              key: const ValueKey('result-none'),
+              style: context.guidedTitle.copyWith(fontSize: 21),
+            ),
+            const SizedBox(height: 10),
+            Text(recorded, style: context.guidedSoft.copyWith(fontSize: 16)),
+            const SizedBox(height: 12),
+            const PanelNote(
+                text: 'Plan it again to run it from the start with the same '
+                    'setups.'),
+          ],
         ),
-        const SizedBox(height: 10),
-        Text(recorded, style: Theme.of(context).textTheme.bodyLarge),
-        const SizedBox(height: 10),
-        Text('Plan it again to run it from the start with the same setups.',
-            style: context.guidedSoft),
       ],
     );
   }

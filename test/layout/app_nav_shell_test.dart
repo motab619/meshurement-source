@@ -12,9 +12,8 @@ import 'package:mesh_analyzer/ui/layout/window_class.dart';
 import 'window_sizes.dart';
 
 /// The tab shell follows the window, not the device
-/// (docs/design/ipad/README.md): bottom bar on a phone (either way up), a
-/// rail on an iPad or an unfolded iPhone Duo, and the tabs keep their state
-/// when the window changes between the two.
+/// (docs/design/ipad/README.md): the bottom bar of panel keys at every
+/// size (no rail), and the tabs keep their state when the window changes.
 void main() {
   group('WindowClass.forSize', () {
     test('phones stay compact, portrait and landscape', () {
@@ -51,7 +50,7 @@ void main() {
             AppNavDestination(
                 icon: Icons.layers_outlined,
                 selectedIcon: Icons.layers,
-                label: 'Coverage'),
+                label: 'Results'),
             AppNavDestination(
                 icon: Icons.settings_outlined,
                 selectedIcon: Icons.settings,
@@ -73,9 +72,9 @@ void main() {
       await setWindow(tester, size);
       int? picked;
       await tester.pumpWidget(shell(index: 1, onSelect: (i) => picked = i));
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(PanelTabBar), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.byKey(const ValueKey('tab-settings')));
       expect(picked, 2);
       expect(tester.takeException(), isNull);
     });

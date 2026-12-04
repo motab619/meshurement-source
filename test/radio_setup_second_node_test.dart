@@ -243,7 +243,7 @@ void main() {
     testWidgets('making a second node the base names the base it replaces',
         (tester) async {
       await pump(tester, prefsValues: {baseNodePrefKey: 20});
-      await tester.tap(find.text('Base (stays put)'));
+      await tester.tap(find.text('Base'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Set up this node as base'));
       await tester.pumpAndSettle();
@@ -301,14 +301,15 @@ void main() {
         RadioRoles.mobileNodeKey: 10,
         StaleNodeKey.prefKey: '10:20',
       });
-      final text = tester.widget<Text>(find.descendant(
-          of: find.byKey(const ValueKey('stale-key-banner')),
-          matching: find.byType(Text)));
+      // The banner is a WARNING note now: its caption and this sentence.
       expect(
-          text.data,
-          'The base node has an old key for the mobile node, so pings '
-          'between them will be refused. Connect to the base node and run '
-          'Node Setup on it again.');
+          find.descendant(
+              of: find.byKey(const ValueKey('stale-key-banner')),
+              matching: find.text(
+                  'The base node has an old key for the mobile node, so pings '
+                  'between them will be refused. Connect to the base node and '
+                  'run Node Setup on it again.')),
+          findsOneWidget);
       expect(find.byKey(const ValueKey('setup-finished')), findsNothing);
       expect(find.byKey(const ValueKey('setup-done')), findsNothing);
 
@@ -372,7 +373,7 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('setup-starting')))
               .data,
-          '• Starting…');
+          'Starting…');
       expect(
           find.descendant(
               of: find.byKey(const ValueKey('setup-busy')),

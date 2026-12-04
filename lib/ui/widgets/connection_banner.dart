@@ -12,19 +12,23 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../data/radio/ble/radio_scanner.dart';
 import '../../data/radio/ble/radio_services.dart';
 import '../../data/radio/mesh_radio.dart';
+import '../../data/radio/meshcore/meshcore_radio.dart';
 import '../../data/radio/meshtastic/meshtastic_radio.dart';
 import '../../data/radio/switchable_radio.dart';
 import '../../providers.dart';
-import '../../utils/constants.dart';
 import '../../services/last_radio.dart';
+import '../../services/live/live_mode.dart';
 import '../../services/radio_roles.dart';
+import '../live/shell/live_node_entry.dart';
 import '../screens/radio_setup_screen.dart';
 import '../protocol_text.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/live/live_chrome.dart';
 import '../../utils/user_errors.dart';
 import 'connect_failure.dart';
 import 'connect_progress_view.dart';
 import 'protocol_tag.dart';
+import 'meshcore_region_dialog.dart';
 import 'region_dialog.dart';
 import 'radio_firmware_line.dart';
 import 'role_chip.dart';
@@ -39,122 +43,140 @@ Future<void> showConnectDialog(BuildContext context,
       builder: (_) => _ScanDialog(askAboutBase: askAboutBase),
     );
 
-/// Compact radio status pill for the top of the map. Tap to connect, or
-/// (when connected) to see radio details and disconnect. While there is no
-/// radio it is a "Connect a radio" button instead.
+/// The main node's entry on the Live mode line ([LiveModeLine]): its
+/// mesh, the range setting it is tuned to and its name, read-only words
+/// (a Survey never says "base" or "mobile"; a Link test adds the role
+/// when the name doesn't already say it). Tap for the node sheet (switch
+/// node, disconnect). While there is no node it is a CONNECT A NODE key
+/// instead; while the app reconnects by itself it says RECONNECTING with
+/// the retry countdown, never "connect".
 class ConnectionBanner extends ConsumerWidget {
-  const ConnectionBanner({super.key});
+  const ConnectionBanner(
+      {super.key, this.shortTag = false, this.chevron = true});
+
+  /// "MT" / "MC" instead of the mesh's full name (two nodes connected).
+  final bool shortTag;
+
+  /// The "›" after the ready entry (left out when two share a line).
+  final bool chevron;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final adapter = ref.watch(bleAdapterStateProvider).valueOrNull;
     final linkState = ref.watch(meshLinkStateProvider).valueOrNull ??
         RadioConnectionState.disconnected;
-    final radio = ref.read(meshRadioProvider);
-    final name = radio.displayName;
-    final inSession = ref.watch(activeSessionProvider).valueOrNull != null;
-    final range = ref.watch(rangeStateProvider).valueOrNull;
-    final knownRole = linkState == RadioConnectionState.ready
-        ? ref.watch(radioRolesProvider).roleOf(radio)
-        : null;
-    // Skip "· Mobile" when the name already says it ("MeshTest Mobile"),
-    // except for the base, which is worth flagging.
-    final role = knownRole != null &&
-            knownRole != RadioRole.base &&
-            name.toLowerCase().contains(knownRole.label.toLowerCase())
-        ? null
-        : knownRole;
-
-    final theme = Theme.of(context);
-    final status = theme.status;
-    final chrome = theme.mapChrome;
-    final labelStyle =
-        theme.textTheme.bodyMedium?.copyWith(color: chrome.onOverlay);
-
-    final (Color dot, String? label) = switch (linkState) {
-      RadioConnectionState.ready => (status.ok, name),
-      RadioConnectionState.connecting ||
-      RadioConnectionState.pairing ||
-      RadioConnectionState.configuring =>
-        (status.info, null),
-      RadioConnectionState.reconnecting => (status.lost, null),
-      RadioConnectionState.disconnected => (
-          theme.colorScheme.error,
-          adapter == RadioAdapterState.off
-              ? 'Bluetooth off'
-              : adapter == RadioAdapterState.unauthorized
-                  ? 'Bluetooth not allowed'
-                  : 'Connect a node',
-        ),
-    };
+    final c = PanelColors.of(context);
 
     // Disconnected with Bluetooth usable: an action, not a status, so it
-    // looks like a button and says what a tap does (new-user walkthrough
-    // 2026-11-08: "Connect radio" read as status). "Node" since the
-    // 2026-11-09 wording sweep: the radio is part of the node.
+    // is a key that says what a tap does (new-user walkthrough 2026-11-08:
+    // "Connect radio" read as status).
     if (linkState == RadioConnectionState.disconnected &&
         adapter != RadioAdapterState.off &&
         adapter != RadioAdapterState.unauthorized) {
-      return FilledButton.tonalIcon(
-        key: const ValueKey('connect-radio-button'),
-        onPressed: () => showConnectDialog(context),
-        icon: const Icon(Icons.bluetooth, size: 18),
-        label: const Text('Connect a node'),
-      );
-    }
-
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(chrome.radius),
-      side: BorderSide(color: chrome.hairline),
-    );
-    return Material(
-      color: chrome.overlay,
-      shape: shape,
-      child: InkWell(
-        customBorder: shape,
-        onTap: () => linkState == RadioConnectionState.disconnected
-            ? showConnectDialog(context)
-            : showModalBottomSheet<void>(
-                context: context,
-                builder: (_) => const _RadioSheet(),
-              ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: LiveHardKey(
+          key: const ValueKey('connect-radio-button'),
+          semanticLabel: 'Connect a node',
+          onPressed: () => showConnectDialog(context),
+          frame: c.accent,
+          // Compact: a line in the mode strip, not a map key (Andy
+          // 2026-11-30: too big, and the dark LED sat on the last letter).
+          minSize: 36,
+          padding: const EdgeInsets.fromLTRB(10, 2, 12, 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.circle, size: 10, color: dot),
-              const SizedBox(width: 8),
+              Icon(Icons.bluetooth, size: 15, color: c.accentInk),
+              const SizedBox(width: 6),
               Flexible(
-                child: label != null
-                    ? Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelStyle,
-                      )
-                    : const _ProgressLabel(),
+                // Beside a second node's entry there is room for one word
+                // (Andy 2026-11-30: it wrapped onto two lines).
+                child: Text(shortTag ? 'CONNECT' : 'CONNECT A NODE',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    style: PanelText.legend(context, size: 11)),
               ),
-              if (role != null)
-                // Flexible so a long name + role at large text ellipsises
-                // here instead of overflowing the pill (Android review).
-                Flexible(
-                  child: Text(
-                    ' · ${role.label}',
-                    overflow: TextOverflow.ellipsis,
-                    style: labelStyle?.copyWith(
-                      // The base connected to the phone is usually a mistake.
-                      color: role == RadioRole.base
-                          ? status.warning
-                          : chrome.onOverlayMuted,
-                    ),
-                  ),
-                ),
-              if (inSession &&
-                  linkState == RadioConnectionState.ready &&
-                  range != null) ...[
-                const SizedBox(width: 10),
-                _RangeBadge(range: range),
-              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    void openSheet() => linkState == RadioConnectionState.disconnected
+        ? showConnectDialog(context)
+        : showModalBottomSheet<void>(
+            context: context,
+            backgroundColor: c.face,
+            isScrollControlled: true,
+            builder: (_) => const _RadioSheet(),
+          );
+
+    final line = ref.watch(liveModeLineProvider);
+    final node = line.main;
+    if (linkState == RadioConnectionState.ready && node != null) {
+      final radio = ref.read(meshRadioProvider);
+      final knownRole = line.mode == StartMode.linkTest
+          ? ref.watch(radioRolesProvider).roleOf(radio)
+          : null;
+      // Skip "· Mobile" when the name already says it ("MeshTest
+      // Mobile"), except for the base, which is worth flagging.
+      final role = knownRole != null &&
+              knownRole != RadioRole.base &&
+              node.identity
+                  .toLowerCase()
+                  .contains(knownRole.label.toLowerCase())
+          ? null
+          : knownRole;
+      return LiveNodeEntry(
+        key: const ValueKey('node-pill'),
+        node: node,
+        shortTag: shortTag,
+        chevron: chevron,
+        suffix: role?.label,
+        // The base connected to the phone is usually a mistake.
+        suffixAlarm: role == RadioRole.base,
+        onTap: openSheet,
+        semanticHint: 'Opens the node sheet',
+      );
+    }
+
+    // Connecting, reconnecting, or Bluetooth off / not allowed.
+    final connecting = linkState != RadioConnectionState.disconnected;
+    final spoken = connecting
+        ? 'Node, connecting'
+        : adapter == RadioAdapterState.off
+            ? 'Bluetooth off'
+            : 'Bluetooth not allowed';
+    return Semantics(
+      button: true,
+      label: spoken,
+      excludeSemantics: !connecting,
+      child: GestureDetector(
+        key: const ValueKey('node-pill'),
+        behavior: HitTestBehavior.opaque,
+        onTap: openSheet,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Row(
+            children: [
+              Icon(Icons.bluetooth_searching,
+                  size: 18, color: connecting ? c.fix : c.silkscreen),
+              const SizedBox(width: 8),
+              Expanded(
+                child: connecting
+                    ? const _ProgressLabel()
+                    : Text(
+                        adapter == RadioAdapterState.off
+                            ? 'BLUETOOTH OFF'
+                            : 'BLUETOOTH NOT ALLOWED',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PanelText.legend(context, size: 13),
+                      ),
+              ),
+              Icon(Icons.chevron_right, size: 18, color: c.silkscreen),
             ],
           ),
         ),
@@ -163,8 +185,9 @@ class ConnectionBanner extends ConsumerWidget {
   }
 }
 
-/// Pill text while connecting: the current step, node-list percentage or
-/// elapsed time. Ticks once a second.
+/// The strip's text while connecting: RECONNECTING with the retry
+/// countdown, or the current step, node-list percentage or elapsed time.
+/// Ticks once a second.
 class _ProgressLabel extends ConsumerStatefulWidget {
   const _ProgressLabel();
 
@@ -192,44 +215,34 @@ class _ProgressLabelState extends ConsumerState<_ProgressLabel> {
   @override
   Widget build(BuildContext context) {
     final p = ref.watch(connectProgressProvider).valueOrNull;
-    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final c = PanelColors.of(context);
+    final String text;
+    if (p?.state == RadioConnectionState.reconnecting ||
+        ref.watch(meshLinkStateProvider).valueOrNull ==
+            RadioConnectionState.reconnecting) {
+      final wait = p?.retryAt?.difference(now).inSeconds;
+      text = wait != null && wait > 0
+          ? 'RECONNECTING · RETRY ${p!.attempt} IN ${wait}S'
+          : 'RECONNECTING…';
+    } else {
+      text = connectProgressLabel(p, now).toUpperCase();
+    }
     return Text(
-      connectProgressLabel(p, DateTime.now()),
+      text,
+      key: const ValueKey('node-pill-progress'),
+      maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.bodyMedium
-          ?.copyWith(color: theme.mapChrome.onOverlay),
+      style: PanelText.legend(context, size: 13, color: c.legend),
     );
   }
 }
 
-/// Base-node reachability during a session.
-class _RangeBadge extends StatelessWidget {
-  final RangeState range;
+/// The node sheet on its own, for render tests.
+@visibleForTesting
+Widget nodeSheetForTest() => const _RadioSheet();
 
-  const _RangeBadge({required this.range});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = theme.status;
-    final (Color color, String text) = switch (range) {
-      RangeState.inRange => (status.ok, 'base ✓'),
-      RangeState.outOfRange => (theme.colorScheme.error, 'base lost'),
-      RangeState.radioLost => (status.lost, 'base ?'),
-      RangeState.unknown => (theme.mapChrome.onOverlayMuted, 'base …'),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.cell_tower, size: 14, color: color),
-        const SizedBox(width: 3),
-        Text(text, style: theme.textTheme.bodySmall?.copyWith(color: color)),
-      ],
-    );
-  }
-}
-
-/// Details of the connected radio, with Disconnect.
+/// Details of the connected node, with Switch node and Disconnect keys.
 class _RadioSheet extends ConsumerWidget {
   const _RadioSheet();
 
@@ -241,59 +254,89 @@ class _RadioSheet extends ConsumerWidget {
     final nodeNum = radio.myNodeId;
     final role = ref.watch(radioRolesProvider).roleOf(radio);
     final meshCore = radio.protocol == RadioProtocol.meshcore;
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
     // The battery arrives with the node's periodic report: rebuild on it.
     ref.watch(radioChannelStatsProvider);
     final battery = linkState == RadioConnectionState.ready
         ? radio.lastBattery?.label
         : null;
+    final preset = radio.currentPreset;
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(panelGutter, 18, panelGutter, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(radio.displayName, style: theme.textTheme.titleLarge),
+            const Silkscreen('Node'),
             const SizedBox(height: 8),
+            Text(radio.displayName, style: PanelText.legend(context, size: 20)),
+            const SizedBox(height: 10),
             if (linkState != RadioConnectionState.ready) ...[
               const ConnectProgressView(),
               const SizedBox(height: 12),
             ],
-            if (nodeNum != null)
-              Text('Node id: !${nodeNum.toRadixString(16).padLeft(8, '0')}'),
-            if (radio.currentPreset case final p?)
-              Text(meshCore
-                  ? '${modulationLabel(p.sf, p.bwKHz, p.cr)} · '
-                      '${formatFrequencyMHz(radio.regionFrequencyMHz)} MHz'
-                  : 'Range setting: ${anyPresetDisplayName(p.id)} · '
-                      'Region: ${radio.regionName.isEmpty ? 'not set' : radio.regionName}'),
-            RadioFirmwareLine(radio: radio),
-            if (battery != null)
-              Text('Battery: $battery', key: const ValueKey('sheet-battery')),
-            Text(meshCore
-                ? (radio.onPublicChannel
-                    ? 'Public mesh settings'
-                        '${radio.regionName.isEmpty ? '' : ' (${radio.regionName})'}'
-                    : 'Private test settings')
-                : radio.onPublicChannel
-                    ? 'Channel: public'
-                    : 'Channel: ${channel.isEmpty ? '(unnamed)' : channel} (private)'),
-            const SizedBox(height: 8),
+            LiveLcd(
+              shadow: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (nodeNum != null)
+                    _LcdRow(
+                        'Id', '!${nodeNum.toRadixString(16).padLeft(8, '0')}'),
+                  if (preset case final p?)
+                    if (meshCore) ...[
+                      _LcdRow('Range', modulationLabel(p.sf, p.bwKHz, p.cr)),
+                      _LcdRow('Freq',
+                          '${formatFrequencyMHz(radio.regionFrequencyMHz)} MHz'),
+                    ] else ...[
+                      _LcdRow('Range', anyPresetDisplayName(p.id)),
+                      _LcdRow(
+                          'Region',
+                          radio.regionName.isEmpty
+                              ? 'not set'
+                              : radio.regionName),
+                    ],
+                  if (battery != null)
+                    _LcdRow('Battery', battery,
+                        key: const ValueKey('sheet-battery')),
+                  _LcdRow(
+                      meshCore ? 'Settings' : 'Channel',
+                      meshCore
+                          ? (radio.onPublicChannel
+                              ? 'Public mesh'
+                                  '${radio.regionName.isEmpty ? '' : ' (${radio.regionName})'}'
+                              : 'Private test')
+                          : radio.onPublicChannel
+                              ? 'Public'
+                              : '${channel.isEmpty ? '(unnamed)' : channel} · private'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            DefaultTextStyle.merge(
+              style: PanelText.body(context),
+              child: RadioFirmwareLine(radio: radio),
+            ),
+            const SizedBox(height: 14),
+            const Silkscreen('Role'),
+            const SizedBox(height: 6),
             Row(
               children: [
-                const Text('Role: '),
                 if (role != null)
                   RoleChip(role)
                 else
-                  Text('not set', style: TextStyle(color: theme.status.muted)),
+                  Text('NOT SET',
+                      style:
+                          PanelText.legend(context, size: 12, color: c.muted)),
                 const SizedBox(width: 8),
                 // Flexible: the label must give way on a narrow phone.
                 Flexible(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(
+                    child: PanelButton(
                       onPressed: () {
                         final nav = Navigator.of(context);
                         nav.pop();
@@ -303,59 +346,73 @@ class _RadioSheet extends ConsumerWidget {
                           ),
                         ));
                       },
-                      child: Text(
-                        role == null
-                            ? 'Set role…'
-                            : 'Make this the ${role.other.label.toLowerCase()}…',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      label: role == null
+                          ? 'Set role…'
+                          : 'Make this the ${role.other.label.toLowerCase()}…',
                     ),
                   ),
                 ),
               ],
             ),
-            if (role == RadioRole.base)
-              Text(
-                'This is your base node. For mapping, connect the phone to '
-                'the node you carry.',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.status.warning),
+            if (role == RadioRole.base) ...[
+              const SizedBox(height: 6),
+              const PanelNote(
+                kind: PanelNoteKind.caution,
+                text: 'This is your base node. For mapping, connect the '
+                    'phone to the node you carry.',
               ),
-            const SizedBox(height: 8),
-            // Switching used to mean Disconnect, then the pill again; testers
-            // didn't find it (2026-11-01).
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('sheet-switch-radio'),
-                    onPressed: () {
-                      final nav = Navigator.of(context);
-                      nav.pop();
-                      showConnectDialog(nav.context);
-                    },
-                    icon: const Icon(Icons.swap_horiz),
-                    label: const Text('Switch node…'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      radio.disconnect();
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(Icons.bluetooth_disabled),
-                    label: const Text('Disconnect'),
-                  ),
-                ),
-              ],
-            ),
+            ],
+            const SizedBox(height: 14),
+            // Switching used to mean Disconnect, then the pill again;
+            // testers didn't find it (2026-11-01).
+            PanelKeyRow(keys: [
+              PanelKey(
+                key: const ValueKey('sheet-switch-radio'),
+                legend: 'F1',
+                title: 'Switch node',
+                description: 'Pick another node from a scan.',
+                onPressed: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  showConnectDialog(nav.context);
+                },
+              ),
+              PanelKey(
+                key: const ValueKey('sheet-disconnect'),
+                legend: 'F2',
+                title: 'Disconnect',
+                description: 'End the Bluetooth link to this node.',
+                onPressed: () {
+                  radio.disconnect();
+                  Navigator.pop(context);
+                },
+              ),
+            ]),
           ],
         ),
       ),
     );
   }
+}
+
+/// One label/value line of the node sheet's LCD.
+class _LcdRow extends StatelessWidget {
+  const _LcdRow(this.label, this.value, {super.key});
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(
+                text: '${label.toUpperCase()}  ',
+                style: lcdLabelStyle(context, size: 12)),
+            TextSpan(text: value.toUpperCase()),
+          ]),
+          style: PanelText.forNumber(lcdValueStyle(context, size: 13), value),
+        ),
+      );
 }
 
 /// Scan dialog. Scans with [RadioScanner], then hands the chosen device to
@@ -673,6 +730,12 @@ class _ScanDialogState extends ConsumerState<_ScanDialog> {
       if (meshtastic != null && meshtastic.regionUnset && mounted) {
         await showRegionDialog(context, meshtastic, newRadio: true);
       }
+      // A MeshCore node on the firmware's own 869.618 MHz (new or reset):
+      // the same question, as the MeshCore app asks.
+      final meshCore = radioAs<MeshCoreRadio>(radio);
+      if (meshCore != null && meshCore.onFactoryRadioDefault && mounted) {
+        await showMeshCoreRegionDialog(context, meshCore, newRadio: true);
+      }
 
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -697,7 +760,9 @@ class _ScanDialogState extends ConsumerState<_ScanDialog> {
     return ' · $short';
   }
 
-  /// Role chip and, for MeshCore radios, a protocol tag.
+  /// The node's protocol tag (Meshtastic or MeshCore, both named since
+  /// 2026-11-30: only MeshCore was, from when it was the add-on) and its
+  /// role chip.
   Widget? _trailing(RadioDescriptor device) {
     final roles = ref.watch(radioRolesProvider);
     final role = roles.roleOfDevice(device.id);
@@ -707,12 +772,10 @@ class _ScanDialogState extends ConsumerState<_ScanDialog> {
         : relay != null
             ? RelayChip(relay)
             : null;
-    final meshCore = device.protocol == RadioProtocol.meshcore;
-    if (!meshCore) return chip;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const ProtocolTag(RadioProtocol.meshcore),
+        ProtocolTag(device.protocol),
         if (chip != null) ...[const SizedBox(width: 4), chip],
       ],
     );
@@ -720,118 +783,221 @@ class _ScanDialogState extends ConsumerState<_ScanDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
+    final found = _systemDevices.length + _scanResults.length;
+    final (String status, ProcedureStatus kind, String subtitle) = _scanning
+        ? (
+            'Scanning',
+            ProcedureStatus.wait,
+            'Scanning for nodes…',
+          )
+        : found > 0
+            ? ('$found found', ProcedureStatus.ok, 'Tap your node to connect.')
+            : (
+                'None',
+                ProcedureStatus.fix,
+                _error == null && _failure == null
+                    ? 'No nodes found. Make sure the node is on and nearby, '
+                        'then tap Rescan.'
+                    : 'Nothing to connect to yet.',
+              );
     // Not dismissable while connecting (a half-made connection would be
     // left behind); the height follows the content, up to most of the
     // screen.
     return PopScope(
-        canPop: !_connecting,
-        child: AlertDialog(
-          title: const Text('Connect to a node'),
-          content: ConstrainedBox(
-            constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.6),
-            child: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_connecting)
-                    const ConnectProgressView()
-                  else if (_scanning)
-                    const Row(
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+      canPop: !_connecting,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+          child: PanelSurface(
+            key: const ValueKey('connect-dialog'),
+            headerLeft: 'Connect to a node',
+            headerRight: 'Bluetooth',
+            child: Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_connecting)
+                      const ConnectProgressView()
+                    else
+                      ProcedureList(padded: false, steps: [
+                        ProcedureStep(
+                          number: '1',
+                          label: 'Scan',
+                          status: status,
+                          statusKind: kind,
+                          subtitle: subtitle,
                         ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text('Scanning for nodes…'),
+                      ]),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: PanelNote(
+                          kind: PanelNoteKind.caution,
+                          text: _error!,
                         ),
-                      ],
-                    )
-                  else if (_scanResults.isEmpty &&
-                      _systemDevices.isEmpty &&
-                      _error == null &&
-                      _failure == null)
-                    const Text('No nodes found. Make sure the node is on and '
-                        'nearby, then tap Rescan.'),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        _error!,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: theme.colorScheme.error),
                       ),
-                    ),
-                  if (_failure case final f?)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: ConnectFailureView(f),
-                    ),
-                  const SizedBox(height: 8),
-                  Flexible(
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _systemDevices.length + _scanResults.length,
-                      itemBuilder: (context, index) {
-                        if (index < _systemDevices.length) {
-                          final device = _systemDevices[index];
-                          return ListTile(
-                            leading: const Icon(Icons.bluetooth_connected),
-                            title: Text(device.name.isNotEmpty
+                    if (_failure case final f?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: ConnectFailureView(f),
+                      ),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: found,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          if (index < _systemDevices.length) {
+                            final device = _systemDevices[index];
+                            return _NodeRow(
+                              name: device.name.isNotEmpty
+                                  ? device.name
+                                  : 'Unnamed node',
+                              detail:
+                                  'Paired with this phone. Tap to connect here'
+                                  '${_idSuffix(device)}',
+                              systemConnected: true,
+                              trailing: _trailing(device),
+                              onTap: _connecting
+                                  ? null
+                                  : () => _connectToDevice(device),
+                            );
+                          }
+                          final device =
+                              _scanResults[index - _systemDevices.length];
+                          return _NodeRow(
+                            name: device.name.isNotEmpty
                                 ? device.name
-                                : 'Unnamed node'),
-                            subtitle: Text('Already connected to this phone'
-                                '${_idSuffix(device)}'),
+                                : 'Unnamed node',
+                            detail: 'Signal ${device.scanRssi} dBm'
+                                '${_idSuffix(device)}',
                             trailing: _trailing(device),
                             onTap: _connecting
                                 ? null
                                 : () => _connectToDevice(device),
                           );
-                        }
-                        final device =
-                            _scanResults[index - _systemDevices.length];
-                        final name = device.name.isNotEmpty
-                            ? device.name
-                            : 'Unnamed node';
-                        final rssi = device.scanRssi;
-                        return ListTile(
-                          leading: const Icon(Icons.bluetooth),
-                          title: Text(name),
-                          subtitle:
-                              Text('Signal $rssi dBm${_idSuffix(device)}'),
-                          trailing: _trailing(device),
-                          onTap: _connecting
-                              ? null
-                              : () => _connectToDevice(device),
-                        );
-                      },
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 10,
+                      children: [
+                        PanelButton(
+                          label: 'Cancel',
+                          color: c.body,
+                          onPressed:
+                              _connecting ? null : () => Navigator.pop(context),
+                        ),
+                        if (_permDenied)
+                          PanelButton(
+                            label: 'Open Settings',
+                            onPressed: () => openAppSettings(),
+                          ),
+                        PanelButton(
+                          label: 'Rescan',
+                          onPressed:
+                              (_scanning || _connecting) ? null : _startScan,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: _connecting ? null : () => Navigator.pop(context),
-              child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+}
+
+/// One node in the scan list, as a key: name, signal or "already
+/// connected", role / protocol tags. Tap to connect.
+class _NodeRow extends StatelessWidget {
+  const _NodeRow({
+    required this.name,
+    required this.detail,
+    required this.onTap,
+    this.trailing,
+    this.systemConnected = false,
+  });
+
+  final String name;
+  final String detail;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final bool systemConnected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: '$name. $detail',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Opacity(
+          opacity: onTap == null ? 0.55 : 1,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+            decoration: BoxDecoration(
+              color: c.keyFace,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: c.keyEdge, width: 1.5),
+              boxShadow: [
+                BoxShadow(color: c.keyShadow, offset: const Offset(0, 2)),
+              ],
             ),
-            if (_permDenied)
-              TextButton(
-                onPressed: () => openAppSettings(),
-                child: const Text('Open Settings'),
-              ),
-            TextButton(
-              onPressed: (_scanning || _connecting) ? null : _startScan,
-              child: const Text('Rescan'),
+            child: Row(
+              children: [
+                Icon(
+                    systemConnected
+                        ? Icons.bluetooth_connected
+                        : Icons.bluetooth,
+                    size: 20,
+                    color: c.display),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: PanelText.legend(context, size: 14)),
+                      const SizedBox(height: 2),
+                      Text(detail,
+                          style: PanelText.body(context)
+                              .copyWith(fontSize: 12, color: c.silkscreen)),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  trailing!,
+                ],
+              ],
             ),
-          ],
-        ));
+          ),
+        ),
+      ),
+    );
   }
 }

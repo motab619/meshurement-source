@@ -201,9 +201,10 @@ void main() {
     });
 
     test('both on: the smaller interval wins', () async {
-      await setBeacon(30);
-      await start(ping: 20);
-      expect(probe.intervalSec, 20);
+      // Pings never go under the 30 s recommendation (2026-11-30).
+      await setBeacon(60);
+      await start(ping: 30);
+      expect(probe.intervalSec, 30);
       await manager.endSession();
       await setBeacon(15);
       await start(ping: 60);
@@ -721,7 +722,7 @@ void main() {
       }));
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 17);
+      expect(db.schemaVersion, 18);
       final old = (await db.getEventsForSession(1)).single;
       expect(old.rxSnr, 3.5);
       expect(old.uplinkSnr, isNull);

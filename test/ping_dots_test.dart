@@ -33,14 +33,13 @@ void main() {
   test('Margin: colour from the margin, shape from the path', () {
     expect(pingDotStyle(direct, colouring: PingColouring.margin, marginDb: 25),
         PingDotStyle(SignalColorMapper.fromMargin(25), PingShape.filled));
-    expect(
-        pingDotStyle(viaSolar, colouring: PingColouring.margin, marginDb: 5),
+    expect(pingDotStyle(viaSolar, colouring: PingColouring.margin, marginDb: 5),
         PingDotStyle(SignalColorMapper.fromMargin(5), PingShape.ringed));
     expect(pingDotStyle(viaSolar, colouring: PingColouring.margin),
         const PingDotStyle(SignalColorMapper.noData, PingShape.ringed),
         reason: 'a relayed reply has no base margin');
     expect(pingDotStyle(lost, colouring: PingColouring.margin),
-        const PingDotStyle(pathLostColour, PingShape.hollow));
+        PingDotStyle(pathLostColour, PingShape.hollow));
     expect(pingDotStyle(notSent, colouring: PingColouring.margin).shape,
         PingShape.small);
   });
@@ -48,12 +47,11 @@ void main() {
   test('Path: direct, one colour per relay, an unmatched relay, lost', () {
     PingDotStyle path(PingPath p) =>
         pingDotStyle(p, colouring: PingColouring.path, relayColour: colours);
-    expect(path(direct),
-        const PingDotStyle(pathDirectColour, PingShape.filled));
+    expect(path(direct), PingDotStyle(pathDirectColour, PingShape.filled));
     expect(path(viaSolar), PingDotStyle(colours[0x29]!, PingShape.ringed));
     expect(path(viaUnknown),
-        const PingDotStyle(pathUnknownRelayColour, PingShape.ringed));
-    expect(path(lost), const PingDotStyle(pathLostColour, PingShape.hollow));
+        PingDotStyle(pathUnknownRelayColour, PingShape.ringed));
+    expect(path(lost), PingDotStyle(pathLostColour, PingShape.hollow));
   });
 
   test('circles: a ringed dot is a dot and a ring; hollow has no fill', () {

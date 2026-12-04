@@ -23,7 +23,7 @@ void main() {
     expect(c.totalM, 0);
   });
 
-  test('a step is covered within ±60 s and 500 m of a paintable reception', () {
+  test('a step is covered within ±60 s and 250 m of a paintable reception', () {
     // 15 m/s for 600 s (9 km); heard every 30 s for the first 300 s.
     final c = cover(NetworkDrive(
       sessionId: 1,
@@ -32,12 +32,12 @@ void main() {
       receptions: [for (var s = 0; s <= 300; s += 30) rx(s, a, east: s * 15.0)],
     ));
     expect(c.totalM, closeTo(9000, 20));
-    // Covered up to 500 m (33.3 s) past the last reception at 4500 m.
-    expect(c.coveredM, closeTo(5000, 16));
-    expect(c.coveredPercent, closeTo(5000 / 9000 * 100, 0.3));
+    // Covered up to 250 m (16.7 s) past the last reception at 4500 m.
+    expect(c.coveredM, closeTo(4750, 16));
+    expect(c.coveredPercent, closeTo(4750 / 9000 * 100, 0.3));
     expect(c.radioOfflineM, 0);
     expect(c.noGpsM, 0);
-    expect(c.label, matches(r'^5[56] % covered$'));
+    expect(c.label, matches(r'^5[23] % covered$'));
     expect(c.segments.map((s) => s.state),
         [RouteStepState.covered, RouteStepState.uncovered]);
   });

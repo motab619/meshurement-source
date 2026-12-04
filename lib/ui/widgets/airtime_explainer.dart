@@ -10,6 +10,7 @@ import '../../data/radio/radio_types.dart';
 import '../../services/airtime_model.dart';
 import '../../utils/constants.dart';
 import '../protocol_text.dart';
+import '../panel/panel.dart';
 
 /// Above this minimum interval the explainer is shown.
 const _explainFromSec = 15;
@@ -80,9 +81,9 @@ class AirtimeExplainer extends StatelessWidget {
     final air = airtimeMs < 1000
         ? '${(airtimeMs / 1000).toStringAsFixed(1)} seconds'
         : '$seconds ${seconds == 1 ? 'second' : 'seconds'}';
-    final small = inline
-        ? Theme.of(context).textTheme.bodyMedium
-        : Theme.of(context).textTheme.bodySmall;
+    final c = PanelColors.of(context);
+    final small =
+        PanelText.body(context).copyWith(fontSize: inline ? 13 : 12.5);
     final primer = Text(
       'Airtime is how long your node\'s radio occupies the '
       'channel while a packet is being sent. Slower range settings '
@@ -142,7 +143,9 @@ class AirtimeExplainer extends StatelessWidget {
               childrenPadding: EdgeInsets.zero,
               dense: true,
               visualDensity: VisualDensity.compact,
-              title: Text('Learn more', style: small),
+              iconColor: c.silkscreen,
+              collapsedIconColor: c.silkscreen,
+              title: Text('LEARN MORE', style: PanelText.silkscreen(context)),
               children: [primer, const SizedBox(height: 8)],
             ),
         ],

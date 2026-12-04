@@ -121,7 +121,7 @@ void main() {
       }));
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 17);
+      expect(db.schemaVersion, 18);
       final maps = await db.getAllCoverageMaps();
       final park = maps.firstWhere((m) => m.name == 'Park');
       expect(park.baseNodeId, 1);
@@ -324,7 +324,7 @@ void main() {
           'Comparisons across sessions assume the same base position.');
       // Hardware profiles are optional, folded away until opened.
       expect(find.text('Mobile hardware profile'), findsNothing);
-      await tester.tap(find.text('Hardware profiles (optional)'));
+      await tester.tap(find.byKey(const ValueKey('hardware-profiles')));
       await tester.pumpAndSettle();
       expect(find.text('Mobile hardware profile'), findsOneWidget);
       expect(find.text('Base hardware profile'), findsOneWidget);
@@ -349,11 +349,9 @@ void main() {
       await tester.tap(find.text('MeshTest Base').last);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('no-setup-base')), findsNothing);
-      expect(
-          find.descendant(of: field, matching: find.text('MeshTest Base')),
+      expect(find.descendant(of: field, matching: find.text('MeshTest Base')),
           findsOneWidget);
-      expect(
-          find.descendant(of: field, matching: find.textContaining('!a385')),
+      expect(find.descendant(of: field, matching: find.textContaining('!a385')),
           findsNothing);
       await unmount(tester);
     });

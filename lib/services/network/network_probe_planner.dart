@@ -10,7 +10,11 @@ import '../../data/radio/radio_types.dart';
 import '../airtime_model.dart';
 import 'network_types.dart';
 
-/// When Network Mode sends an automatic traceroute, and to whom
+/// When Network Mode sent an automatic traceroute, and to whom. Not run
+/// since 2026-11-29 (Surveys ask nearby nodes instead,
+/// `RepeaterDiscoveryPlanner.meshtastic`); its quiet window, gap and
+/// hourly cap still set those limits.
+///
 /// (`docs/design/network-mode.md` Phase 3, §4 Q1). No I/O: it is told about
 /// receptions, traces and channel use, and answers [ProbeDecision]s.
 ///
@@ -23,7 +27,11 @@ import 'network_types.dart';
 ///   below 30 s.
 /// - Target: the strongest-SNR node heard directly (0 hops) in the last
 ///   5 min, unless traced in the last 10 min; else the map's base; else the
-///   2nd or 3rd strongest outside that cooldown.
+///   2nd or 3rd strongest outside that cooldown. Only receptions that are
+///   [NetReception.traceable] count (2026-11-29, field drives: two of
+///   fourteen traces went to a node heard only on a channel we can't read,
+///   or with an unknown hop count); the trace goes out on the channel the
+///   target was last heard on.
 /// - Nothing eligible: back off, doubling the quiet window up to 5 min (or
 ///   the quiet window itself when that is longer); never stops.
 /// - Hop limit 1. Skipped while the radio's channel utilisation is above
@@ -116,6 +124,9 @@ class NetworkProbePlanner {
   /// Direct receptions per node: (time, snr), pruned to [heardWithin].
   final Map<int, List<(DateTime, double?)>> _direct = {};
 
+  /// The channel index each node's latest traceable reception came in on.
+  final Map<int, int> _channel = {};
+
   /// The quiet window in force now (doubled while backing off).
   Duration get currentWindow => _backoff ?? quietWindow;
 
@@ -132,8 +143,9 @@ class NetworkProbePlanner {
   /// A reception. [paintsFor] is the node it paints for (null = it doesn't
   /// paint; see `network_paintable.dart`).
   void onReception(NetReception r, {int? paintsFor}) {
-    if (r.direct && r.fromNodeNum != ownNodeNum) {
+    if (r.traceable && r.fromNodeNum != ownNodeNum) {
       (_direct[r.fromNodeNum] ??= []).add((r.time, r.snr));
+      _channel[r.fromNodeNum] = r.channelIndex ?? 0;
     }
     if (paintsFor != null) {
       if (_lastPaintable == null || r.time.isAfter(_lastPaintable!)) {
@@ -181,7 +193,10 @@ class NetworkProbePlanner {
     final out = <(int, double?)>[];
     _direct.removeWhere((node, list) {
       list.removeWhere((e) => now.difference(e.$1) > heardWithin);
-      if (list.isEmpty) return true;
+      if (list.isEmpty) {
+        _channel.remove(node);
+        return true;
+      }
       double? best;
       for (final e in list) {
         final s = e.$2;
@@ -204,12 +219,14 @@ class NetworkProbePlanner {
     final ranked = rankedDirect(now).take(_topN).toList();
     final order = <ProbeTarget>[
       if (ranked.isNotEmpty)
-        ProbeTarget(ranked[0].$1, ProbeTargetKind.strongest, ranked[0].$2),
+        ProbeTarget(ranked[0].$1, ProbeTargetKind.strongest, ranked[0].$2,
+            channel: _channel[ranked[0].$1] ?? 0),
       if (baseNodeNum != null && baseNodeNum != ownNodeNum)
-        ProbeTarget(baseNodeNum!, ProbeTargetKind.base, null),
+        ProbeTarget(baseNodeNum!, ProbeTargetKind.base, null,
+            channel: _channel[baseNodeNum!] ?? 0),
       for (var i = 1; i < ranked.length; i++)
         ProbeTarget(ranked[i].$1, ProbeTargetKind.runnerUp, ranked[i].$2,
-            rank: i + 1),
+            rank: i + 1, channel: _channel[ranked[i].$1] ?? 0),
     ];
     for (final t in order) {
       if (!_cooling(t.node, now)) return t;
@@ -299,7 +316,12 @@ class ProbeTarget {
   /// 1 = strongest, 2, 3; null for the base.
   final int? rank;
 
-  const ProbeTarget(this.node, this.kind, this.snr, {int? rank})
+  /// Our channel index to send the trace on: the one the target was heard
+  /// on (it can only answer a channel it holds). 0 when not known.
+  final int channel;
+
+  const ProbeTarget(this.node, this.kind, this.snr,
+      {int? rank, this.channel = 0})
       : rank = rank ?? (kind == ProbeTargetKind.strongest ? 1 : null);
 
   @override

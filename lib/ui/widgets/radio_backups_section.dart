@@ -19,7 +19,8 @@ import '../../services/backup_import.dart';
 import '../../services/radio_backup_service.dart';
 import '../protocol_text.dart' show protocolLabel;
 import '../../services/radio_roles.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../../utils/user_errors.dart';
 import 'connection_banner.dart' show showConnectDialog;
 
@@ -136,14 +137,12 @@ Future<_RestoreResult> _restoreFlow({
   // may have written part of the settings.
   var started = false;
   try {
-    final outcome = await service.restore(radio, backup,
-        onStep: (step) {
-          started = true;
-          onStep(step);
-        },
-        removeAdminKeys: [
-          if (mobileKey != null && mobileKey.length == 32) mobileKey
-        ]);
+    final outcome = await service.restore(radio, backup, onStep: (step) {
+      started = true;
+      onStep(step);
+    }, removeAdminKeys: [
+      if (mobileKey != null && mobileKey.length == 32) mobileKey
+    ]);
     final revoked = mobileKey != null && outcome.removed(mobileKey);
     if (revoked && isBase) await roles.clearRemoteAdmin();
     if (putBack) await roles.clearNode(backup.nodeNum);
@@ -312,7 +311,6 @@ class RestoreOriginalButtonState extends ConsumerState<RestoreOriginalButton> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final link = ref.watch(meshLinkStateProvider).valueOrNull;
     final radio = ref.read(meshRadioProvider);
     final node = radio.myNodeId;
@@ -353,10 +351,19 @@ class RestoreOriginalButtonState extends ConsumerState<RestoreOriginalButton> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text('End the recording session first',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.status.warning)),
+                  style: PanelText.body(context,
+                      color: PanelColors.of(context).fix)),
             ),
-          for (final line in _log) Text('• $line'),
+          for (var i = 0; i < _log.length; i++)
+            StepLogRow(
+              number: i + 1,
+              text: _log[i],
+              state: i < _log.length - 1 || !_busy
+                  ? (i == _log.length - 1 && _error != null
+                      ? StepLogState.failed
+                      : StepLogState.done)
+                  : StepLogState.current,
+            ),
           if (_busy)
             const Padding(
               padding: EdgeInsets.only(top: 8),
@@ -365,8 +372,8 @@ class RestoreOriginalButtonState extends ConsumerState<RestoreOriginalButton> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!,
-                  style: TextStyle(color: theme.colorScheme.error)),
+              child: PanelNote(
+                  kind: PanelNoteKind.warning, title: 'Failed', text: _error!),
             ),
         ],
       ),
@@ -437,7 +444,8 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
           : 'Saved ${b.radioName} (${b.summary})');
       await reload();
     } catch (e) {
-      _snack('Could not back up: ${userMessage(e, doing: 'backing up the node')}');
+      _snack(
+          'Could not back up: ${userMessage(e, doing: 'backing up the node')}');
     }
   }
 
@@ -448,7 +456,8 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
       final picked = await FilePicker.platform.pickFiles();
       path = picked?.files.single.path;
     } catch (e) {
-      _snack('Could not import: ${userMessage(e, doing: 'importing the backup')}');
+      _snack(
+          'Could not import: ${userMessage(e, doing: 'importing the backup')}');
       return;
     }
     if (path == null) return;
@@ -573,7 +582,6 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final linkState = ref.watch(meshLinkStateProvider).valueOrNull;
     final radio = ref.read(meshRadioProvider);
     final roles = ref.watch(radioRolesProvider);
@@ -601,48 +609,61 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.showHeading) ...[
-          Text('Backups', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
+          const Silkscreen('Backups'),
+          const SizedBox(height: 10),
         ],
         Text(
           "Node Setup saves each node's settings before changing them, so "
-          'you can restore them here. Meshtastic: name, channels, radio '
-          'settings and base beacon settings. MeshCore: name, frequency, range setting, power, '
-          'relaying and channels.',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          'you can restore them here.',
+          style: PanelText.body(context),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
+        Text(
+          'Meshtastic: name, channels, radio and base beacon settings. '
+          'MeshCore: name, frequency, range setting, power, relaying and '
+          'channels.',
+          style: PanelText.body(context, color: PanelColors.of(context).muted)
+              .copyWith(fontSize: 12.5),
+        ),
+        const SizedBox(height: 12),
         RestoreOriginalButton(
             key: _putBackKey, service: _service, onRestored: reload),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: ready && !_busy && RadioBackupService.supports(radio)
-                    ? _backUpNow
-                    : null,
-                icon: const Icon(Icons.save_alt),
-                label: Text(
-                    'Back up ${ready ? radio.displayName : 'this node'} now'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            // The demo shares the backups folder with the app outside it:
-            // no importing or deleting the real files from there.
-            OutlinedButton.icon(
-              key: const ValueKey('import-backup'),
-              onPressed: _busy || DemoMode.enabled ? null : _import,
-              icon: const Icon(Icons.file_open_outlined),
-              label: const Text('Import backup…'),
-            ),
-          ],
-        ),
+        LayoutBuilder(builder: (context, box) {
+          final backUp = OutlinedButton.icon(
+            onPressed: ready && !_busy && RadioBackupService.supports(radio)
+                ? _backUpNow
+                : null,
+            icon: const Icon(Icons.save_alt),
+            label:
+                Text('Back up ${ready ? radio.displayName : 'this node'} now'),
+          );
+          // The demo shares the backups folder with the app outside it:
+          // no importing or deleting the real files from there.
+          final import = OutlinedButton.icon(
+            key: const ValueKey('import-backup'),
+            onPressed: _busy || DemoMode.enabled ? null : _import,
+            icon: const Icon(Icons.file_open_outlined),
+            label: const Text('Import backup…'),
+          );
+          // Side by side only where both fit on one line.
+          if (box.maxWidth < MediaQuery.textScalerOf(context).scale(520)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [backUp, const SizedBox(height: 10), import],
+            );
+          }
+          return Row(children: [
+            Expanded(child: backUp),
+            const SizedBox(width: 10),
+            import,
+          ]);
+        }),
         if (backups != null && backups.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text('No backups yet.',
-                style: TextStyle(color: theme.status.muted)),
+                style: PanelText.body(context,
+                    color: PanelColors.of(context).muted)),
           ),
         for (final node in nodes)
           _RadioGroup(
@@ -662,7 +683,16 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
           ),
         if (_log.isNotEmpty) ...[
           const SizedBox(height: 8),
-          for (final line in _log) Text('• $line'),
+          for (var i = 0; i < _log.length; i++)
+            StepLogRow(
+              number: i + 1,
+              text: _log[i],
+              state: i == _log.length - 1 && _busy
+                  ? StepLogState.current
+                  : i == _log.length - 1 && _error != null
+                      ? StepLogState.failed
+                      : StepLogState.done,
+            ),
         ],
         if (_busy)
           const Padding(
@@ -672,8 +702,8 @@ class RadioBackupsSectionState extends ConsumerState<RadioBackupsSection> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child:
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            child: PanelNote(
+                kind: PanelNoteKind.warning, title: 'Failed', text: _error!),
           ),
       ],
     );
@@ -711,7 +741,6 @@ class _RadioGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final oldest = backups.last;
     final original = RadioBackup.originalOf(backups);
     final others = backups.where((b) => b.path != original?.path).toList();
@@ -736,17 +765,16 @@ class _RadioGroup extends StatelessWidget {
 
     final header = Row(
       children: [
+        KeyLed(on: true, color: PanelColors.of(context).ok),
+        const SizedBox(width: 8),
         Flexible(
-          child:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          child: Text(title,
+              style: PanelText.legend(context, size: 14)
+                  .copyWith(letterSpacing: 0.3)),
         ),
         if (roleLabel != null) ...[
-          const SizedBox(width: 6),
-          Chip(
-            label: Text(roleLabel),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-          ),
+          const SizedBox(width: 8),
+          _RoleBadge(roleLabel),
         ],
       ],
     );
@@ -758,10 +786,11 @@ class _RadioGroup extends StatelessWidget {
       return ExpansionTile(
         tilePadding: EdgeInsets.zero,
         childrenPadding: EdgeInsets.zero,
+        leading: const KeyLed(on: false),
         title: Text(
           '$name${roleLabel == null ? '' : ' ($roleLabel)'} · $saved · '
           'Connect to restore',
-          style: theme.textTheme.bodyMedium,
+          style: PanelText.body(context),
         ),
         children: [
           Row(
@@ -769,8 +798,7 @@ class _RadioGroup extends StatelessWidget {
               Expanded(
                 child: Text(
                     '${oldest.nodeId}${model == null ? '' : ' · $model'}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    style: PanelReadoutStyle.small(context)),
               ),
               // Restore needs this radio connected: offer the switch here
               // instead of sending people back up to "Change".
@@ -791,7 +819,7 @@ class _RadioGroup extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -834,7 +862,6 @@ class _BackupRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final b = backup;
     final confirmed = b.lastConfirmedAt.toLocal();
     final sameUntil = backupDay(confirmed) != backupDay(b.savedAt)
@@ -846,67 +873,77 @@ class _BackupRow extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
-                top: BorderSide(color: theme.colorScheme.outlineVariant)),
+                top: BorderSide(color: PanelColors.of(context).hairline)),
           ),
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (pinned)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 6, top: 2),
-                    child: Icon(Icons.push_pin, size: 16),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (pinned)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8, top: 2),
+                      child: Icon(Icons.push_pin,
+                          size: 16, color: PanelColors.of(context).accentInk),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (pinned)
+                          Text('Original settings',
+                              style: PanelText.legend(context,
+                                      size: 13,
+                                      color: PanelColors.of(context).accentInk)
+                                  .copyWith(letterSpacing: 0.4)),
+                        Text(b.summary,
+                            style: PanelReadoutStyle.value(context)),
+                        Text(
+                            '${b.imported ? 'Imported · ' : ''}'
+                            '${pinned ? 'Saved ' : ''}${backupDay(b.savedAt)}'
+                            '${b.savedName == null ? '' : ' · ${b.savedName}'}'
+                            '$sameUntil',
+                            style: PanelText.body(context,
+                                    color: PanelColors.of(context).muted)
+                                .copyWith(fontSize: 12.5)),
+                        if (disabledReason != null)
+                          Text(disabledReason!,
+                              style: PanelText.body(context,
+                                      color: PanelColors.of(context).fix)
+                                  .copyWith(fontSize: 12.5)),
+                      ],
+                    ),
                   ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (pinned)
-                        const Text('Original settings',
-                            style: TextStyle(fontWeight: FontWeight.w600)),
-                      Text(b.summary,
-                          style: pinned
-                              ? theme.textTheme.bodyMedium
-                              : const TextStyle(fontWeight: FontWeight.w500)),
-                      Text(
-                          '${b.imported ? 'Imported · ' : ''}'
-                          '${pinned ? 'Saved ' : ''}${backupDay(b.savedAt)}'
-                          '${b.savedName == null ? '' : ' · ${b.savedName}'}'
-                          '$sameUntil',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant)),
-                      if (disabledReason != null)
-                        Text(disabledReason!,
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: theme.status.warning)),
+                ]),
+                // Under the text, so a narrow window keeps the summary
+                // readable.
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton.icon(
+                    onPressed: canRestore ? onRestore : null,
+                    icon: const Icon(Icons.restore, size: 18),
+                    label: const Text('Restore'),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'More',
+                    icon: const Icon(Icons.more_horiz),
+                    onSelected: (v) {
+                      switch (v) {
+                        case 'share':
+                          onShare(rowContext);
+                        case 'delete':
+                          onDelete();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                          value: 'share', child: Text('Share file')),
+                      if (!DemoMode.enabled)
+                        const PopupMenuItem(
+                            value: 'delete', child: Text('Delete')),
                     ],
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: canRestore ? onRestore : null,
-                  icon: const Icon(Icons.restore, size: 18),
-                  label: const Text('Restore'),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'More',
-                  icon: const Icon(Icons.more_horiz),
-                  onSelected: (v) {
-                    switch (v) {
-                      case 'share':
-                        onShare(rowContext);
-                      case 'delete':
-                        onDelete();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                        value: 'share', child: Text('Share file')),
-                    if (!DemoMode.enabled)
-                      const PopupMenuItem(
-                          value: 'delete', child: Text('Delete')),
-                  ],
-                ),
+                ]),
               ],
             ),
           ),
@@ -914,4 +951,33 @@ class _BackupRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A role tag ("Mobile", "Base") in the panel's boxed-tag look, with the
+/// role's own wording.
+class _RoleBadge extends StatelessWidget {
+  const _RoleBadge(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context).display;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(border: Border.all(color: c, width: 1.2)),
+      child: Text(text,
+          style: PanelText.legend(context, size: 11, color: c)
+              .copyWith(letterSpacing: 1.2)),
+    );
+  }
+}
+
+/// Mono styles for backup summaries and ids.
+abstract final class PanelReadoutStyle {
+  static TextStyle value(BuildContext context) =>
+      PanelText.value(context, size: 13, color: PanelColors.of(context).display)
+          .copyWith(fontWeight: FontWeight.w400, height: 1.35);
+
+  static TextStyle small(BuildContext context) => PanelText.silkscreen(context)
+      .copyWith(letterSpacing: 0.8, fontSize: 11.5);
 }

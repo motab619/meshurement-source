@@ -20,6 +20,8 @@ import '../widgets/guided/check_list.dart';
 import '../widgets/guided/risk_sheet.dart';
 import 'pro_paywall_screen.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 
 /// TX powers offered (dBm). The firmware caps a value above the
 /// hardware's maximum.
@@ -55,13 +57,13 @@ class _RemoteBaseChangeScreenState
     ref.watch(meshLinkStateProvider);
     final radio = ref.watch(meshRadioProvider);
     final plan = ref.watch(activePlanProvider).valueOrNull;
-    final theme = Theme.of(context);
-    final hint = theme.textTheme.bodyMedium
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final hint = PanelText.body(context);
+    final c = PanelColors.of(context);
     final state = change.state;
     final running = change.running;
     final finished = state != null &&
         (state.phase == ChangePhase.done || state.phase == ChangePhase.failed);
+    final done = state?.phase == ChangePhase.done && !running;
 
     final blocker = plan?.status == PlanStatus.running
         ? 'A guided test is running. Pause or finish it first.'
@@ -71,108 +73,248 @@ class _RemoteBaseChangeScreenState
     final baseTx = change.baseTxPowerDbm;
     final offered = MeshtasticPresets.presetsForRegion(radio.regionName,
         firmwareVersion: radio.capabilities.firmwareVersion);
+    final showForm = state == null || finished && !running;
+    final phaseWord = state == null
+        ? (blocker == null ? 'Ready' : 'Blocked')
+        : switch (state.phase) {
+            ChangePhase.done => 'Done',
+            ChangePhase.failed => 'Stopped',
+            _ => 'Running',
+          };
+
+    Widget gutter(Widget child) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+          child: child,
+        );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Change the base')),
-      body: WideColumn(
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(change.baseLabel.isEmpty ? 'Base node' : change.baseLabel,
-                  style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                'Set up as ${basePreset?.displayName ?? 'an unknown range setting'}'
-                '${baseTx == null ? '' : ' · TX ${txPowerLabel(baseTx)}'}',
-                key: const ValueKey('rbc-base-now'),
-                style: hint,
-              ),
-              const SizedBox(height: 16),
-              if (state == null || finished && !running) ...[
-                if (blocker != null)
-                  _Notice(key: const ValueKey('rbc-blocker'), text: blocker)
-                else ...[
-                  Text(
-                    'The base changes first, over the mesh, then your node '
-                    'matches it. If the base goes quiet, your node goes back '
-                    'to its old setting.',
-                    style: hint,
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<RadioPreset?>(
-                    key: const ValueKey('rbc-preset'),
-                    initialValue: _preset,
-                    decoration: const InputDecoration(
-                        labelText: 'Range setting (both nodes)'),
-                    items: [
-                      const DropdownMenuItem(
-                          value: null, child: Text('Keep as it is')),
-                      for (final p in offered)
-                        DropdownMenuItem(value: p, child: Text(p.displayName)),
-                    ],
-                    onChanged: (p) => setState(() => _preset = p),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<int?>(
-                    key: const ValueKey('rbc-power'),
-                    initialValue: _txPower,
-                    decoration:
-                        const InputDecoration(labelText: 'Base TX power'),
-                    items: [
-                      const DropdownMenuItem(
-                          value: null, child: Text('Keep as it is')),
-                      for (final d in remoteTxPowerChoices)
-                        DropdownMenuItem(value: d, child: Text('$d dBm')),
-                    ],
-                    onChanged: (d) => setState(() => _txPower = d),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'TX power changes the base only; your node keeps its own.',
-                    style: hint,
+      body: PanelControlsTheme(
+        child: WideColumn(
+          child: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // ─── After the change: the result and what to do next ───
+                if (state != null && (running || finished)) ...[
+                  PanelSurface(
+                    headerLeft: 'Change the base',
+                    headerRight: phaseWord,
+                    child: gutter(Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: KeyLed(
+                                on: true,
+                                color: done
+                                    ? c.ok
+                                    : state.phase == ChangePhase.failed
+                                        ? c.danger
+                                        : c.accent,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _sentence(state),
+                                key: const ValueKey('rbc-sentence'),
+                                style: PanelText.legend(context, size: 15)
+                                    .copyWith(letterSpacing: 0.3),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        if (state.rows.isNotEmpty)
+                          CheckList(rows: _shownRows(state)),
+                        if (running) ...[
+                          const SizedBox(height: 12),
+                          const LinearProgressIndicator(),
+                          const SizedBox(height: 10),
+                          const PanelNote(
+                            text: 'Stay where you are until the base is heard '
+                                'again. You can leave this screen; the change '
+                                'keeps going.',
+                          ),
+                        ],
+                        if (done) ...[
+                          const SizedBox(height: 16),
+                          if (_endedSession != null)
+                            FilledButton.icon(
+                              key: const ValueKey('rbc-new-session'),
+                              onPressed: _starting ? null : _startNewSession,
+                              icon: const Icon(Icons.fiber_manual_record),
+                              label: const Text('Start a new session'),
+                            )
+                          else
+                            FilledButton.icon(
+                              key: const ValueKey('rbc-start-session'),
+                              onPressed: _goStartSession,
+                              icon: const Icon(Icons.fiber_manual_record),
+                              label: const Text('Start a session'),
+                            ),
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            key: const ValueKey('rbc-close'),
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            child: const Text('Done'),
+                          ),
+                        ] else if (finished && _endedSession != null) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const ValueKey('rbc-new-session'),
+                            onPressed: _starting ? null : _startNewSession,
+                            icon: const Icon(Icons.fiber_manual_record),
+                            label: const Text('Start a new session'),
+                          ),
+                        ],
+                      ],
+                    )),
                   ),
                   const SizedBox(height: 20),
-                  FilledButton.icon(
-                    key: const ValueKey('rbc-apply'),
-                    onPressed:
-                        _preset == null && _txPower == null ? null : _onApply,
-                    icon: const Icon(Icons.cell_tower),
-                    label: const Text('Change the base'),
-                  ),
                 ],
-              ],
-              if (state != null) ...[
-                if (finished) const SizedBox(height: 24),
-                Text(
-                  _sentence(state),
-                  key: const ValueKey('rbc-sentence'),
-                  style: theme.textTheme.titleMedium,
+                // ─── The base now, and the form ───
+                PanelSurface(
+                  headerLeft: 'Base node',
+                  headerRight: state == null ? phaseWord : 'Over the mesh',
+                  child: gutter(Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      KeyedSubtree(
+                        key: const ValueKey('rbc-base-now'),
+                        child: LcdReadout(
+                          big: basePreset?.displayName ?? 'Unknown',
+                          lines: [
+                            LcdLine(
+                                'Node',
+                                change.baseLabel.isEmpty
+                                    ? 'Base node'
+                                    : change.baseLabel),
+                            if (baseTx != null)
+                              LcdLine('TX', txPowerLabel(baseTx) ?? ''),
+                          ],
+                          semanticLabel: 'Set up as '
+                              '${basePreset?.displayName ?? 'an unknown range setting'}'
+                              '${baseTx == null ? '' : ', TX ${txPowerLabel(baseTx)}'}',
+                        ),
+                      ),
+                      if (showForm) ...[
+                        const SizedBox(height: 16),
+                        if (blocker != null)
+                          PanelNote(
+                              key: const ValueKey('rbc-blocker'),
+                              kind: PanelNoteKind.caution,
+                              title: 'Not now',
+                              text: blocker)
+                        else ...[
+                          const Silkscreen('New setting'),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<RadioPreset?>(
+                            key: const ValueKey('rbc-preset'),
+                            initialValue: _preset,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                                labelText: 'Range setting (both nodes)'),
+                            items: [
+                              const DropdownMenuItem(
+                                  value: null, child: Text('Keep as it is')),
+                              for (final p in offered)
+                                DropdownMenuItem(
+                                    value: p, child: Text(p.displayName)),
+                            ],
+                            onChanged: (p) => setState(() => _preset = p),
+                          ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<int?>(
+                            key: const ValueKey('rbc-power'),
+                            initialValue: _txPower,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                                labelText: 'Base TX power'),
+                            items: [
+                              const DropdownMenuItem(
+                                  value: null, child: Text('Keep as it is')),
+                              for (final d in remoteTxPowerChoices)
+                                DropdownMenuItem(
+                                    value: d, child: Text('$d dBm')),
+                            ],
+                            onChanged: (d) => setState(() => _txPower = d),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'TX power changes the base only; your node keeps '
+                            'its own.',
+                            style: hint,
+                          ),
+                          const SizedBox(height: 14),
+                          const PanelNote(
+                            text: 'The base changes first, over the mesh, then '
+                                'your node matches it. If the base goes quiet, '
+                                'your node goes back to its old setting.',
+                          ),
+                          const SizedBox(height: 16),
+                          // After a change that worked, "Start a session"
+                          // above is the one primary key.
+                          if (done)
+                            OutlinedButton.icon(
+                              key: const ValueKey('rbc-apply'),
+                              onPressed: _preset == null && _txPower == null
+                                  ? null
+                                  : _onApply,
+                              icon: const Icon(Icons.cell_tower),
+                              label: const Text('Change the base'),
+                            )
+                          else
+                            FilledButton.icon(
+                              key: const ValueKey('rbc-apply'),
+                              onPressed: _preset == null && _txPower == null
+                                  ? null
+                                  : _onApply,
+                              icon: const Icon(Icons.cell_tower),
+                              label: const Text('Change the base'),
+                            ),
+                        ],
+                      ],
+                    ],
+                  )),
                 ),
-                const SizedBox(height: 12),
-                if (state.rows.isNotEmpty) CheckList(rows: state.rows),
-                const SizedBox(height: 12),
-                if (running)
-                  Text(
-                    'Stay where you are until the base is heard again. You can '
-                    'leave this screen; the change keeps going.',
-                    style: hint,
-                  ),
-                if (finished && _endedSession != null) ...[
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    key: const ValueKey('rbc-new-session'),
-                    onPressed: _starting ? null : _startNewSession,
-                    icon: const Icon(Icons.fiber_manual_record),
-                    label: const Text('Start a new session'),
-                  ),
-                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// The rows as shown: once the base has answered on the new setting,
+  /// "sent, but the base may not have saved it" is settled, so that row
+  /// turns OK (it was only a warning until the base was heard).
+  List<CheckRow> _shownRows(ChangeState s) {
+    if (s.phase != ChangePhase.done) return s.rows;
+    return [
+      for (final r in s.rows)
+        if (r.status == CheckStatus.warn &&
+            r.detail.contains('may not have saved'))
+          CheckRow(
+            label: r.label,
+            detail: 'sent; the base answered on the new setting',
+            status: CheckStatus.ok,
+            fix: r.fix,
+          )
+        else
+          r,
+    ];
+  }
+
+  /// The change is done with no session ended for it: the Live tab, where
+  /// a session starts.
+  void _goStartSession() {
+    ref.read(mainTabProvider.notifier).state = 0;
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   String _sentence(ChangeState s) {
@@ -204,10 +346,10 @@ class _RemoteBaseChangeScreenState
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('A session is recording'),
-          content: const Text(
-              'Changing the nodes now would mix two settings in one '
-              'session. End it first; you can start a new one when the '
-              'change is done.'),
+          content:
+              const Text('Changing the nodes now would mix two settings in one '
+                  'session. End it first; you can start a new one when the '
+                  'change is done.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -287,30 +429,5 @@ class _RemoteBaseChangeScreenState
   void _say(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({super.key, required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, color: theme.colorScheme.secondary),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-        ],
-      ),
-    );
   }
 }

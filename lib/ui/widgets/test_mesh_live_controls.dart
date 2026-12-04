@@ -8,9 +8,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../data/database/network_queries.dart';
 import '../../data/radio/mesh_radio.dart';
 import '../../providers.dart';
 import '../../services/radio_roles.dart';
+import '../panel/panel.dart';
+import '../panel_screens/live/live_chrome.dart';
 import 'ping_dots.dart';
 
 // The Live map's test mesh controls (requirements §2, §3, §5): the relays'
@@ -41,9 +44,13 @@ class RelayPinsLayer extends ConsumerWidget {
   }
 }
 
-/// Small buttons above the Live map's locate button: "I'm at this relay"
-/// whenever the test mesh has relays (placing them comes before the walk),
-/// and "Trace route now" while a Meshtastic session records.
+/// Link test keys above the Live map's locate key: "I'm at this relay"
+/// whenever the test mesh has relays (placing them comes before the walk)
+/// and no Survey or MeshCore session records, and "Trace route now" while a
+/// Meshtastic Link test session records. A Survey shows neither: it has no
+/// base node to trace to and no test mesh relays (audit bug 4).
+///
+/// Panel hard keys with a label, like the other Live keys.
 class TestMeshFabs extends ConsumerWidget {
   const TestMeshFabs({super.key});
 
@@ -51,38 +58,45 @@ class TestMeshFabs extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final relays = ref.watch(radioRolesProvider).relays;
     final session = ref.watch(activeSessionProvider).valueOrNull;
-    final meshtasticSession =
-        session != null && session.protocol == RadioProtocol.meshtastic.name;
-    final meshCoreSession = session != null && !meshtasticSession;
+    final linkTest = session != null && !session.isNetwork;
+    final meshtasticLinkTest =
+        linkTest && session.protocol == RadioProtocol.meshtastic.name;
+    // Before a session the relays can be placed; once one records, only a
+    // Meshtastic Link test has test mesh relays.
+    final relaysApply = session == null || meshtasticLinkTest;
     final tracer = ref.watch(traceRouteNowProvider);
+    final c = PanelColors.of(context);
     final buttons = <Widget>[
-      if (relays.isNotEmpty && !meshCoreSession)
-        FloatingActionButton.small(
+      if (relays.isNotEmpty && relaysApply)
+        _LabelledKey(
           key: const ValueKey('im-at-relay'),
-          heroTag: 'im-at-relay',
+          label: 'AT RELAY',
           tooltip: "I'm at this relay",
+          icon: const Icon(Icons.push_pin_outlined),
           onPressed: () => _pinRelay(context, ref, relays),
-          child: const Icon(Icons.push_pin_outlined),
         ),
-      if (meshtasticSession)
-        FloatingActionButton.small(
+      if (meshtasticLinkTest)
+        _LabelledKey(
           key: const ValueKey('trace-route-now'),
-          heroTag: 'trace-route-now',
+          label: 'TRACE',
           tooltip: 'Trace route now',
+          led: tracer.running,
           onPressed: tracer.running ? null : () => _trace(context, ref),
-          child: tracer.running
-              ? const SizedBox(
+          icon: tracer.running
+              ? SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: c.legend))
               : const Icon(Icons.route),
         ),
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        for (final b in buttons) ...[b, const SizedBox(height: 8)],
+        for (final b in buttons) ...[b, const SizedBox(height: 10)],
       ],
     );
   }
@@ -177,6 +191,57 @@ class TestMeshFabs extends ConsumerWidget {
                   style: Theme.of(sheet).textTheme.bodySmall),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A Live hard key with an icon and a short panel label under it (56 pt,
+/// the Live screen's key size).
+class _LabelledKey extends StatelessWidget {
+  const _LabelledKey({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.led,
+  });
+
+  final String label;
+  final String tooltip;
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final bool? led;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
+    return LiveHardKey(
+      semanticLabel: tooltip,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      led: led,
+      minSize: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      // One width for every labelled key, so the column lines up.
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon,
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label,
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: PanelText.silkscreen(context, color: c.legend)
+                      .copyWith(fontSize: 9, letterSpacing: 0.8, height: 1)),
+            ),
+          ],
         ),
       ),
     );

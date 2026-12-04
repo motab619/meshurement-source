@@ -63,7 +63,7 @@ void main() {
     }));
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     final old = (await db.getEventsForSession(1)).single;
     expect(old.rxSnr, 3.5);
     expect(old.fromNodeNum, 2, reason: 'back-filled from the nodes table');

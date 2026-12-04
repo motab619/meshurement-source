@@ -10,9 +10,10 @@ import '../../data/database/app_database.dart';
 import '../../providers.dart';
 import '../../services/rig_math.dart';
 import '../../utils/user_errors.dart';
-import '../theme/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../widgets/network/network_providers.dart';
 
 /// The Nodes list's filter: our own nodes and every node heard outside a
@@ -59,32 +60,36 @@ class NodeListScreen extends ConsumerWidget {
             if (drives) {
               nodes.sort((a, b) => b.lastHeardAt.compareTo(a.lastHeardAt));
             }
-            final header = filtered ? 1 : 0;
             return ListView.builder(
-              itemCount: nodes.length + header,
+              itemCount: nodes.length + 1,
               itemBuilder: (context, index) {
-                if (filtered && index == 0) {
+                if (index == 0) {
                   return Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: SegmentedButton<NodeListFilter>(
-                      key: const ValueKey('node-list-filter'),
-                      segments: [
-                        const ButtonSegment(
-                            value: NodeListFilter.mine,
-                            label: Text('My nodes')),
-                        ButtonSegment(
-                            value: NodeListFilter.drives,
-                            label:
-                                Text('Heard on drives (${driveOnly.length})')),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (filtered) ...[
+                          PanelSelector<NodeListFilter>(
+                            key: const ValueKey('node-list-filter'),
+                            values: NodeListFilter.values,
+                            selected: filter,
+                            label: (v) => v == NodeListFilter.mine
+                                ? 'My nodes'
+                                : 'Heard on drives (${driveOnly.length})',
+                            onChanged: (v) => ref
+                                .read(nodeListFilterProvider.notifier)
+                                .state = v,
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        Silkscreen(
+                            '${nodes.length} node${nodes.length == 1 ? '' : 's'} · tap to name'),
                       ],
-                      selected: {filter},
-                      onSelectionChanged: (v) => ref
-                          .read(nodeListFilterProvider.notifier)
-                          .state = v.first,
                     ),
                   );
                 }
-                return _NodeTile(node: nodes[index - header]);
+                return _NodeTile(node: nodes[index - 1]);
               },
             );
           },
@@ -118,35 +123,62 @@ class _NodeTile extends ConsumerWidget {
             ? '${lastHeard.inHours}h ago'
             : '${lastHeard.inDays}d ago';
 
-    final theme = Theme.of(context);
-    final status = theme.status;
-    final (badgeBg, badgeFg) = lastHeard.inMinutes < 30
-        ? (status.okContainer, status.onOkContainer)
-        : lastHeard.inHours < 2
-            ? (status.warningContainer, status.onWarningContainer)
-            : (status.neutral, status.onNeutral);
+    final c = PanelColors.of(context);
+    // The lamp says how fresh: lit (cyan) within 30 min, orange within
+    // 2 h, dark after that.
+    final fresh = lastHeard.inMinutes < 30;
+    final recent = !fresh && lastHeard.inHours < 2;
+    final short = node.shortName.isNotEmpty
+        ? node.shortName
+            .substring(0, node.shortName.length > 4 ? 4 : node.shortName.length)
+        : '#';
 
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: badgeBg,
-        child: Text(
-          node.shortName.isNotEmpty
-              ? node.shortName.substring(
-                  0, node.shortName.length > 2 ? 2 : node.shortName.length)
-              : '#',
-          style: theme.textTheme.labelMedium?.copyWith(color: badgeFg),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.hairline)),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        leading: SizedBox(
+          width: 52,
+          child: Row(children: [
+            Semantics(
+              label: 'Last heard',
+              value: fresh
+                  ? 'in the last 30 minutes'
+                  : recent
+                      ? 'in the last 2 hours'
+                      : 'a while ago',
+              child: KeyLed(on: fresh || recent, color: fresh ? c.ok : null),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(short.toUpperCase(),
+                  style:
+                      PanelText.legend(context, size: 11, color: c.silkscreen)),
+            ),
+          ]),
         ),
+        title: Text(displayName, style: panelRowTitle(context)),
+        subtitle: Text(
+          radioModelName(node.hwModel).isNotEmpty
+              ? radioModelName(node.hwModel)
+              : 'Unknown',
+          style: PanelText.body(context),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PanelReadout(lastHeardStr, color: fresh ? c.display : c.silkscreen),
+            IconButton(
+              tooltip: 'Edit name',
+              icon: Icon(Icons.edit, size: 20, color: c.silkscreen),
+              onPressed: () => _showLabelDialog(context, ref, node),
+            ),
+          ],
+        ),
+        onTap: () => _showLabelDialog(context, ref, node),
       ),
-      title: Text(displayName),
-      subtitle: Text(
-        '${radioModelName(node.hwModel).isNotEmpty ? radioModelName(node.hwModel) : "Unknown"} · $lastHeardStr',
-      ),
-      trailing: IconButton(
-        tooltip: 'Edit name',
-        icon: const Icon(Icons.edit, size: 20),
-        onPressed: () => _showLabelDialog(context, ref, node),
-      ),
-      onTap: () => _showLabelDialog(context, ref, node),
     );
   }
 

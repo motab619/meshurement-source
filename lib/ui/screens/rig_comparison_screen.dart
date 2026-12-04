@@ -31,6 +31,8 @@ import '../widgets/range_comparison_section.dart';
 import 'guided/guided_test_flow.dart';
 import '../widgets/signal_legend.dart' show signalLevels;
 import '../layout/window_class.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 /// Colour scale limits (dB) for the delta overlay.
 const _rssiClampDb = 10.0;
@@ -562,6 +564,7 @@ class _RigComparisonScreenState extends ConsumerState<RigComparisonScreen> {
                 FlutterMap(
                   key: ValueKey(_matchedBounds(result)),
                   options: MapOptions(
+                    interactionOptions: northUpInteraction,
                     initialCenter: const LatLng(
                         AppConstants.defaultMapLat, AppConstants.defaultMapLon),
                     initialZoom: AppConstants.defaultMapZoom,
@@ -611,32 +614,17 @@ class _RigComparisonScreenState extends ConsumerState<RigComparisonScreen> {
             maxChildSize: 0.94,
             snap: true,
             snapSizes: const [0.22, 0.5, 0.94],
-            builder: (context, scrollController) => Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(AppTheme.radiusSheet)),
-                border: Border(
-                    top: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant)),
-              ),
+            builder: (context, scrollController) => PanelSheetFace(
               child: ListView(
                 controller: scrollController,
+                // [RigComparisonScreen.showRange] scrolls to the distance
+                // section, which must be built to be found.
+                cacheExtent: widget.showRange ? 6000 : null,
                 // Clear Android's navigation bar / the home indicator.
                 padding: EdgeInsets.fromLTRB(
-                    12, 0, 12, 24 + MediaQuery.paddingOf(context).bottom),
+                    16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outline,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
+                  const PanelSheetGrip(),
                   // Colour key for the map above, at the top of the sheet so
                   // it stays next to the map at every sheet height.
                   _ViewLegend(
@@ -646,23 +634,36 @@ class _RigComparisonScreenState extends ConsumerState<RigComparisonScreen> {
                     nameA: nameA,
                     nameB: nameB,
                   ),
-                  const SizedBox(height: 10),
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('RSSI')),
-                      ButtonSegment(value: false, label: Text('SNR')),
+                  const SizedBox(height: 12),
+                  LedKeyGroup(
+                    label: 'Measure',
+                    expand: true,
+                    minKeyWidth: 100,
+                    keys: [
+                      LedKey(
+                        key: const ValueKey('compare-rssi'),
+                        label: 'RSSI',
+                        sublabel: 'Signal strength',
+                        selected: _rssi,
+                        onPressed: () => setState(() => _rssi = true),
+                      ),
+                      LedKey(
+                        key: const ValueKey('compare-snr'),
+                        label: 'SNR',
+                        sublabel: 'Above the noise',
+                        selected: !_rssi,
+                        onPressed: () => setState(() => _rssi = false),
+                      ),
                     ],
-                    selected: {_rssi},
-                    onSelectionChanged: (v) => setState(() => _rssi = v.first),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 16),
                   _SummaryCard(
                     data: data,
                     stats: stats,
                     cellMeters: g.cellMeters,
                     metricLabel: _rssi ? 'RSSI' : 'SNR',
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 24),
                   if (data.range != null)
                     RangeComparisonSection(
                       key: _rangeKey,
@@ -677,17 +678,13 @@ class _RigComparisonScreenState extends ConsumerState<RigComparisonScreen> {
                       miles: ref.watch(useMilesProvider),
                     )
                   else
-                    const Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: EdgeInsets.all(14),
-                        child: Text(
-                            'By distance from base is unavailable: the base '
-                            'position is unknown. Place the base on the '
-                            "coverage map, or run Node Setup near it."),
-                      ),
+                    const PanelNote(
+                      title: 'By distance from base',
+                      text: 'Unavailable: the base position is unknown. '
+                          'Place the base on the coverage map, or run Node '
+                          'Setup near it.',
                     ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 24),
                   AiAnalysisCard(
                       a: data.a,
                       b: data.b,
@@ -716,7 +713,10 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(text, textAlign: TextAlign.center),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: PanelNote(title: 'Nothing to compare', text: text),
+          ),
         ),
       );
 }
@@ -791,10 +791,12 @@ class _ViewLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.labelMedium;
-    final small = Theme.of(context).textTheme.labelSmall;
-    final edge = scheme.outlineVariant;
+    final pc = PanelColors.of(context);
+    final style =
+        PanelText.body(context, color: pc.body).copyWith(fontSize: 12.5);
+    final small =
+        PanelText.body(context, color: pc.muted).copyWith(fontSize: 11.5);
+    final edge = pc.hairline;
     String side(String letter, String? name) =>
         name == null ? letter : '$letter — $name';
     final oneSide = _item(_swatch(_outlineColor, edge, outline: true),
@@ -874,18 +876,23 @@ class _ViewLegend extends StatelessWidget {
         ),
     };
 
+    final c = PanelColors.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-        border: Border.all(color: scheme.outlineVariant),
+        color: c.keyFace,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.hairline),
       ),
-      child: content,
+      child: DefaultTextStyle.merge(
+          style: TextStyle(color: c.body), child: content),
     );
   }
 }
 
+/// The comparison as a two-column instrument: an LCD per side with the
+/// share of cells it won, the verdict as a NOTE, the setups side by side
+/// (values that differ in the accent ink) and the route numbers.
 class _SummaryCard extends StatelessWidget {
   final _Loaded data;
   final MetricStats stats;
@@ -899,29 +906,14 @@ class _SummaryCard extends StatelessWidget {
     required this.metricLabel,
   });
 
-  String _pct(double v) => '${v.round()} %';
-
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final c = PanelColors.of(context);
     final e = data.expected;
     final areaKm2 = stats.cells * cellMeters * cellMeters / 1e6;
     final threshold = comparisonClearDeltaDb.round();
-
-    Widget row(String label, String value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Text(label)),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(value,
-                    textAlign: TextAlign.end, style: text.labelLarge),
-              ),
-            ],
-          ),
-        );
+    final none = stats.cells == 0;
+    final (nameA, nameB) = rangeSideNames(data.a, data.b);
 
     final String expectedText;
     if (e.noProfiles) {
@@ -934,52 +926,94 @@ class _SummaryCard extends StatelessWidget {
           'base ${formatGainDb(e.baseDeltaDb)})';
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              stats.cells == 0
-                  ? 'No overlapping $metricLabel readings to compare.'
-                  : comparisonVerdict(
-                      measuredMedianDb: stats.medianDelta,
-                      expected: e,
-                      cells: stats.cells),
-              style: text.titleSmall,
-            ),
-            if (data.check.warning != null) ...[
-              const SizedBox(height: 6),
-              Text(data.check.warning!,
-                  style: text.bodySmall
-                      ?.copyWith(color: Theme.of(context).colorScheme.error)),
-            ],
-            const Divider(height: 20),
-            row('Median B - A ($metricLabel)',
-                stats.cells == 0 ? '-' : formatGainDb(stats.medianDelta)),
-            row('Compared cells',
-                '${stats.cells} (~${areaKm2.toStringAsFixed(2)} km²)'),
-            row('B better by $threshold dB or more',
-                stats.cells == 0 ? '-' : _pct(stats.pctBBetter)),
-            row('A better by $threshold dB or more',
-                stats.cells == 0 ? '-' : _pct(stats.pctABetter)),
-            row('Expected from specs', expectedText),
-            const Divider(height: 20),
-            Text('A  ${describeSide(data.a)}', style: text.bodySmall),
-            const SizedBox(height: 2),
-            Text('B  ${describeSide(data.b)}', style: text.bodySmall),
-            const SizedBox(height: 6),
-            Text(
-              'Cells are compared where both sides have readings within '
-              '${comparisonMatchRadiusM.round()} m; outlined cells were '
-              'covered by only one side. Tap a cell for its readings.',
-              style: text.bodySmall,
-            ),
+    Widget side(String letter, String name, double pct, List<Session> g) =>
+        LcdReadout(
+          key: ValueKey('compare-side-$letter'),
+          big: none ? '–' : '${pct.round()}',
+          bigUnit: none ? null : '% won',
+          lines: [
+            LcdLine('Side', letter == name ? letter : '$letter · $name'),
+            LcdLine('Sessions', '${g.length}'),
           ],
+        );
+
+    String presets(List<Session> g) => {
+          for (final s in g)
+            if (s.loraPreset.isNotEmpty) anyPresetDisplayName(s.loraPreset),
+        }.join('/');
+    Widget setupRow(String label, String a, String b) => LeaderRow(
+          label: label,
+          values: [a, b],
+          accent: [a != b, a != b],
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(builder: (context, box) {
+          final a = side('A', nameA, stats.pctABetter, data.a);
+          final b = side('B', nameB, stats.pctBBetter, data.b);
+          if (box.maxWidth < MediaQuery.textScalerOf(context).scale(300)) {
+            return Column(children: [a, const SizedBox(height: 8), b]);
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: a),
+                const SizedBox(width: 8),
+                Expanded(child: b),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 4),
+        Text(
+          '"Won": cells where that side is better by $threshold dB or more '
+          '($metricLabel).',
+          style: PanelText.body(context, color: c.muted).copyWith(fontSize: 12),
         ),
-      ),
+        const SizedBox(height: 12),
+        PanelNote(
+          title: 'Verdict',
+          text: none
+              ? 'No overlapping $metricLabel readings to compare.'
+              : comparisonVerdict(
+                  measuredMedianDb: stats.medianDelta,
+                  expected: e,
+                  cells: stats.cells),
+        ),
+        if (data.check.warning != null) ...[
+          const SizedBox(height: 10),
+          PanelNote(kind: PanelNoteKind.caution, text: data.check.warning!),
+        ],
+        const SizedBox(height: 16),
+        const Silkscreen('Setup'),
+        const SizedBox(height: 4),
+        const LeaderRow(label: '', values: ['A', 'B']),
+        setupRow('Range setting', presets(data.a), presets(data.b)),
+        setupRow('Mobile', groupRig(data.a, mobile: true).label,
+            groupRig(data.b, mobile: true).label),
+        setupRow('Base', groupRig(data.a, mobile: false).label,
+            groupRig(data.b, mobile: false).label),
+        const SizedBox(height: 16),
+        const Silkscreen('Route'),
+        const SizedBox(height: 4),
+        LeaderRow(
+            label: 'Median B − A ($metricLabel)',
+            values: [none ? '–' : formatGainDb(stats.medianDelta)]),
+        LeaderRow(
+            label: 'Compared cells',
+            values: ['${stats.cells} (~${areaKm2.toStringAsFixed(2)} km²)']),
+        LeaderRow(label: 'Expected from specs', values: [expectedText]),
+        const SizedBox(height: 8),
+        Text(
+          'Cells within ${comparisonMatchRadiusM.round()} m of both routes '
+          'are compared; outlined cells had one side only. Tap a cell for '
+          'its readings.',
+          style: PanelText.body(context, color: c.muted).copyWith(fontSize: 12),
+        ),
+      ],
     );
   }
 }

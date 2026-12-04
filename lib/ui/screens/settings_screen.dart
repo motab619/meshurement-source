@@ -20,10 +20,13 @@ import '../../services/data_erase_service.dart';
 import '../../services/privacy_settings.dart';
 import '../../services/screen_wake.dart';
 import '../../services/session_manager.dart';
+import '../../services/signal_colours_setting.dart';
 import '../../services/terrain/terrain_settings.dart';
 import '../../utils/constants.dart';
 import '../protocol_text.dart';
+import '../panel/panel.dart';
 import '../theme/app_theme.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../widgets/my_nodes_tiles.dart';
 import '../widgets/export_dialog.dart';
 import '../widgets/airtime_explainer.dart';
@@ -37,7 +40,6 @@ import 'radio_setup_screen.dart';
 import 'rig_profiles_screen.dart';
 import '../../utils/user_errors.dart';
 import '../../utils/app_info.dart';
-import '../layout/window_class.dart';
 import '../../services/base_logger_providers.dart';
 import 'base_logger_screen.dart';
 
@@ -101,8 +103,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final preset = radio.currentPreset;
     final presetName = (preset ?? AirtimeModel.defaultPreset).displayName;
     final protocol = radio.protocol;
-    // Starts at the 2 % recommendation; may go faster, down to 15 s, never
-    // under the airtime budget floor (Meshtastic LLC, 2026-11-25).
+    // Starts at the recommendation and never goes faster (Andy
+    // 2026-11-30); slower is always allowed.
     final sessions = ref.read(sessionManagerProvider);
     final recommendedPing = sessions.recommendedPingIntervalSec();
     const step = 5;
@@ -113,8 +115,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final requestedPing = _pingIntervalSec ?? recommendedPing;
     final belowMin = requestedPing < minPing;
     final shownPingSec = requestedPing.clamp(minPing, maxPing).toInt();
-    final fasterThanRecommended = shownPingSec < recommendedPing;
-    final relaysAllowed = SessionManager.relaysAllowedFor(_prefs, protocol);
 
     final terrainFrequency = radio.regionFrequencyMHz;
     // The out-of-range window the app actually uses: the setting, but at
@@ -126,254 +126,254 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       beaconSec: 0,
     );
 
+    final c = PanelColors.of(context);
+    final loggerOn = ref.watch(baseLoggerProvider).isOn;
+    final relaysEmpty = ref.watch(radioRolesProvider).relays.isEmpty;
+    final intervalNote = [
+      if (shownPingSec == recommendedPing)
+        'Recommended for $presetName, and the fastest.',
+      if (belowMin && shownPingSec != recommendedPing)
+        'The shortest for $presetName.',
+    ].join(' ');
+
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: WideColumn(
-        child: ListView(
-          children: [
-            // ─── My nodes ───
-            const _SectionHeader(title: 'My nodes'),
-            // Connecting and switching live here as well as on the map pill:
-            // testers looked for the switch in Settings (2026-11-01).
-            ListTile(
-              key: const ValueKey('settings-connect-radio'),
-              leading:
-                  Icon(connected ? Icons.bluetooth_connected : Icons.bluetooth),
-              title: Text(connected
-                  ? 'Connected: ${radio.displayName}'
-                  : 'Connect a node'),
-              subtitle: Text(connected
-                  ? 'Tap to switch to your other node'
-                  : 'Pick the mobile or the base over Bluetooth'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showConnectDialog(context),
-            ),
-            const MyNodesTiles(),
-            ListTile(
-              leading: const Icon(Icons.router),
-              title: const Text('Node Setup'),
-              subtitle: const Text(
-                'Private test channel and range setting for the mobile and '
-                'base nodes',
+      body: PanelPage(
+        children: [
+          // ─── My nodes ───
+          PanelSection(
+            title: 'My nodes',
+            right: connected ? 'Link on' : 'No link',
+            children: [
+              // Connecting and switching live here as well as on the map
+              // pill: testers looked for the switch in Settings (2026-11-01).
+              PanelRow(
+                key: const ValueKey('settings-connect-radio'),
+                leading: KeyLed(on: connected, color: c.ok),
+                title: connected
+                    ? 'Connected: ${radio.displayName}'
+                    : 'Connect a node',
+                subtitle: connected
+                    ? 'Tap to switch to your other node'
+                    : 'Pick the mobile or the base over Bluetooth',
+                onTap: () => showConnectDialog(context),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const RadioSetupScreen()),
+              const MyNodesTiles(),
+              PanelRow(
+                icon: Icons.router,
+                title: 'Node Setup',
+                subtitle: 'Private test channel and range setting for the '
+                    'mobile and base nodes',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RadioSetupScreen()),
+                ),
               ),
-            ),
-            // A second phone or iPad at the base (test mesh requirements
-            // §4): answers the walker's pings with how the base heard them.
-            ListTile(
-              key: const ValueKey('settings-base-logger'),
-              leading: const Icon(Icons.podcasts),
-              title: const Text('Be the base logger'),
-              subtitle: Text(ref.watch(baseLoggerProvider).isOn
-                  ? 'On: this device answers pings at the base'
-                  : 'On a second device at the base, so every ping shows '
-                      'both directions'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => BaseLoggerScreen.open(context),
-            ),
-            ListTile(
-              key: const ValueKey('settings-radio-backups'),
-              leading: const Icon(Icons.history),
-              title: const Text('Node backups'),
-              subtitle: const Text(
-                  'Settings saved before Node Setup changed a node; restore '
-                  'or put a node back the way it was'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const RadioBackupsScreen()),
+              // A second phone or iPad at the base (test mesh requirements
+              // §4): answers the walker's pings with how the base heard them.
+              PanelRow(
+                key: const ValueKey('settings-base-logger'),
+                icon: Icons.podcasts,
+                title: 'Be the base logger',
+                subtitle: loggerOn
+                    ? 'On: this device answers pings at the base'
+                    : 'On a second device at the base, so every ping shows '
+                        'both directions',
+                value: loggerOn ? 'ON' : 'OFF',
+                valueColor: loggerOn ? c.accentInk : c.muted,
+                onTap: () => BaseLoggerScreen.open(context),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.device_hub_outlined),
-              title: const Text('Heard nodes'),
-              subtitle:
-                  const Text('Nodes the app has heard; give one a nickname'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const NodeListScreen()),
+              PanelRow(
+                key: const ValueKey('settings-radio-backups'),
+                icon: Icons.history,
+                title: 'Node backups',
+                subtitle: 'Saved before Node Setup changed a node; restore or '
+                    'put a node back the way it was',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RadioBackupsScreen()),
+                ),
               ),
-            ),
+              PanelRow(
+                icon: Icons.device_hub_outlined,
+                title: 'Heard nodes',
+                subtitle: 'Nodes the app has heard; give one a nickname',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NodeListScreen()),
+                ),
+              ),
+            ],
+          ),
 
-            // ─── Hardware ───
-            const _SectionHeader(title: 'Hardware'),
-            ListTile(
-              leading: const Icon(Icons.cell_tower),
-              title: const Text('Hardware profiles'),
-              subtitle: const Text(
-                'Hardware, antenna and cable per setup, with net gain',
+          // ─── Hardware ───
+          PanelSection(
+            title: 'Hardware',
+            children: [
+              PanelRow(
+                icon: Icons.cell_tower,
+                title: 'Hardware profiles',
+                subtitle: 'Node, antenna and cable per setup, with net gain',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RigProfilesScreen()),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const RigProfilesScreen()),
-              ),
-            ),
+            ],
+          ),
 
-            // ─── Display ───
-            const _SectionHeader(title: 'Display'),
-
-            SwitchListTile(
-              title: const Text('Keep screen on'),
-              subtitle: const Text(
-                'On while a session records; this keeps it on all the time.',
-              ),
-              value: _keepScreenOn,
-              onChanged: (value) async {
-                setState(() => _keepScreenOn = value);
-                await ref.read(screenWakeProvider).setAlwaysOn(value);
-              },
-            ),
-
-            _ControlTile(
-              title: 'Signal direction',
-              subtitle: Text(_directionLabel(_signalDirection)),
-              control: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'rx', label: Text('Rx')),
-                  ButtonSegment(value: 'tx', label: Text('Tx')),
-                  ButtonSegment(value: 'both', label: Text('Both')),
-                ],
-                selected: {_signalDirection},
-                onSelectionChanged: (selected) async {
-                  setState(() => _signalDirection = selected.first);
-                  await _prefs.setString(
-                      AppConstants.prefSignalDirection, selected.first);
+          // ─── Display ───
+          PanelSection(
+            title: 'Display',
+            children: [
+              PanelSwitchRow(
+                title: 'Keep screen on',
+                subtitle:
+                    'On while a session records; this keeps it on all the time.',
+                value: _keepScreenOn,
+                onChanged: (value) async {
+                  setState(() => _keepScreenOn = value);
+                  await ref.read(screenWakeProvider).setAlwaysOn(value);
                 },
               ),
-            ),
-
-            _ControlTile(
-              title: 'Color metric',
-              subtitle: Text(_colorMetric == 'snr'
-                  ? "Margin: dB above the range setting's decode limit. "
-                      "Strong readings use RSSI above the radio's "
-                      'sensitivity, because SNR stops rising close to the base '
-                      'node. Strong 20+, Good 10 to 20, Weak 0 to 10, Below limit '
-                      'under 0.'
-                  : 'RSSI (dBm). Flattens at the noise floor (about -105 dBm) '
-                      'near the edge of range, where SNR still shows a '
-                      'difference.'),
-              control: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'snr', label: Text('SNR')),
-                  ButtonSegment(value: 'rssi', label: Text('RSSI')),
-                ],
-                selected: {_colorMetric},
-                onSelectionChanged: (selected) async {
-                  setState(() => _colorMetric = selected.first);
-                  await _prefs.setString(
-                      AppConstants.prefColorMetric, selected.first);
+              PanelControlRow(
+                title: 'Signal direction',
+                value: _signalDirection.toUpperCase(),
+                subtitle: _directionLabel(_signalDirection),
+                control: PanelSelector<String>(
+                  values: const ['rx', 'tx', 'both'],
+                  selected: _signalDirection,
+                  label: (v) => switch (v) {
+                    'rx' => 'Rx',
+                    'tx' => 'Tx',
+                    _ => 'Both',
+                  },
+                  onChanged: (v) async {
+                    setState(() => _signalDirection = v);
+                    await _prefs.setString(AppConstants.prefSignalDirection, v);
+                  },
+                ),
+              ),
+              PanelControlRow(
+                title: 'Color metric',
+                value: _colorMetric == 'snr' ? 'MARGIN' : 'RSSI',
+                subtitle: _colorMetric == 'snr'
+                    ? 'dB above the range setting\'s decode limit (RSSI '
+                        'above sensitivity near the base, where SNR stops '
+                        'rising). Strong 20+, Good 10 to 20, Weak 0 to 10, '
+                        'Below limit under 0.'
+                    : 'RSSI in dBm. Flattens near the noise floor (about '
+                        '-105 dBm) at the edge of range, where SNR still '
+                        'shows a difference.',
+                control: PanelSelector<String>(
+                  values: const ['snr', 'rssi'],
+                  selected: _colorMetric,
+                  label: (v) => v == 'snr' ? 'SNR' : 'RSSI',
+                  onChanged: (v) async {
+                    setState(() => _colorMetric = v);
+                    await _prefs.setString(AppConstants.prefColorMetric, v);
+                  },
+                ),
+              ),
+              PanelSwitchRow(
+                title: 'Show color key on the Live map',
+                subtitle: 'Strong, Good, Weak and Below limit swatches, so '
+                    'the dots read without telling colors apart.',
+                value: _showLegend,
+                onChanged: (value) async {
+                  setState(() => _showLegend = value);
+                  await _prefs.setBool(
+                      AppConstants.prefShowSignalLegend, value);
+                  ref.read(showSignalLegendProvider.notifier).state = value;
                 },
               ),
-            ),
-
-            SwitchListTile(
-              title: const Text('Show color key on the Live map'),
-              subtitle: const Text(
-                  'Strong, Good, Weak and Below limit swatches in the corner, '
-                  'so the dots read without telling colors apart. On by default.'),
-              value: _showLegend,
-              onChanged: (value) async {
-                setState(() => _showLegend = value);
-                await _prefs.setBool(AppConstants.prefShowSignalLegend, value);
-                ref.read(showSignalLegendProvider.notifier).state = value;
-              },
-            ),
-
-            _ControlTile(
-              title: 'Units',
-              subtitle: Text(_unitsSubtitle()),
-              control: SegmentedButton<DistanceUnits>(
-                key: const ValueKey('settings-units'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final u in DistanceUnits.values)
-                    ButtonSegment(value: u, label: Text(u.label)),
-                ],
-                selected: {ref.watch(distanceUnitsProvider)},
-                onSelectionChanged: (selected) => ref
-                    .read(distanceUnitsProvider.notifier)
-                    .set(selected.first),
+              PanelSwitchRow(
+                key: const ValueKey('settings-signal-colours-cvd'),
+                title: 'Color-blind safe colors',
+                subtitle: 'Signal colors run from blue (strong) to orange '
+                    '(below limit) instead of green to red, so they read '
+                    'with red-green color blindness.',
+                value: ref.watch(signalColoursCvdProvider),
+                onChanged: (on) =>
+                    ref.read(signalColoursCvdProvider.notifier).set(on),
               ),
-            ),
-
-            _ControlTile(
-              title: 'Appearance',
-              subtitle: const Text(
-                'Bright for sunlight (lighter terrain shading), Night dims the '
-                'map. Automatic follows the phone. Also in the map\'s layers '
-                'button.',
+              PanelControlRow(
+                title: 'Units',
+                value: ref.watch(useMilesProvider) ? 'MI · FT' : 'KM · M',
+                subtitle: _unitsSubtitle(),
+                control: PanelSelector<DistanceUnits>(
+                  key: const ValueKey('settings-units'),
+                  values: DistanceUnits.values,
+                  selected: ref.watch(distanceUnitsProvider),
+                  label: (u) => u.label,
+                  onChanged: (u) =>
+                      ref.read(distanceUnitsProvider.notifier).set(u),
+                ),
               ),
-              control: SegmentedButton<Appearance>(
-                key: const ValueKey('settings-appearance'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final a in Appearance.values)
-                    ButtonSegment(value: a, label: Text(a.label)),
-                ],
-                selected: {ref.watch(appearanceProvider)},
-                onSelectionChanged: (selected) =>
-                    ref.read(appearanceProvider.notifier).set(selected.first),
+              PanelControlRow(
+                title: 'Appearance',
+                value: ref.watch(appearanceProvider).label.toUpperCase(),
+                subtitle: 'Bright for sunlight, Night dims the map, '
+                    'Automatic follows the phone. Also in the map\'s layers '
+                    'button.',
+                control: PanelSelector<Appearance>(
+                  key: const ValueKey('settings-appearance'),
+                  values: Appearance.values,
+                  selected: ref.watch(appearanceProvider),
+                  label: (a) => a.label,
+                  onChanged: (a) =>
+                      ref.read(appearanceProvider.notifier).set(a),
+                ),
               ),
-            ),
+            ],
+          ),
 
-            // ─── Terrain ───
-            const _SectionHeader(title: 'Terrain'),
-            _heightTile(
-              title: 'Base antenna height',
-              value: _terrain.baseHeightM,
-              onChanged: (v) {
-                setState(() => _terrain = TerrainSettings(
-                    baseHeightM: v, mobileHeightM: _terrain.mobileHeightM));
-                TerrainSettings.saveBaseHeight(_prefs, v);
-              },
-            ),
-            _heightTile(
-              title: 'Mobile antenna height',
-              value: _terrain.mobileHeightM,
-              onChanged: (v) {
-                setState(() => _terrain = TerrainSettings(
-                    baseHeightM: _terrain.baseHeightM, mobileHeightM: v));
-                TerrainSettings.saveMobileHeight(_prefs, v);
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'Elevation lookups are switched in Privacy. Meters above ground. Used by the line-of-sight profile (long-'
-                'press a coverage map) and the terrain-aware estimate. '
-                'Frequency: ${terrainFrequency.round()} MHz '
-                '(from the radio\'s region).',
-                style: Theme.of(context).textTheme.bodySmall,
+          // ─── Terrain ───
+          PanelSection(
+            title: 'Terrain',
+            right: '${terrainFrequency.round()} MHz',
+            children: [
+              _heightTile(
+                title: 'Base antenna height',
+                value: _terrain.baseHeightM,
+                onChanged: (v) {
+                  setState(() => _terrain = TerrainSettings(
+                      baseHeightM: v, mobileHeightM: _terrain.mobileHeightM));
+                  TerrainSettings.saveBaseHeight(_prefs, v);
+                },
               ),
-            ),
-
-            // ─── Active Probing ───
-            const _SectionHeader(title: 'Active probing'),
-
-            _ControlTile(
-              title: '${probeNoun(protocol, capital: true)} interval',
-              subtitle: Text(
-                '${AppConstants.formatSeconds(shownPingSec)}'
-                '${shownPingSec == recommendedPing ? ' (recommended for $presetName)' : ''}'
-                '${belowMin ? ' (the shortest for $presetName)' : ''}'
-                '${fasterThanRecommended ? ' · faster than the recommended '
-                    '${AppConstants.formatSeconds(recommendedPing)}, '
-                    '≈${(AirtimeModel.exchangeDutyFor(preset, shownPingSec, protocol: protocol, relaysAllowed: relaysAllowed) * 100).toStringAsFixed(0)}% '
-                    'of the channel' : ''}',
-                style: fasterThanRecommended
-                    ? TextStyle(color: context.status.warning)
-                    : null,
+              _heightTile(
+                title: 'Mobile antenna height',
+                value: _terrain.mobileHeightM,
+                onChanged: (v) {
+                  setState(() => _terrain = TerrainSettings(
+                      baseHeightM: _terrain.baseHeightM, mobileHeightM: v));
+                  TerrainSettings.saveMobileHeight(_prefs, v);
+                },
               ),
-              control: SizedBox(
-                width: double.infinity,
-                child: Slider(
+              Gutter(
+                vertical: 8,
+                PanelNote(
+                  text: 'Meters above ground, for the line-of-sight profile '
+                      '(long-press a coverage map) and the terrain-aware '
+                      'estimate. Frequency ${terrainFrequency.round()} MHz '
+                      'from the radio\'s region. Elevation lookups are '
+                      'switched in Privacy.',
+                ),
+              ),
+            ],
+          ),
+
+          // ─── Active Probing ───
+          PanelSection(
+            title: 'Active probing',
+            right: presetName,
+            children: [
+              PanelControlRow(
+                title: '${probeNoun(protocol, capital: true)} interval',
+                value: AppConstants.formatSeconds(shownPingSec),
+                subtitle: intervalNote.isEmpty ? null : intervalNote,
+                control: PanelSlider(
                   value: shownPingSec.toDouble(),
                   min: minPing.toDouble(),
                   max: maxPing.toDouble(),
@@ -386,41 +386,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                 ),
               ),
-            ),
-            if (_pingIntervalSec != null && shownPingSec != recommendedPing)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: TextButton(
-                    key: const ValueKey('ping-interval-recommended'),
-                    onPressed: () async {
-                      setState(() => _pingIntervalSec = null);
-                      await _prefs.remove(AppConstants.prefPingIntervalSec);
-                    },
-                    child: Text('Use the recommended '
-                        '${AppConstants.formatSeconds(recommendedPing)}'),
+              if (_pingIntervalSec != null && shownPingSec != recommendedPing)
+                Gutter(
+                  vertical: 4,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: PanelButton(
+                      key: const ValueKey('ping-interval-recommended'),
+                      label: 'Use the recommended '
+                          '${AppConstants.formatSeconds(recommendedPing)}',
+                      onPressed: () async {
+                        setState(() => _pingIntervalSec = null);
+                        await _prefs.remove(AppConstants.prefPingIntervalSec);
+                      },
+                    ),
                   ),
                 ),
+              Gutter(
+                vertical: 6,
+                AirtimeExplainer.forRadio(preset, protocol: protocol),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: AirtimeExplainer.forRadio(preset, protocol: protocol),
-            ),
+            ],
+          ),
 
-            // ─── Notifications ───
-            const _SectionHeader(title: 'Notifications'),
-
-            _ControlTile(
-              title: 'Out-of-range alert',
-              subtitle: Text(
-                'Alert after ${AppConstants.formatSeconds(_outOfRangeTimeoutSec)} '
-                'without hearing the base'
-                '${minWindowSec > _outOfRangeTimeoutSec ? '. At your ${probeNoun(protocol)} interval the app waits at least ${AppConstants.formatSeconds(minWindowSec)}, so three ${probeNoun(protocol, plural: true)} in a row go unanswered first.' : '.'}',
-              ),
-              control: SizedBox(
-                width: double.infinity,
-                child: Slider(
+          // ─── Notifications ───
+          PanelSection(
+            title: 'Notifications',
+            children: [
+              PanelControlRow(
+                title: 'Out-of-range alert',
+                value: AppConstants.formatSeconds(_outOfRangeTimeoutSec),
+                subtitle: 'Alert after '
+                    '${AppConstants.formatSeconds(_outOfRangeTimeoutSec)} '
+                    'without hearing the base'
+                    '${minWindowSec > _outOfRangeTimeoutSec ? '. At your ${probeNoun(protocol)} interval the app waits at least ${AppConstants.formatSeconds(minWindowSec)}, so three ${probeNoun(protocol, plural: true)} in a row go unanswered first.' : '.'}',
+                control: PanelSlider(
                   value: _outOfRangeTimeoutSec.toDouble(),
                   min: 30,
                   max: 900,
@@ -433,152 +433,168 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                 ),
               ),
-            ),
+            ],
+          ),
 
-            // ─── Data ───
-            const _SectionHeader(title: 'Data'),
-            ListTile(
-              leading: const Icon(Icons.ios_share),
-              title: const Text('Export all data'),
-              subtitle: const Text(
-                  'Every map and session as CSV and GeoJSON in one zip.'),
-              onTap: () => showExportAllDialog(context, ref),
-            ),
-            ListTile(
-              key: const ValueKey('settings-base-logs'),
-              leading: const Icon(Icons.cell_tower),
-              title: const Text('Base logs'),
-              subtitle: const Text('Share a base log, or import one from '
-                  'the device at the base to see what the base heard.'),
-              onTap: () => BaseLogsScreen.open(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.device_hub_outlined),
-              title: const Text('Clear nodes list'),
-              subtitle: Text(
-                  'Make your node forget the other nodes it has heard. Your '
-                  '${ref.watch(radioRolesProvider).relays.isEmpty ? 'base is' : 'base and relay nodes are'} '
-                  'kept.'),
-              onTap: () => _erase(
-                title: 'Clear nodes list?',
-                body:
-                    'Your connected node forgets every other node it has heard '
-                    'except your base${ref.read(radioRolesProvider).relays.isEmpty ? '' : ' and relay nodes'}, then restarts (about 10 seconds; the '
-                    'app reconnects by itself). The app also removes nodes no '
-                    'saved map uses. Nodes you hear again will reappear.',
-                action: 'Clear',
-                run: (s) async {
-                  final (:radioForgot, :baseKept, :removed, :kept) =
-                      await s.clearNodes();
-                  String nodes(int n) => '$n node${n == 1 ? '' : 's'}';
-                  return [
-                    if (radioForgot == null)
-                      'No node connected over Bluetooth, so its list wasn\'t '
-                          'cleared.'
-                    else
-                      'Your node forgot ${nodes(radioForgot)} and is '
-                          'restarting${!baseKept ? '' : ref.read(radioRolesProvider).relays.isEmpty ? '; your base was kept' : '; your base and relay nodes were kept'}.',
-                    if (removed > 0) 'Removed ${nodes(removed)} from the app.',
-                    if (kept > 0)
-                      '${nodes(kept)} kept in the app for your saved maps.',
-                  ].join(' ');
-                },
+          // ─── Data ───
+          PanelSection(
+            title: 'Data',
+            children: [
+              PanelRow(
+                icon: Icons.ios_share,
+                title: 'Export all data',
+                subtitle: 'Every map and session as CSV and GeoJSON in one '
+                    'zip.',
+                chevron: false,
+                onTap: () => showExportAllDialog(context, ref),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.layers_clear_outlined),
-              title: const Text('Delete all sessions and maps'),
-              subtitle: const Text(
-                  'Every coverage map, session, packet and ping result.'),
-              onTap: () => _erase(
-                title: 'Delete all sessions and maps?',
-                body: 'Permanently deletes every coverage map and session with '
-                    'all their packets, pings and saved comparisons. Export '
-                    'anything you want to keep as CSV first. This can\'t be '
-                    'undone.',
-                action: 'Delete',
-                run: (s) async {
-                  await s.deleteSessionsAndMaps();
-                  return 'All sessions and maps deleted';
-                },
+              PanelRow(
+                key: const ValueKey('settings-base-logs'),
+                icon: Icons.cell_tower,
+                title: 'Base logs',
+                subtitle: 'Share a base log, or import one from the device '
+                    'at the base to see what the base heard.',
+                chevron: false,
+                onTap: () => BaseLogsScreen.open(context),
               ),
-            ),
-            // The demo shares files and settings with the app outside it
-            // (node backups, exports, preferences): erasing from the demo
-            // would delete the real ones.
-            ListTile(
-              key: const ValueKey('erase-all-data'),
-              enabled: !DemoMode.enabled,
-              leading: Icon(Icons.delete_forever_outlined,
-                  color: DemoMode.enabled
-                      ? null
-                      : Theme.of(context).colorScheme.error),
-              title: Text('Erase all app data',
-                  style: DemoMode.enabled
-                      ? null
-                      : TextStyle(color: Theme.of(context).colorScheme.error)),
-              subtitle: Text(DemoMode.enabled
-                  ? 'Not available in the demo: it would also erase your own '
-                      'node backups and settings.'
-                  : 'Maps, sessions, nodes, hardware profiles, node backups, exports, '
-                      'the diagnostics log, saved base locations, cached terrain '
-                      'and settings.'),
-              onTap: () => _erase(
-                title: 'Erase all app data?',
-                body: 'Permanently deletes everything this app has stored on '
-                    'this phone: maps, sessions, nodes, hardware profiles, exported '
-                    'files, the diagnostics log, the base locations saved in '
-                    'Node Setup, cached terrain and settings. That includes '
-                    'the node backups, so you won\'t be able to restore your '
-                    'nodes\' original settings from this app afterwards.\n\n'
-                    'Kept: the MeshTest channel key and which node is the base '
-                    'and which the mobile (your nodes stay paired with the '
-                    'app), and your Pro purchase. Nothing on the nodes is '
-                    'changed. This can\'t be undone.',
-                action: 'Erase',
-                run: (s) async {
-                  await s.eraseEverything();
-                  // "Keep screen on" is reset (a recording session still
-                  // keeps the screen on).
-                  await ref.read(screenWakeProvider).refresh();
-                  ref.invalidate(privacyProvider);
-                  if (mounted) setState(_loadPrefs);
-                  return 'All app data erased';
-                },
+              PanelRow(
+                icon: Icons.device_hub_outlined,
+                title: 'Clear nodes list',
+                subtitle: 'Make your node forget the other nodes it has '
+                    'heard. Your '
+                    '${relaysEmpty ? 'base is' : 'base and relay nodes are'} '
+                    'kept.',
+                chevron: false,
+                onTap: () => _erase(
+                  title: 'Clear nodes list?',
+                  body:
+                      'Your connected node forgets every other node it has heard '
+                      'except your base${ref.read(radioRolesProvider).relays.isEmpty ? '' : ' and relay nodes'}, then restarts (about 10 seconds; the '
+                      'app reconnects by itself). The app also removes nodes no '
+                      'saved map uses. Nodes you hear again will reappear.',
+                  action: 'Clear',
+                  run: (s) async {
+                    final (:radioForgot, :baseKept, :removed, :kept) =
+                        await s.clearNodes();
+                    String nodes(int n) => '$n node${n == 1 ? '' : 's'}';
+                    return [
+                      if (radioForgot == null)
+                        'No node connected over Bluetooth, so its list wasn\'t '
+                            'cleared.'
+                      else
+                        'Your node forgot ${nodes(radioForgot)} and is '
+                            'restarting${!baseKept ? '' : ref.read(radioRolesProvider).relays.isEmpty ? '; your base was kept' : '; your base and relay nodes were kept'}.',
+                      if (removed > 0)
+                        'Removed ${nodes(removed)} from the app.',
+                      if (kept > 0)
+                        '${nodes(kept)} kept in the app for your saved maps.',
+                    ].join(' ');
+                  },
+                ),
               ),
-            ),
+              PanelRow(
+                icon: Icons.layers_clear_outlined,
+                title: 'Delete all sessions and maps',
+                subtitle:
+                    'Every coverage map, session, packet and ping result.',
+                chevron: false,
+                danger: true,
+                onTap: () => _erase(
+                  title: 'Delete all sessions and maps?',
+                  body:
+                      'Permanently deletes every coverage map and session with '
+                      'all their packets, pings and saved comparisons. Export '
+                      'anything you want to keep as CSV first. This can\'t be '
+                      'undone.',
+                  action: 'Delete',
+                  run: (s) async {
+                    await s.deleteSessionsAndMaps();
+                    return 'All sessions and maps deleted';
+                  },
+                ),
+              ),
+              // The demo shares files and settings with the app outside it
+              // (node backups, exports, preferences): erasing from the demo
+              // would delete the real ones.
+              PanelRow(
+                key: const ValueKey('erase-all-data'),
+                enabled: !DemoMode.enabled,
+                icon: Icons.delete_forever_outlined,
+                title: 'Erase all app data',
+                danger: true,
+                chevron: false,
+                subtitle: DemoMode.enabled
+                    ? 'Not available in the demo: it would also erase your own '
+                        'node backups and settings.'
+                    : 'Maps, sessions, nodes, hardware profiles, node backups, '
+                        'exports, the diagnostics log, saved base locations, '
+                        'cached terrain and settings.',
+                onTap: () => _erase(
+                  title: 'Erase all app data?',
+                  body: 'Permanently deletes everything this app has stored on '
+                      'this phone: maps, sessions, nodes, hardware profiles, exported '
+                      'files, the diagnostics log, the base locations saved in '
+                      'Node Setup, cached terrain and settings. That includes '
+                      'the node backups, so you won\'t be able to restore your '
+                      'nodes\' original settings from this app afterwards.\n\n'
+                      'Kept: the MeshTest channel key and which node is the base '
+                      'and which the mobile (your nodes stay paired with the '
+                      'app), and your Pro purchase. Nothing on the nodes is '
+                      'changed. This can\'t be undone.',
+                  action: 'Erase',
+                  run: (s) async {
+                    await s.eraseEverything();
+                    // "Keep screen on" is reset (a recording session still
+                    // keeps the screen on).
+                    await ref.read(screenWakeProvider).refresh();
+                    ref.invalidate(privacyProvider);
+                    if (mounted) setState(_loadPrefs);
+                    return 'All app data erased';
+                  },
+                ),
+              ),
+            ],
+          ),
 
-            // ─── Privacy ───
-            const _SectionHeader(title: 'Privacy'),
-            ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined),
-              title: const Text('Privacy'),
-              subtitle: Text(
-                'Map tiles ${privacy.mapTiles ? 'on' : 'off'} · '
-                'Ground height ${privacy.terrain ? 'on' : 'off'} · '
-                'AI analysis ${privacy.aiConsent ? 'on' : 'off'}',
+          // ─── Privacy ───
+          PanelSection(
+            title: 'Privacy',
+            children: [
+              PanelRow(
+                icon: Icons.privacy_tip_outlined,
+                title: 'Privacy',
+                subtitleWidget: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(spacing: 14, runSpacing: 6, children: [
+                    Lamp(label: 'Map tiles', on: privacy.mapTiles),
+                    Lamp(label: 'Ground height', on: privacy.terrain),
+                    Lamp(label: 'AI analysis', on: privacy.aiConsent),
+                  ]),
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PrivacyScreen()),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const PrivacyScreen()),
-              ),
-            ),
+            ],
+          ),
 
-            // ─── About ───
-            const _SectionHeader(title: 'About'),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('About ${AppInfo.displayName}'),
-              subtitle: const Text('Version, source code, licenses'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AboutScreen()),
+          // ─── About ───
+          PanelSection(
+            title: 'About',
+            children: [
+              PanelRow(
+                icon: Icons.info_outline,
+                title: 'About ${AppInfo.displayName}',
+                subtitle: 'Version, source code, licenses',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AboutScreen()),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -634,12 +650,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required ValueChanged<double> onChanged,
   }) {
     const steps = 99; // 0.5 m steps over 0.5-50 m
-    return _ControlTile(
+    return PanelControlRow(
       title: title,
-      subtitle: Text('${value.toStringAsFixed(1)} m above ground'),
+      value: '${value.toStringAsFixed(1)} m',
       control: SizedBox(
         width: double.infinity,
-        child: Slider(
+        child: PanelSlider(
           value: value.clamp(
               TerrainSettings.minHeightM, TerrainSettings.maxHeightM),
           min: TerrainSettings.minHeightM,
@@ -663,50 +679,5 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       default:
         return dir;
     }
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-
-  const _SectionHeader({required this.title});
-
-  @override
-  Widget build(BuildContext context) => SectionLabel(title);
-}
-
-/// A setting with its control under the text (not squeezed into a
-/// trailing slot), so long titles wrap and large Dynamic Type sizes fit.
-class _ControlTile extends StatelessWidget {
-  final String title;
-  final Widget subtitle;
-  final Widget control;
-
-  const _ControlTile({
-    required this.title,
-    required this.subtitle,
-    required this.control,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: theme.textTheme.bodyLarge),
-          const SizedBox(height: 2),
-          DefaultTextStyle.merge(
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            child: subtitle,
-          ),
-          const SizedBox(height: 4),
-          control,
-        ],
-      ),
-    );
   }
 }

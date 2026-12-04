@@ -14,6 +14,8 @@ import '../../services/rig_comparison.dart';
 import '../screens/pro_paywall_screen.dart';
 import '../screens/rig_comparison_screen.dart';
 import '../protocol_text.dart';
+import '../panel/panel.dart';
+import '../panel_screens/coverage/coverage_panel_parts.dart';
 
 String _sessionTitle(Session s) {
   if (s.name.isNotEmpty) return s.name;
@@ -55,7 +57,8 @@ class _ComparisonActionsState extends ConsumerState<ComparisonActions> {
           feature: ProFeature.rigComparison,
           onUnlocked: () => _openPicker(context),
           builder: (context, unlocked, activate) => IconButton(
-            tooltip: unlocked || DemoMode.unlocksPro ? 'Compare' : 'Compare (Pro)',
+            tooltip:
+                unlocked || DemoMode.unlocksPro ? 'Compare' : 'Compare (Pro)',
             icon: const Icon(Icons.compare),
             // Demo mode behaves as Pro.
             onPressed:
@@ -176,8 +179,13 @@ class _RigComparisonPickerScreenState
         appBar: AppBar(title: const Text('Compare sessions')),
         body: const Padding(
           padding: EdgeInsets.all(24),
-          child: Text(compareNeedsTwoSessions,
-              key: ValueKey('compare-picker-empty')),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: PanelNote(
+                key: ValueKey('compare-picker-empty'),
+                title: 'Nothing to compare yet',
+                text: compareNeedsTwoSessions),
+          ),
         ),
       );
     }
@@ -201,42 +209,65 @@ class _RigComparisonPickerScreenState
       appBar: AppBar(title: const Text('Compare sessions')),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text(
-              'Put the sessions to compare on side A and side B. Several '
-              'sessions on one side are pooled. Best when the same route '
-              'was walked with different hardware.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
           Expanded(
             child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               children: [
+                Text(
+                  'Put each session on side A or side B. Sessions on one '
+                  'side are pooled. Best on the same route with different '
+                  'hardware.',
+                  style: PanelText.body(context),
+                ),
+                const SizedBox(height: 14),
+                Silkscreen('Sessions · ${sessions.length}'),
                 for (final s in sessions)
-                  ListTile(
-                    title: Text(_sessionTitle(s)),
-                    subtitle: Text([
-                      if (s.loraPreset.isNotEmpty)
-                        anyPresetDisplayName(s.loraPreset),
-                      'Mobile: ${groupRig([s], mobile: true).label}',
-                      'Base: ${groupRig([s], mobile: false).label}',
-                    ].join(' · ')),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('A'),
-                          selected: _a.contains(s.id),
-                          onSelected: (_) => toggle(_a, _b, s.id),
-                        ),
-                        const SizedBox(width: 6),
-                        ChoiceChip(
-                          label: const Text('B'),
-                          selected: _b.contains(s.id),
-                          onSelected: (_) => toggle(_b, _a, s.id),
-                        ),
-                      ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: PanelRowFrame(
+                      highlight: _a.contains(s.id) || _b.contains(s.id),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(_sessionTitle(s),
+                                    style: PanelText.legend(context, size: 14)),
+                                const SizedBox(height: 3),
+                                Text(
+                                  [
+                                    if (s.loraPreset.isNotEmpty)
+                                      anyPresetDisplayName(s.loraPreset),
+                                    'Mobile: ${groupRig([
+                                          s
+                                        ], mobile: true).label}',
+                                    'Base: ${groupRig([
+                                          s
+                                        ], mobile: false).label}',
+                                  ].join(' · '),
+                                  style: PanelText.body(context,
+                                          color: PanelColors.of(context).muted)
+                                      .copyWith(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          LedKey(
+                            label: 'A',
+                            selected: _a.contains(s.id),
+                            onPressed: () => toggle(_a, _b, s.id),
+                          ),
+                          const SizedBox(width: 6),
+                          LedKey(
+                            label: 'B',
+                            selected: _b.contains(s.id),
+                            onPressed: () => toggle(_b, _a, s.id),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
@@ -247,26 +278,29 @@ class _RigComparisonPickerScreenState
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text('Pick at least one session for A and one for B.',
                   key: const ValueKey('compare-picker-hint'),
-                  style: Theme.of(context).textTheme.bodySmall),
+                  style: PanelText.body(context,
+                      color: PanelColors.of(context).muted)),
             ),
           if (check?.refusal != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(check!.refusal!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child:
+                  PanelNote(kind: PanelNoteKind.warning, text: check!.refusal!),
             ),
           if (check?.warning != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(check!.warning!,
-                  style: Theme.of(context).textTheme.bodySmall),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child:
+                  PanelNote(kind: PanelNoteKind.caution, text: check!.warning!),
             ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SizedBox(
                 width: double.infinity,
-                child: FilledButton(
+                child: RecKey(
+                  label: 'Compare',
+                  kind: RecKeyKind.neutral,
                   onPressed: check != null && check.ok
                       ? () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -278,7 +312,6 @@ class _RigComparisonPickerScreenState
                             ),
                           )
                       : null,
-                  child: const Text('Compare'),
                 ),
               ),
             ),

@@ -26,7 +26,8 @@ import '../../../services/pro_entitlement.dart';
 import '../../screens/pro_paywall_screen.dart';
 import '../field_report/report_style.dart';
 import '../field_report/report_theme.dart';
-import '../pro_tag.dart';
+import '../../panel/panel.dart';
+import '../../panel_screens/survey-map/survey_panel_parts.dart';
 import 'themes/basic_network_card.dart';
 import 'themes/bridge_network_card.dart';
 import 'themes/mission_network_card.dart';
@@ -141,6 +142,7 @@ Future<void> showNetworkShareCard(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
+    backgroundColor: PanelColors.of(context).face,
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
       child: NetworkShareSheet(
@@ -240,7 +242,7 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
     final isPro = ref.watch(isProProvider).value ??
         ref.read(proEntitlementProvider).isPro;
     final data = widget.data;
@@ -251,12 +253,13 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Nothing recorded to make a report from.',
-                  textAlign: TextAlign.center),
+              Text('Nothing recorded to make a report from.',
+                  textAlign: TextAlign.center,
+                  style: PanelText.body(context).copyWith(fontSize: 15)),
               const SizedBox(height: 12),
-              TextButton(
+              PanelButton(
+                label: 'Close',
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
               ),
             ],
           ),
@@ -271,25 +274,27 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
             data.strongestLine(showName: false) ||
         data.bestConnectedLine(showName: true) !=
             data.bestConnectedLine(showName: false);
+    final shareLocked = _theme.isPro && !isPro;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+          padding: const EdgeInsets.fromLTRB(panelGutter, 0, 8, 4),
           child: Row(children: [
             Expanded(
-              child:
-                  Text('Share drive report', style: theme.textTheme.titleLarge),
+              child: Text('Share drive report'.toUpperCase(),
+                  style: PanelText.legend(context, size: 17)
+                      .copyWith(letterSpacing: 2)),
             ),
             IconButton(
               tooltip: 'Close',
-              icon: const Icon(Icons.close),
+              icon: Icon(Icons.close, color: c.legend),
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ]),
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: const EdgeInsets.fromLTRB(panelGutter, 4, panelGutter, 16),
             children: [
               LayoutBuilder(builder: (context, box) {
                 const maxH = 400.0;
@@ -319,94 +324,87 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
                   ),
                 );
               }),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
+              const Silkscreen('Title'),
+              const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('network-card-title'),
                 controller: _title,
                 maxLength: 60,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Report title',
-                  helperText: 'Only on the report; the map keeps its own name.',
+                style: PanelText.body(context, color: c.legend)
+                    .copyWith(fontSize: 16),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: c.keyFace,
+                  helperText: 'Only on the report; the map keeps its name.',
+                  helperStyle: PanelText.body(context, color: c.silkscreen)
+                      .copyWith(fontSize: 12),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(5),
+                    borderSide: BorderSide(color: c.keyEdge, width: 1.5),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(5),
+                    borderSide: BorderSide(color: c.accent, width: 2),
+                  ),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 12),
-              Text('Style', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              Wrap(
+              const SizedBox(height: 14),
+              const Silkscreen('Style'),
+              const SizedBox(height: 10),
+              PanelChoiceKeys<ReportTheme>(
                 key: const ValueKey('network-card-style'),
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final t in ReportTheme.values)
-                    ChoiceChip(
-                      key: ValueKey('network-card-style-${t.name}'),
-                      selected: _theme == t,
-                      showCheckmark: false,
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(t.label),
-                          if (t.isPro && !isPro) ...[
-                            const SizedBox(width: 6),
-                            const ProTag(),
-                          ],
-                        ],
-                      ),
-                      onSelected: (_) {
-                        setState(() => _theme = t);
-                        ref
-                            .read(sharedPreferencesProvider)
-                            .setString(networkReportThemePref, t.name);
-                      },
-                    ),
-                ],
+                values: ReportTheme.values,
+                selected: _theme,
+                label: (t) => t.label,
+                keyOf: (t) => ValueKey('network-card-style-${t.name}'),
+                tagOf: (t) => t.isPro && !isPro ? 'Pro' : null,
+                onSelected: (t) {
+                  setState(() => _theme = t);
+                  ref
+                      .read(sharedPreferencesProvider)
+                      .setString(networkReportThemePref, t.name);
+                },
               ),
-              const SizedBox(height: 12),
-              Text('Format', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              SegmentedButton<ReportFormat>(
+              const SizedBox(height: 18),
+              const Silkscreen('Format'),
+              const SizedBox(height: 10),
+              PanelChoiceKeys<ReportFormat>(
                 key: const ValueKey('network-card-format'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final f in ReportFormat.values)
-                    ButtonSegment(value: f, label: Text(f.label)),
-                ],
-                selected: {_format},
-                onSelectionChanged: (s) => setState(() => _format = s.first),
+                values: ReportFormat.values,
+                selected: _format,
+                label: (f) => f.label,
+                onSelected: (f) => setState(() => _format = f),
               ),
-              const SizedBox(height: 12),
-              SwitchListTile(
+              const SizedBox(height: 18),
+              const Silkscreen('Privacy'),
+              const SizedBox(height: 4),
+              PanelSwitchRow(
                 key: const ValueKey('network-card-hide-ends'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Hide start and end'),
-                subtitle: const Text(
-                    'Leaves the first and last 500 m (about a third of a '
-                    'mile) of each drive out of the picture. The route is '
-                    'also turned and drawn without streets, so it can\'t be '
-                    'laid over a map. The image carries no location.'),
+                title: 'Hide start and end',
+                subtitle: 'Leaves out the first and last 500 m of each '
+                    'drive. No streets, no location in the image.',
                 value: _hideEnds,
                 onChanged: (v) => setState(() => _hideEnds = v),
               ),
-              SwitchListTile(
+              const PanelRule(),
+              PanelSwitchRow(
                 key: const ValueKey('network-card-names'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Show node names'),
-                subtitle: Text(hasName
-                    ? 'Puts the names of the strongest and the '
-                        'best-connected node on the report. They are other '
-                        "people's nodes: off unless you turn it on, every "
-                        'time.'
-                    : 'These nodes have no name to show.'),
+                title: 'Show node names',
+                subtitle: hasName
+                    ? "Other people's nodes: off each time you open this."
+                    : 'These nodes have no name to show.',
                 value: _showNames && hasName,
                 onChanged:
                     hasName ? (v) => setState(() => _showNames = v) : null,
               ),
-              Text(
-                'Node positions are never on the report. Your map and exports '
-                "don't change.",
-                style: theme.textTheme.bodySmall,
+              const SizedBox(height: 8),
+              const PanelNote(
+                text: 'Node positions are never on the report. Your map and '
+                    "exports don't change.",
               ),
             ],
           ),
@@ -414,14 +412,15 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            padding: const EdgeInsets.fromLTRB(panelGutter, 8, panelGutter, 12),
             child: SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
+              child: RecKey(
                 key: _shareKey,
+                label: 'Share',
+                legend: shareLocked ? 'Pro' : null,
+                showSymbol: false,
                 onPressed: _sharing ? null : _share,
-                icon: const Icon(Icons.ios_share),
-                label: const Text('Share'),
               ),
             ),
           ),

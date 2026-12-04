@@ -160,9 +160,14 @@ class ActiveProbeService {
     required AppDatabase db,
     required MeshRadio radio,
     required GpsService gps,
+    DateTime Function()? clock,
   })  : _db = db,
         _radio = radio,
-        _gps = gps;
+        _gps = gps,
+        _clock = clock ?? DateTime.now;
+
+  /// The phone clock for [nextPingAt] (tests inject one).
+  final DateTime Function() _clock;
 
   /// Start sending periodic pings to [baseMeshNodeId] (the mesh node
   /// number, not the local DB id).
@@ -302,17 +307,27 @@ class ActiveProbeService {
           ? intervalSec.clamp(5, AppConstants.defaultAckTimeoutSec)
           : AppConstants.defaultAckTimeoutSec;
 
+  /// When the next ping is due (phone clock), for the Live screen's
+  /// countdown; null while no probe is running. [nextPing] tells when it
+  /// changes (at every ping sent, a restart and the stop), so the
+  /// countdown starts over at once rather than on the next live tick.
+  DateTime? get nextPingAt => nextPing.value;
+  final ValueNotifier<DateTime?> nextPing = ValueNotifier(null);
+
   void _startTimer() {
     _pingTimer?.cancel();
-    _pingTimer = Timer.periodic(
-      Duration(seconds: _pingIntervalSec),
-      (_) => _sendPing(),
-    );
+    final every = Duration(seconds: _pingIntervalSec);
+    nextPing.value = _clock().add(every);
+    _pingTimer = Timer.periodic(every, (_) {
+      nextPing.value = _clock().add(every);
+      _sendPing();
+    });
   }
 
   void stop() {
     _pingTimer?.cancel();
     _pingTimer = null;
+    nextPing.value = null;
     _stateSub?.cancel();
     _stateSub = null;
     _needsKeyExchange = false;

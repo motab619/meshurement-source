@@ -36,6 +36,7 @@ part 'app_database.g.dart';
   TrackPoints,
   SessionLinkGaps,
   NodeReadings,
+  NeighborReports,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
@@ -54,7 +55,7 @@ class AppDatabase extends _$AppDatabase {
       e.direction.equals(PacketDirection.rx).not() | e.hopCount.equals(0);
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -255,7 +256,8 @@ class AppDatabase extends _$AppDatabase {
             ]) {
               await _addColumnIfMissing(m, sessions, c);
             }
-            await _addColumnIfMissing(m, packetEvents, packetEvents.radioRxTime);
+            await _addColumnIfMissing(
+                m, packetEvents, packetEvents.radioRxTime);
             // A network drive's GPS track and its Bluetooth link gaps.
             await m.createTable(trackPoints);
             await m.createTable(sessionLinkGaps);
@@ -279,10 +281,16 @@ class AppDatabase extends _$AppDatabase {
             // What heard nodes say about themselves (battery, temperature,
             // altitude, role); nothing to back-fill.
             final has = await customSelect(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
-                "AND name = 'node_readings'").get();
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                    "AND name = 'node_readings'")
+                .get();
             if (has.isEmpty) await m.createTable(nodeReadings);
             await _createReadingIndex();
+          }
+          if (from < 18) {
+            // Links heard nodes report in Meshtastic Neighbor Info packets
+            // during a Survey; nothing to back-fill.
+            await m.createTable(neighborReports);
           }
         },
       );
@@ -300,10 +308,8 @@ class AppDatabase extends _$AppDatabase {
   /// Add [column] to [table] unless a rebuild already gave it the column.
   Future<void> _addColumnIfMissing(
       Migrator m, TableInfo table, GeneratedColumn column) async {
-    final cols = await customSelect(
-            'SELECT name FROM pragma_table_info(?)',
-            variables: [Variable<String>(table.actualTableName)])
-        .get();
+    final cols = await customSelect('SELECT name FROM pragma_table_info(?)',
+        variables: [Variable<String>(table.actualTableName)]).get();
     if (cols.any((r) => r.read<String>('name') == column.name)) return;
     await m.addColumn(table, column);
   }
@@ -527,6 +533,12 @@ class AppDatabase extends _$AppDatabase {
           await (delete(sessionLinkGaps)
                 ..where((g) => g.sessionId.isIn(sessionIds)))
               .go();
+          await (delete(nodeReadings)
+                ..where((r) => r.sessionId.isIn(sessionIds)))
+              .go();
+          await (delete(neighborReports)
+                ..where((r) => r.sessionId.isIn(sessionIds)))
+              .go();
         }
         await (delete(sessions)..where((s) => s.coverageMapId.equals(id))).go();
         await (delete(coverageMaps)..where((m) => m.id.equals(id))).go();
@@ -538,6 +550,21 @@ class AppDatabase extends _$AppDatabase {
   /// leaves the plan (the step keeps its place and loses its session, as
   /// when the session is deleted), so the plan never points at another
   /// map's session.
+  /// Deletes MeshCore messages (`packet_type = 'direct'`) that were
+  /// credited to a node from their one-byte source hash alone, a guess
+  /// (2026-11-30: strangers' messages 7.6 km out showed as Relay One). New
+  /// ones are no longer stored ([packetFromRxLog]). Rows a ping correlation
+  /// points at are kept. Returns how many went.
+  Future<int> deleteHashCreditedMessages() => customUpdate(
+        "DELETE FROM packet_events WHERE packet_type = 'direct' "
+        'AND from_node_num IS NOT NULL AND from_node_num != 0 '
+        'AND id NOT IN (SELECT tx_event_id FROM ping_correlations) '
+        'AND id NOT IN (SELECT ack_event_id FROM ping_correlations '
+        'WHERE ack_event_id IS NOT NULL)',
+        updates: {packetEvents},
+        updateKind: UpdateKind.delete,
+      );
+
   Future<void> moveSessions(List<int> ids, int toCoverageMapId) =>
       transaction(() async {
         if (ids.isEmpty) return;
@@ -575,10 +602,12 @@ class AppDatabase extends _$AppDatabase {
                   c.ackEventId.isInQuery(eventIds)))
             .go();
         await (delete(packetEvents)..where((e) => e.sessionId.isIn(ids))).go();
-        await (delete(sessionRelays)..where((r) => r.sessionId.isIn(ids)))
-            .go();
+        await (delete(sessionRelays)..where((r) => r.sessionId.isIn(ids))).go();
         await (delete(trackPoints)..where((t) => t.sessionId.isIn(ids))).go();
         await (delete(sessionLinkGaps)..where((g) => g.sessionId.isIn(ids)))
+            .go();
+        await (delete(nodeReadings)..where((r) => r.sessionId.isIn(ids))).go();
+        await (delete(neighborReports)..where((r) => r.sessionId.isIn(ids)))
             .go();
         await (delete(sessions)..where((s) => s.id.isIn(ids))).go();
       });
@@ -672,6 +701,8 @@ class AppDatabase extends _$AppDatabase {
         await delete(sessionRelays).go();
         await delete(trackPoints).go();
         await delete(sessionLinkGaps).go();
+        await delete(nodeReadings).go();
+        await delete(neighborReports).go();
         await delete(pingCorrelations).go();
         await delete(packetEvents).go();
         await delete(sessions).go();
@@ -895,9 +926,43 @@ class AppDatabase extends _$AppDatabase {
     return result.read(packetEvents.id.count()) ?? 0;
   }
 
-  Future<Session?> getActiveSession() =>
-      (select(sessions)..where((s) => s.isActive.equals(true)))
-          .getSingleOrNull();
+  /// The main recording session (see [watchActiveSession] for which one
+  /// that is when two are active). Never throws on two active rows.
+  Future<Session?> getActiveSession(
+          {int? Function()? mainId, int? Function()? secondId}) async =>
+      pickMainSession(await _activeSessionsQuery().get(),
+          mainId: mainId?.call(), secondId: secondId?.call());
+
+  /// Active sessions, oldest first (id breaks a tie).
+  SimpleSelectStatement<$SessionsTable, Session> _activeSessionsQuery() =>
+      select(sessions)
+        ..where((s) => s.isActive.equals(true))
+        ..orderBy([
+          (s) => OrderingTerm.asc(s.startedAt),
+          (s) => OrderingTerm.asc(s.id),
+        ]);
+
+  /// Which of the [active] sessions (oldest first) is "the" active one.
+  ///
+  /// A two-node Survey has two active sessions on purpose: the main node's
+  /// (SessionManager's, pref `active_session_id`) and the second node's
+  /// (SecondNode, pref `second_node_session_id`). The main one wins:
+  /// [mainId] when it is among them; else the oldest that isn't [secondId]
+  /// (the second node's session always starts after the main one); and
+  /// the second node's session alone is never "the" active session (it is
+  /// ended right after the main one).
+  static Session? pickMainSession(List<Session> active,
+      {int? mainId, int? secondId}) {
+    if (mainId != null) {
+      for (final s in active) {
+        if (s.id == mainId) return s;
+      }
+    }
+    for (final s in active) {
+      if (s.id != secondId) return s;
+    }
+    return null;
+  }
 
   Future<Session?> getSessionById(int id) =>
       (select(sessions)..where((s) => s.id.equals(id))).getSingleOrNull();
@@ -922,6 +987,14 @@ class AppDatabase extends _$AppDatabase {
     final sessionIds = selectOnly(sessions)
       ..addColumns([sessions.id])
       ..where(sessions.coverageMapId.equals(coverageMapId));
+    return watchEventsInSessions(sessionIds, includeRelayed: includeRelayed);
+  }
+
+  /// [watchEventsForMap] for the sessions [sessionIds] selects (a query
+  /// of `sessions.id`): one map's, or every Survey drive's.
+  Stream<List<PacketEvent>> watchEventsInSessions(
+      BaseSelectStatement sessionIds,
+      {bool includeRelayed = false}) {
     return (select(packetEvents)
           ..where((e) =>
               e.sessionId.isInQuery(sessionIds) &
@@ -952,9 +1025,17 @@ class AppDatabase extends _$AppDatabase {
         ]);
   }
 
-  Stream<Session?> watchActiveSession() =>
-      (select(sessions)..where((s) => s.isActive.equals(true)))
-          .watchSingleOrNull();
+  /// The main recording session, live (null when none). Two active rows
+  /// (a two-node Survey) never make it throw: [pickMainSession] chooses,
+  /// reading [mainId] / [secondId] (the two session prefs) on every
+  /// emission. Emits only when the chosen session (or its row) changes.
+  Stream<Session?> watchActiveSession(
+          {int? Function()? mainId, int? Function()? secondId}) =>
+      _activeSessionsQuery()
+          .watch()
+          .map((rows) => pickMainSession(rows,
+              mainId: mainId?.call(), secondId: secondId?.call()))
+          .distinct();
 
   /// Record which beacon a session turned out to run (learned from the
   /// first beacon heard when the session didn't start with it).

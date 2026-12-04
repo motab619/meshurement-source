@@ -44,6 +44,11 @@ import 'plan_models.dart';
 /// Keyword rules; no network. Never throws and always returns an intent
 /// that passes [PlanIntent.validate].
 class LocalPlanIntentParser implements PlanIntentParser {
+  /// What the Ask screen says when the text matched no test.
+  static const notUnderstood =
+      "That doesn't sound like one of these tests. Pick one above, or say "
+      'it another way, e.g. "compare my two antennas".';
+
   const LocalPlanIntentParser();
 
   /// What the person typed is kept as the intent's question, cut here.
@@ -77,7 +82,8 @@ class LocalPlanIntentParser implements PlanIntentParser {
           question: question,
         ),
         confidence: 0.3,
-        clarification: 'Pick one of the tests below.',
+        clarification: notUnderstood,
+        understood: false,
       );
     }
 
@@ -561,7 +567,7 @@ class LocalPlanIntentParser implements PlanIntentParser {
           'Which two power levels (dBm)? Set them on the next screen.',
         PlanTemplate.rangeSettings =>
           'Which two range settings? Pick them on the next screen.',
-        PlanTemplate.reach => 'Pick one of the tests below.',
+        PlanTemplate.reach => 'Pick one of the tests above.',
       };
 
   /// The typed text, kept as the intent's question; never a position.
@@ -857,4 +863,26 @@ class AiPlanIntentParser implements PlanIntentParser {
       fromAi: true,
     );
   }
+}
+
+/// Whether [text] asks about the mesh around you (how many nodes, who can
+/// be heard, mapping the mesh) rather than a test of your own setup: that
+/// is a Survey, not a guided test (Andy 2026-11-30: "how many nodes are
+/// around me?" was offered the Reach test).
+bool looksLikeSurvey(String text) {
+  final t = text.toLowerCase();
+  // Comparing your own setups stays a guided test ("which of my two nodes
+  // reaches further around the hill").
+  if (RegExp(r'\b(compare|versus|vs|better|further|farther|two|both|antennas?)\b')
+      .hasMatch(t)) {
+    return false;
+  }
+  return RegExp(
+    r"\b(how many|which|what|who|any)\b[^.?!]{0,30}\b(nodes?|repeaters?|people|meshtastic|meshcore)\b[^.?!]{0,30}\b(around|near|nearby|close|hear|heard|out there|in range|here|area)\b"
+    r"|\b(nodes?|repeaters?) (around|near|nearby) me\b"
+    r"|\bwho can i hear\b"
+    r"|\bmap (the|my|our|a|this) (local )?mesh\b"
+    r"|\bwar ?driv"
+    r"|\bsurvey\b",
+  ).hasMatch(t);
 }

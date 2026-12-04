@@ -6,12 +6,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../services/guided/plan_models.dart';
-import '../../theme/app_theme.dart';
-import 'guided_styles.dart';
+import '../../panel/panel.dart';
 
-/// "WHERE EACH ONE LED · SHARED CELLS": one bar per setup with its share
-/// of the shared cells where it was stronger. The winner is orange, the
-/// others cyan; with no winner every bar is full and reads "tie".
+/// "WHERE EACH ONE LED · SHARED CELLS": one segmented meter per setup with
+/// its share of the shared cells where it was stronger. The winner is
+/// orange, the others cyan; with no winner every bar is full and reads
+/// "tie".
 class LeadBars extends StatelessWidget {
   const LeadBars({super.key, required this.result});
 
@@ -19,66 +19,75 @@ class LeadBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final c = PanelColors.of(context);
     final tie = result.winner == null;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('WHERE EACH ONE LED · SHARED CELLS', style: context.guidedCaption),
+        const Silkscreen('Where each one led · shared cells'),
         const SizedBox(height: 10),
         for (final v in result.variants)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 110,
-                  child: Text(v.name,
-                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: SizedBox(
-                      height: 10,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: ColoredBox(color: theme.status.neutral),
-                          ),
-                          FractionallySizedBox(
-                            widthFactor: tie
-                                ? 1
-                                : (v.leadPct / 100).clamp(0.0, 1.0),
-                            heightFactor: 1,
-                            child: ColoredBox(
-                              color: result.winner == v.variant
-                                  ? scheme.primary
-                                  : scheme.secondary,
-                            ),
-                          ),
-                        ],
+            padding: const EdgeInsets.only(bottom: 10),
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(v.name,
+                            style:
+                                PanelText.body(context).copyWith(fontSize: 13),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        tie ? 'tie' : '${v.leadPct.round()} %',
+                        textAlign: TextAlign.right,
+                        style: PanelText.value(context, size: 13),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 10,
+                    child: CustomPaint(
+                      painter: _Segments(
+                        fraction: tie ? 1 : (v.leadPct / 100).clamp(0.0, 1.0),
+                        on: result.winner == v.variant ? c.accent : c.display,
+                        off: c.lcdSegmentOff,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 64,
-                  child: Text(
-                    tie ? 'tie' : '${v.leadPct.round()} %',
-                    textAlign: TextAlign.right,
-                    style: context.readout.value.copyWith(fontSize: 13),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
       ],
     );
   }
+}
+
+class _Segments extends CustomPainter {
+  _Segments({required this.fraction, required this.on, required this.off});
+  final double fraction;
+  final Color on, off;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const n = 20;
+    const gap = 2.0;
+    final w = (size.width - gap * (n - 1)) / n;
+    final lit = (fraction * n).round();
+    for (var i = 0; i < n; i++) {
+      canvas.drawRect(Rect.fromLTWH(i * (w + gap), 0, w, size.height),
+          Paint()..color = i < lit ? on : off);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Segments old) =>
+      old.fraction != fraction || old.on != on || old.off != off;
 }

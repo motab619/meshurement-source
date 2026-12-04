@@ -7,55 +7,44 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../theme/app_theme.dart';
+import '../../panel/panel.dart';
 
-/// Text styles and small pieces every guided-test screen shares (the
-/// design mock: `docs/design/guided-test/concept.html`).
+/// Text styles and small pieces every guided-test screen shares. The
+/// guided test is the app's clearest operating-manual procedure, so the
+/// pieces are the front-panel kit's (docs/design/front-panel/README.md):
+/// silkscreen captions, hard keys, a REC-style primary key, NOTE boxes.
 extension GuidedStyles on BuildContext {
-  /// Mono orange caption with 1 px tracking ("WHAT DO YOU WANT TO FIND
-  /// OUT?", "STEP 3 OF 7").
-  TextStyle get guidedCaption => readout.label.copyWith(
-        fontFamily: ReadoutStyles.monoFamily,
-        fontSize: 12,
-        letterSpacing: 1.0,
-        color: Theme.of(this).colorScheme.primary,
-      );
+  /// Silkscreen caption in the accent ink ("WHAT DO YOU WANT TO FIND
+  /// OUT?", "THIS WALK WILL BE SAVED AS").
+  TextStyle get guidedCaption =>
+      PanelText.silkscreen(this, color: PanelColors.of(this).accentInk)
+          .copyWith(fontSize: 11.5, letterSpacing: 1.8);
 
-  /// Mono muted label under a readout ("MINUTES", "TO THE BASE").
-  TextStyle get guidedMonoLabel => readout.label.copyWith(
-        fontFamily: ReadoutStyles.monoFamily,
-        fontSize: 11,
-        letterSpacing: 1.0,
-        fontWeight: FontWeight.w400,
-        color: status.muted,
-      );
+  /// Small silkscreen label under a readout ("MINUTES", "TO THE BASE").
+  TextStyle get guidedMonoLabel =>
+      PanelText.silkscreen(this).copyWith(fontSize: 10.5, letterSpacing: 1.4);
 
-  /// Mono text at body size (the band's "SNR +7.5", the distance pill).
-  TextStyle get guidedMono => readout.value.copyWith(fontWeight: FontWeight.w400);
+  /// Mono text at body size (a distance pill, SNR).
+  TextStyle get guidedMono =>
+      PanelText.value(this, size: 14).copyWith(fontWeight: FontWeight.w400);
 
-  /// The screen title (24 px bold, line height 1.2).
+  /// The screen title: the panel's brightest ink, bold, sentence case.
   TextStyle get guidedTitle =>
-      Theme.of(this).textTheme.headlineSmall!.copyWith(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            height: 1.2,
-          );
+      PanelText.body(this, color: PanelColors.of(this).legend)
+          .copyWith(fontSize: 22, fontWeight: FontWeight.w700, height: 1.25);
 
-  /// The one or two instruction sentences on a Run step (20 px).
-  TextStyle get guidedBig => Theme.of(this)
-      .textTheme
-      .bodyLarge!
-      .copyWith(fontSize: 20, height: 1.35);
+  /// The one big instruction sentence on a Run step.
+  TextStyle get guidedBig =>
+      PanelText.body(this, color: PanelColors.of(this).legend)
+          .copyWith(fontSize: 20, height: 1.35);
 
-  /// Footnotes (12 px, muted).
+  /// Footnotes (muted).
   TextStyle get guidedFine =>
-      Theme.of(this).textTheme.bodySmall!.copyWith(color: status.muted);
+      PanelText.body(this, color: PanelColors.of(this).muted)
+          .copyWith(fontSize: 12.5);
 
   /// Soft-ink paragraph.
-  TextStyle get guidedSoft => Theme.of(this)
-      .textTheme
-      .bodyMedium!
-      .copyWith(color: Theme.of(this).colorScheme.onSurfaceVariant);
+  TextStyle get guidedSoft => PanelText.body(this).copyWith(fontSize: 14);
 }
 
 /// Key taps tick; a completed step thumps.
@@ -64,8 +53,9 @@ abstract final class GuidedHaptics {
   static void stepDone() => HapticFeedback.mediumImpact();
 }
 
-/// The one primary key of a screen. 56 px on the Run screen (gloves,
-/// outdoors), 44 px elsewhere.
+/// The one primary key of a screen: the kit's big key, orange (or red for
+/// a stop), label in caps. [tall] is kept for callers; every primary key
+/// is at least 56 px now (gloves, outdoors).
 class GuidedKey extends StatelessWidget {
   const GuidedKey(
     this.label, {
@@ -82,26 +72,25 @@ class GuidedKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = context.status;
-    return FilledButton(
-      style: FilledButton.styleFrom(
-        minimumSize: Size(double.infinity, tall ? 56 : 44),
-        backgroundColor: danger ? status.danger : null,
-        foregroundColor: danger ? status.onDanger : null,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    return SizedBox(
+      width: double.infinity,
+      child: RecKey(
+        label: label,
+        kind: danger ? RecKeyKind.danger : RecKeyKind.rec,
+        showSymbol: danger,
+        onPressed: onPressed == null
+            ? null
+            : () {
+                GuidedHaptics.tap();
+                onPressed!();
+              },
       ),
-      onPressed: onPressed == null
-          ? null
-          : () {
-              GuidedHaptics.tap();
-              onPressed!();
-            },
-      child: Text(label),
     );
   }
 }
 
-/// A secondary key: hairline outline, regular weight, 44 px.
+/// A secondary key: the kit's dashed key, one line, centred like the
+/// primary key above it.
 class GuidedGhostKey extends StatelessWidget {
   const GuidedGhostKey(this.label, {super.key, required this.onPressed});
 
@@ -110,22 +99,21 @@ class GuidedGhostKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(double.infinity, 44),
-      ),
+    return PanelKeySecondary(
+      title: label,
+      centered: true,
       onPressed: onPressed == null
           ? null
           : () {
               GuidedHaptics.tap();
               onPressed!();
             },
-      child: Text(label),
     );
   }
 }
 
-/// Cyan inline text link ("Pause", "I'm stuck", "Finish anyway").
+/// A small text link under the primary key ("Pause", "I'm stuck",
+/// "Finish anyway"): sentence case in the display colour, 48 px target.
 class GuidedTextLink extends StatelessWidget {
   const GuidedTextLink(this.label, {super.key, required this.onPressed});
 
@@ -134,12 +122,15 @@ class GuidedTextLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
     return TextButton(
       style: TextButton.styleFrom(
-        foregroundColor: Theme.of(context).colorScheme.secondary,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        minimumSize: const Size(44, 36),
-        textStyle: const TextStyle(fontSize: 14),
+        foregroundColor: c.display,
+        disabledForegroundColor: c.muted,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        minimumSize: const Size(48, 48),
+        textStyle: PanelText.legend(context, size: 13)
+            .copyWith(fontWeight: FontWeight.w400, letterSpacing: 0.6),
       ),
       onPressed: onPressed,
       child: Text(label),
@@ -147,8 +138,8 @@ class GuidedTextLink extends StatelessWidget {
   }
 }
 
-/// Card with the app's surface, hairline and 12 px radius (Material's
-/// Card, without its margin).
+/// A recessed box on the panel face (a sub-panel: a fix list, NEXT STEP):
+/// hairline frame, no Material card.
 class GuidedCard extends StatelessWidget {
   const GuidedCard({
     super.key,
@@ -161,14 +152,56 @@ class GuidedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(padding: padding, child: child),
+    final c = PanelColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.keyFace.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.hairline),
+      ),
+      padding: padding,
+      child: child,
     );
   }
 }
 
-/// Footer under a screen's body: hairline on top, the keys, safe area.
+/// One guided screen's panel: a [PanelSurface] with its header strip
+/// ("GUIDED TEST" · "PROCEDURE 2 · PLAN") and the content inset by the
+/// panel gutter.
+class GuidedPanel extends StatelessWidget {
+  const GuidedPanel({
+    super.key,
+    required this.headerLeft,
+    this.headerRight,
+    required this.children,
+    this.footer,
+  });
+
+  final String headerLeft;
+  final String? headerRight;
+  final List<Widget> children;
+  final String? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    return PanelSurface(
+      headerLeft: headerLeft,
+      headerRight: headerRight,
+      footer: footer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: panelGutter),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Footer under a screen's body: the panel face with a hairline on top,
+/// the keys, safe area.
 class GuidedFooter extends StatelessWidget {
   const GuidedFooter({super.key, required this.children});
 
@@ -176,18 +209,19 @@ class GuidedFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = PanelColors.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
+        color: c.face,
+        border: Border(top: BorderSide(color: c.edge, width: 2)),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < children.length; i++) ...[
                 if (i > 0) const SizedBox(height: 10),
@@ -201,17 +235,18 @@ class GuidedFooter extends StatelessWidget {
   }
 }
 
-/// A variant name drawn as a tappable value: dashed cyan underline.
+/// A variant name drawn as a tappable value: dashed underline in the
+/// display colour.
 TextSpan variantValueSpan(BuildContext context, String name,
     {VoidCallback? onTap}) {
-  final scheme = Theme.of(context).colorScheme;
+  final c = PanelColors.of(context);
   return TextSpan(
     text: name,
     style: TextStyle(
       decoration: TextDecoration.underline,
       decorationStyle: TextDecorationStyle.dashed,
-      decorationColor: scheme.secondary,
-      color: scheme.onSurface,
+      decorationColor: c.display,
+      color: onTap == null ? null : c.display,
     ),
     recognizer: onTap == null ? null : (TapGestureRecognizer()..onTap = onTap),
   );

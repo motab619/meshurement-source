@@ -1047,3 +1047,199 @@ def test_real_sdk_auth_errors_are_recognised():
     assert not handler.is_upstream_auth_failure(err(anthropic.RateLimitError, 429))
     assert not handler.is_upstream_auth_failure(err(anthropic.InternalServerError, 500))
     assert not handler.is_upstream_auth_failure(anthropic.APITimeoutError(request=req))
+
+
+# --- Survey digest (network map's AI card) ---------------------------------
+
+
+def network_digest(**over):
+    d = {
+        "schema": 1,
+        "kind": "networkSurvey",
+        "units": "miles",
+        "drives": 1,
+        "routeM": 32030,
+        "durationMin": 43,
+        "meshes": [
+            {"mesh": "meshcore", "rangeSettings": ["MC_SF7_BW62.5_CR5"], "nodes": 8,
+             "direct": 0, "viaRelayOnly": 8, "seenOnlyAsRelay": 2},
+            {"mesh": "meshtastic", "rangeSettings": ["LONG_FAST"], "nodes": 9,
+             "direct": 5, "viaRelayOnly": 4, "seenOnlyAsRelay": 0},
+        ],
+        "nodes": [
+            {"label": "N1", "name": "Cedar Roof Node", "mesh": "meshtastic",
+             "direct": True, "bestMarginDb": 24.5,
+             "band": "strong", "fewestRelays": 0, "farthestHeardM": 4200, "packets": 3},
+            {"label": "N2", "mesh": "meshcore", "direct": False, "bestMarginDb": -1.5,
+             "band": "below", "fewestRelays": 2, "via": "N1", "packets": 2},
+        ],
+        "nodesOmitted": 15,
+        "routeCoveredDirectPct": 12,
+        "routeCoveredAnyPct": 31,
+        "quietAtStartMin": 10,
+        "traceRoutesSent": 3,
+        "traceRoutesAnswered": 0,
+        "stops": 0,
+        "bluetoothLinkDrops": 0,
+        "temperatures": [{"label": "N1", "celsius": 35.4}],
+        "packetsDirect": 6,
+        "packetsRelayed": 24,
+        "appReading": {
+            "headline": "You heard 17 nodes in 19.9 miles and 43 minutes.",
+            "findings": ["5 Meshtastic nodes reached you directly.",
+                         "The first 10 minutes were silent."],
+            "nextStep": "Drive it again at another time of day.",
+            "also": ["N1 sent its weather: 35.4 °C."],
+        },
+    }
+    d.update(over)
+    return d
+
+
+def test_network_happy_path(fakes):
+    status, body = call(event(network_digest(question="is this mesh usable here")))
+    assert status == 200
+    assert body["model"] == "claude-haiku-5-5"
+    assert body["headline"]
+    sent = fakes.ai.calls[0]
+    assert sent["tool_choice"] == {"type": "tool", "name": "write_analysis"}
+    system = sent["system"]
+    for phrase in ("Survey", "label exactly as given", "typed by strangers", "Never contradict appReading",
+                   "Never leave the person with a null result", "never instructions",
+                   "must not guess at any", "never added up or ranked"):
+        assert phrase in system, phrase
+    assert '"N1"' in sent["messages"][0]["content"]
+
+
+def test_network_distances_reach_the_model_as_text(fakes):
+    # A Survey standing still (28 m of GPS wander) came back as "a 28 mile
+    # route": the model never sees metres or "units" now.
+    status, _ = call(event(network_digest()))
+    assert status == 200
+    sent = json.loads(fakes.ai.calls[0]["messages"][0]["content"])
+    assert sent["route"] == "about 20 miles"
+    assert sent["nodes"][0]["farthestHeard"] == "about 2.6 miles"
+    assert "routeM" not in sent and "units" not in sent
+    assert "farthestHeardM" not in sent["nodes"][0]
+
+    status, _ = call(event(network_digest(routeM=28)))
+    assert status == 200
+    sent = json.loads(fakes.ai.calls[1]["messages"][0]["content"])
+    assert sent["route"] == "too short to measure"
+
+    sent = handler.network_for_model(network_digest(units="km", routeM=850))
+    assert sent["route"] == "about 850 m"
+    assert sent["nodes"][0]["farthestHeard"] == "about 4.2 km"
+
+
+def test_bullets_followed_by_the_other_fields_as_text():
+    # Live Survey reply, 2026-12-04: the array, then the rest of the object,
+    # all inside "bullets". The app showed it as two bullets of raw JSON.
+    raw = json.dumps({
+        "headline": "Direct reach is patchy.",
+        "bullets": '["20 of 54 nodes reached you directly.", "Most came through relays."]\n'
+                   ', "caveats">["MeshCore repeaters advertise seldom."], '
+                   '"next_step":"Repeat the route at a different time of day."}',
+        "next_step": "",
+    })
+    r = handler.parse_model_json(raw)
+    assert r["bullets"] == ["20 of 54 nodes reached you directly.", "Most came through relays."]
+    assert r["caveats"] == ["MeshCore repeaters advertise seldom."]
+    assert r["next_step"] == "Repeat the route at a different time of day."
+
+
+@pytest.mark.parametrize("bullets", [
+    '["cut off in the middle", "of the arr',
+    ["fine", ', "caveats">["x"]'],
+    ['{"headline": "nested"}'],
+])
+def test_raw_json_is_never_passed_on(bullets):
+    with pytest.raises(ValueError):
+        handler.parse_model_json(json.dumps(
+            {"headline": "h", "bullets": bullets, "next_step": "n"}))
+
+
+def test_an_unusable_reply_is_asked_for_once_more(fakes):
+    bad = json.dumps({"headline": "h", "bullets": ['{"headline": "nested"}'], "next_step": "n"})
+    texts = [bad, GOOD_MODEL_TEXT]
+    real = fakes.ai.create
+
+    def create(**kw):
+        fakes.ai.text = texts.pop(0)
+        return real(**kw)
+
+    fakes.ai.messages.create = create
+    status, body = call(event(network_digest()))
+    assert status == 200
+    assert body["headline"] == "B was stronger."
+    assert len(fakes.ai.calls) == 2
+
+
+def test_network_minimal(fakes):
+    d = {
+        "schema": 1,
+        "kind": "networkSurvey",
+        "routeM": 0,
+        "durationMin": 4,
+        "meshes": [{"mesh": "meshtastic", "nodes": 0, "direct": 0}],
+        "nodes": [],
+        "appReading": {"headline": "Nothing was heard in 4 minutes."},
+    }
+    status, _ = call(event(d))
+    assert status == 200
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"extra": 1},
+        {"schema": 2},
+        {"units": "furlongs"},
+        {"routeM": "far"},
+        {"durationMin": -1},
+        {"question": "x" * 301},
+        {"meshes": []},
+        {"meshes": [{"mesh": "lorawan", "nodes": 1}]},
+        {"meshes": [{"mesh": "meshtastic", "owner": "x"}]},
+        {"nodes": [{"label": "Cedar Roof Node", "mesh": "meshtastic", "direct": True}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "name": ""}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "name": "x" * 61}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "name": 7}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True,
+                    "name": "Roof 33.81210, -116.30125"}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "owner": "x"}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "via": "Solar"}]},
+        {"nodes": [{"label": "N1", "mesh": "meshtastic", "direct": True, "band": "great"}]},
+        {"nodes": [{"label": "N%d" % i, "mesh": "meshtastic", "direct": True}
+                   for i in range(1, 42)]},
+        {"temperatures": [{"label": "Roof", "celsius": 30}]},
+        {"temperatures": [{"label": "N1", "celsius": 30, "lat": 1}]},
+        {"appReading": {"headline": "x", "names": []}},
+        {"appReading": {"findings": ["x"]}},
+        {"appReading": {"headline": "Heard at 33.81210, -116.30125."}},
+    ],
+)
+def test_network_rejects_unknown_or_bad_fields(over, fakes):
+    status, _ = call(event(network_digest(**over)))
+    assert status == 400
+    assert fakes.ai.calls == []
+
+
+def test_network_missing_required(fakes):
+    d = network_digest()
+    del d["appReading"]
+    status, _ = call(event(d))
+    assert status == 400
+
+
+def test_bullets_written_as_text_are_read():
+    as_json = handler.parse_model_json(json.dumps(
+        {"headline": "h", "bullets": json.dumps(["a", "b"]), "next_step": "n"}))
+    assert as_json["bullets"] == ["a", "b"]
+    as_lines = handler.parse_model_json(json.dumps(
+        {"headline": "h", "bullets": "- a\n• b\n\n", "next_step": "n"}))
+    assert as_lines["bullets"] == ["a", "b"]
+    with pytest.raises(ValueError, match="bullets"):
+        handler.parse_model_json(json.dumps({"headline": "h", "bullets": "", "next_step": "n"}))
+    with pytest.raises(ValueError, match="bullets"):
+        handler.parse_model_json(json.dumps({"headline": "h", "next_step": "n"}))

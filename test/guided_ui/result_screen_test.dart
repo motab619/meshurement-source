@@ -53,9 +53,12 @@ void main() {
     expect(find.text(sampleResult.fairness), findsOneWidget);
 
     expect(find.byType(ResultTable), findsOneWidget);
-    for (final h in ['SETUP', 'REACH', 'MARGIN', 'PINGS']) {
-      expect(find.text(h), findsOneWidget);
+    // Readout rows, one block per setup (no four-column table: its
+    // captions overlapped on a phone).
+    for (final h in ['REACH', 'MARGIN', 'PINGS']) {
+      expect(find.text(h), findsNWidgets(2));
     }
+    expect(find.text('farthest ping'), findsNWidgets(2));
     expect(find.text('610 m'), findsOneWidget);
     expect(find.text('800 m'), findsOneWidget);
     expect(find.text('+2.1 dB'), findsOneWidget);
@@ -78,12 +81,29 @@ void main() {
 
     // Tester assessment C5: the two share keys say what they share, and
     // there is a key for the next test.
-    expect(find.text('Share as picture'), findsOneWidget);
-    expect(find.text('Share as text'), findsOneWidget);
-    expect(find.text('Plan the follow-up'), findsOneWidget);
-    expect(find.text('Open on map'), findsOneWidget);
-    expect(find.text('Done'), findsOneWidget);
+    expect(find.text('SHARE FIELD REPORT'), findsOneWidget);
+    expect(find.text('SHARE AS TEXT'), findsOneWidget);
+    expect(find.text('PLAN THE FOLLOW-UP'), findsOneWidget);
+    expect(find.text('OPEN ON MAP'), findsOneWidget);
+    expect(find.text('DONE'), findsOneWidget);
     expect(env.runner.calls, contains('result:1'));
+    await unmount(tester);
+    await env.close();
+  });
+
+  testWidgets('distances follow the Units setting', (tester) async {
+    final env = await GuidedEnv.create(
+      runner: FakePlanRunner(
+          plan: samplePlan(status: PlanStatus.done), analysis: sampleResult),
+    );
+    await tester.pumpWidget(env.app(
+        ResultScreen(plan: env.runner.plan, result: sampleResult),
+        miles: true));
+    await settle(tester);
+    expect(find.text('610 m'), findsNothing);
+    expect(find.text('0.4 mi'), findsOneWidget);
+    expect(find.text('0.5 mi'), findsOneWidget);
+    expect(find.textContaining('0.1 mi further'), findsOneWidget);
     await unmount(tester);
     await env.close();
   });
@@ -105,7 +125,7 @@ void main() {
         .pumpWidget(env.app(ResultScreen(plan: env.runner.plan, result: tie)));
     await settle(tester);
     expect(find.text('tie'), findsNWidgets(2));
-    expect(find.text('AIRTIME'), findsOneWidget);
+    expect(find.text('AIRTIME'), findsNWidgets(2));
     await scrollTo(tester, find.text('NEXT STEP'));
     expect(find.text('DATA NOTE'), findsNothing);
     await unmount(tester);
@@ -121,9 +141,9 @@ void main() {
     await settle(tester);
     expect(find.text('No result was saved for this test.'), findsOneWidget);
     expect(find.textContaining('in a moment'), findsNothing);
-    expect(find.text('Plan it again'), findsOneWidget);
+    expect(find.text('PLAN IT AGAIN'), findsOneWidget);
     // Nothing recorded: no picture, no map.
-    expect(find.text('Share as picture'), findsNothing);
+    expect(find.text('SHARE FIELD REPORT'), findsNothing);
     await unmount(tester);
     await env.close();
   });
@@ -153,10 +173,10 @@ void main() {
         findsOneWidget);
     expect(find.text('The walk you recorded is on the map.'), findsOneWidget);
     expect(find.textContaining('worked out'), findsNothing);
-    expect(find.text('Open on map'), findsOneWidget);
-    expect(find.text('Share as picture'), findsOneWidget);
+    expect(find.text('OPEN ON MAP'), findsOneWidget);
+    expect(find.text('SHARE FIELD REPORT'), findsOneWidget);
 
-    await tester.tap(find.text('Plan it again'));
+    await tester.tap(find.text('PLAN IT AGAIN'));
     await settle(tester);
     // The Ask screen, with the stopped test's setups filled in.
     final field =
@@ -175,7 +195,7 @@ void main() {
     await settle(tester);
     expect(find.text('Nothing was recorded, so there is no result.'),
         findsOneWidget);
-    expect(find.text('Open on map'), findsNothing);
+    expect(find.text('OPEN ON MAP'), findsNothing);
     await unmount(tester);
     await env.close();
   });
@@ -249,7 +269,7 @@ void main() {
     env.runner.analysis = reach;
     await tester.pumpWidget(env.app(ResultScreen(plan: plan, result: reach)));
     await settle(tester);
-    await tester.tap(find.text('Share as picture'));
+    await tester.tap(find.text('SHARE FIELD REPORT'));
     await settle(tester, 12);
     expect(find.byType(FieldReportSheet), findsOneWidget);
     expect(find.text('Nothing recorded to make a report from.'), findsNothing);

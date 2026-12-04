@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:mesh_analyzer/ui/widgets/pro_tag.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/radio/radio_types.dart';
 import 'package:mesh_analyzer/providers.dart';
@@ -118,14 +118,19 @@ void main() {
     await tester.pumpWidget(_app(prefs, db));
     await tester.pumpAndSettle();
     expect(find.text('GET STARTED · 1/4'), findsOneWidget);
-    expect(find.text('Connect'), findsOneWidget);
+    expect(find.text('CONNECT'), findsOneWidget);
     // Steps ahead have their button too (outlined), so they can be done
     // out of order.
-    expect(find.text('Open Node Setup'), findsOneWidget);
-    expect(find.text('New map'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Connect'), findsOneWidget);
-    expect(
-        find.widgetWithText(OutlinedButton, 'New map'), findsOneWidget);
+    expect(find.text('OPEN NODE SETUP'), findsOneWidget);
+    expect(find.text('NEW MAP'), findsOneWidget);
+    // The current step is NEXT with its key in the accent ink; the ones
+    // ahead have quieter keys.
+    expect(find.text('NEXT'), findsOneWidget);
+    const c = PanelColors.light;
+    PanelButton key(String label) =>
+        tester.widget<PanelButton>(find.widgetWithText(PanelButton, label));
+    expect(key('CONNECT').color, isNull);
+    expect(key('NEW MAP').color, c.muted);
     await _unmount(tester);
   });
 
@@ -141,16 +146,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('GET STARTED · 4/4'), findsOneWidget);
-    expect(find.byIcon(Icons.check), findsNWidgets(3));
+    expect(find.text('OK'), findsNWidgets(3));
     expect(find.text('tab=0'), findsOneWidget);
     // Done steps have no button.
-    expect(find.text('New map'), findsNothing);
+    expect(find.text('NEW MAP'), findsNothing);
 
     await tester.tap(find.text('coverage'));
     await tester.pump();
     expect(find.text('tab=1'), findsOneWidget);
     expect(find.text('open=false'), findsOneWidget);
-    await tester.tap(find.text('Go to Live'));
+    await tester.tap(find.text('GO TO LIVE'));
     await tester.pump();
     expect(find.text('tab=0'), findsOneWidget);
     // …and the Live tab is asked to open the start form.
@@ -170,24 +175,25 @@ void main() {
     await db.createCoverageMap(name: 'Home');
     await tester.pumpWidget(_app(prefs, db));
     await tester.pumpAndSettle();
-    expect(find.text('Walk me through a test'), findsOneWidget);
-    expect(find.byType(ProTag), findsOneWidget);
+    expect(find.text('WALK ME THROUGH A TEST'), findsOneWidget);
+    expect(find.byType(PanelTag), findsOneWidget);
     await _unmount(tester);
     debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('a session completes the card; Done hides it for good',
       (tester) async {
-    final prefs = await _prefs({baseNodePrefKey: 1, RadioRoles.mobileNodeKey: 2});
+    final prefs =
+        await _prefs({baseNodePrefKey: 1, RadioRoles.mobileNodeKey: 2});
     final mapId = await db.createCoverageMap(name: 'Home');
     await db.createSession(coverageMapId: mapId);
     await tester.pumpWidget(_app(prefs, db));
     await tester.pumpAndSettle();
 
     expect(find.text('ALL SET'), findsOneWidget);
-    await tester.tap(find.text('Done'));
+    await tester.tap(find.text('DONE'));
     await tester.pumpAndSettle();
-    expect(find.byType(Card), findsNothing);
+    expect(find.byType(PanelSurface), findsNothing);
     expect(prefs.getBool(onboardingChecklistHiddenKey), isTrue);
     await _unmount(tester);
   });
@@ -198,7 +204,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Hide checklist'));
     await tester.pumpAndSettle();
-    expect(find.byType(Card), findsNothing);
+    expect(find.byType(PanelSurface), findsNothing);
     expect(prefs.getBool(onboardingChecklistHiddenKey), isTrue);
     await _unmount(tester);
   });
@@ -207,7 +213,7 @@ void main() {
     final prefs = await _prefs({onboardingChecklistHiddenKey: true});
     await tester.pumpWidget(_app(prefs, db));
     await tester.pumpAndSettle();
-    expect(find.byType(Card), findsNothing);
+    expect(find.byType(PanelSurface), findsNothing);
     await _unmount(tester);
   });
 }

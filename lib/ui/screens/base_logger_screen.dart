@@ -15,8 +15,8 @@ import '../../services/base_logger_providers.dart';
 import 'base_logs_screen.dart';
 import '../../services/link_asymmetry.dart' show formatDb;
 import '../../services/radio_roles.dart';
-import '../layout/window_class.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../widgets/connection_banner.dart' show showConnectDialog;
 
 /// "Be the base logger" (test mesh requirements §4): this device, connected
@@ -69,8 +69,7 @@ class _BaseLoggerScreenState extends ConsumerState<BaseLoggerScreen> {
     ref.watch(meshLinkStateProvider); // rebuild on link changes
     final radio = ref.watch(meshRadioProvider);
     final stats = ref.watch(radioChannelStatsProvider).valueOrNull;
-    final theme = Theme.of(context);
-    final status = context.status;
+    final c = PanelColors.of(context);
     final on = logger.isOn;
     final waiting = logger.waitingReason;
     final rows = logger.heard.reversed.take(30).toList();
@@ -82,254 +81,285 @@ class _BaseLoggerScreenState extends ConsumerState<BaseLoggerScreen> {
     final Color stateColor;
     if (!on) {
       stateLine = 'Off';
-      stateColor = theme.colorScheme.onSurfaceVariant;
+      stateColor = c.muted;
     } else if (waiting != null) {
       stateLine = 'On, not ${listener ? 'logging' : 'answering'}: $waiting';
-      stateColor = status.warning;
+      stateColor = c.fix;
     } else if (listener) {
       stateLine = 'Logging what the base hears (listening only)';
-      stateColor = status.ok;
+      stateColor = c.ok;
     } else {
       stateLine = 'Answering pings';
-      stateColor = status.ok;
+      stateColor = c.ok;
     }
     final strangers = recording ? rec!.strangersLastHour() : null;
     final unreadable = recording ? rec!.unreadableNow() : null;
     final noise = recording ? rec!.noiseFloorDbm : null;
 
+    Widget tile(Key? key, String label, String value) =>
+        ReadoutTile(key: key, label: label, value: value, lcd: on);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Base logger')),
-      body: WideColumn(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+      body: PanelControlsTheme(
+        child: PanelPage(
           children: [
-            Text(
-              'Leave this device at the base, connected to the base node. '
-              'It answers each ping from the walker\'s phone with how the '
-              'base heard it, so every ping shows both directions: out '
-              '(you → base) and back (base → you). It sends nothing else. '
-              'While on, it also keeps a base log: every packet the base '
-              'hears and how busy the frequency is, to share as a .meshlog '
-              'file.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            if (listener)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'MeshCore node: the logger only listens. A link check '
-                  'already measures both directions, so it answers nothing '
-                  'and sends nothing; it records what the base hears and the '
-                  'node\'s own counters.',
-                  key: const ValueKey('logger-listener'),
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            const SizedBox(height: 12),
-            Row(
+            PanelSection(
+              title: 'Base logger',
+              right: !on
+                  ? 'Off'
+                  : waiting != null
+                      ? 'Waiting'
+                      : 'On',
+              dividers: false,
               children: [
-                Icon(Icons.power, size: 18, color: status.warning),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Keep this device plugged in: the screen stays on while '
-                    'the logger runs.',
-                    key: const ValueKey('logger-plug-in'),
-                    style: TextStyle(color: status.warning),
+                Gutter(Text(
+                  'Leave this device at the base, connected to the base '
+                  'node. It answers each ping from the walker\'s phone with '
+                  'how the base heard it, so every ping shows both '
+                  'directions: out (you → base) and back (base → you). It '
+                  'sends nothing else, and keeps a base log of what the base '
+                  'hears, to share as a .meshlog file.',
+                  style: PanelText.body(context),
+                )),
+                if (listener)
+                  const Padding(
+                    padding:
+                        EdgeInsets.fromLTRB(panelGutter, 10, panelGutter, 0),
+                    child: KeyedNote(
+                      textKey: ValueKey('logger-listener'),
+                      title: 'MeshCore',
+                      text: 'MeshCore node: the logger only listens. A link '
+                          'check already measures both directions, so it '
+                          'answers nothing and sends nothing; it records what '
+                          'the base hears and the node\'s own counters.',
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                const Gutter(KeyedNote(
+                  textKey: ValueKey('logger-plug-in'),
+                  kind: PanelNoteKind.caution,
+                  text: 'Keep this device plugged in: the screen stays on '
+                      'while the logger runs.',
+                )),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: panelGutter),
+                  leading: KeyLed(on: radio.isReady, color: c.ok),
+                  title: Text(
+                      radio.isReady
+                          ? 'Node: ${radio.displayName}'
+                          : 'No node connected',
+                      style: panelRowTitle(context)),
+                  subtitle: Text(
+                      radio.isReady
+                          ? _nodeRoleLine(ref, radio)
+                          : 'Connect to the base node over Bluetooth',
+                      style: PanelText.body(context)),
+                  trailing: TextButton(
+                    onPressed: () => showConnectDialog(context),
+                    child: Text(radio.isReady ? 'Switch' : 'Connect'),
                   ),
                 ),
+                Gutter(Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: KeyLed(on: on, color: stateColor),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        stateLine,
+                        key: const ValueKey('logger-state'),
+                        style: PanelText.legend(context,
+                                size: 16, color: on ? stateColor : c.legend)
+                            .copyWith(letterSpacing: 0.4),
+                      ),
+                    ),
+                  ],
+                )),
+                const SizedBox(height: 14),
+                Gutter(on
+                    ? OutlinedButton.icon(
+                        key: const ValueKey('logger-stop'),
+                        onPressed: () => logger.stop(),
+                        icon: const Icon(Icons.stop),
+                        label: const Text('Stop'),
+                      )
+                    : FilledButton.icon(
+                        key: const ValueKey('logger-start'),
+                        onPressed: _busy ? null : () => _start(logger),
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Start'),
+                      )),
+                if (!on && logger.stoppedBecause != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter, 10, panelGutter, 0),
+                    child: KeyedNote(
+                      textKey: const ValueKey('logger-stopped-because'),
+                      kind: PanelNoteKind.caution,
+                      title: 'Stopped',
+                      text: logger.stoppedBecause!,
+                    ),
+                  ),
+                if (!on && _refused != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter, 10, panelGutter, 0),
+                    child: KeyedNote(
+                      textKey: const ValueKey('logger-refused'),
+                      kind: PanelNoteKind.caution,
+                      title: 'Not started',
+                      text: _refused!,
+                    ),
+                  ),
               ],
             ),
-            const Divider(height: 24),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                  radio.isReady ? Icons.bluetooth_connected : Icons.bluetooth),
-              title: Text(radio.isReady
-                  ? 'Node: ${radio.displayName}'
-                  : 'No node connected'),
-              subtitle: Text(radio.isReady
-                  ? _nodeRoleLine(ref, radio)
-                  : 'Connect to the base node over Bluetooth'),
-              trailing: TextButton(
-                onPressed: () => showConnectDialog(context),
-                child: Text(radio.isReady ? 'Switch' : 'Connect'),
-              ),
-            ),
-            Text(
-              stateLine,
-              key: const ValueKey('logger-state'),
-              style: theme.textTheme.titleMedium?.copyWith(color: stateColor),
-            ),
-            const SizedBox(height: 8),
-            if (on)
-              OutlinedButton.icon(
-                key: const ValueKey('logger-stop'),
-                onPressed: () => logger.stop(),
-                icon: const Icon(Icons.stop),
-                label: const Text('Stop'),
-              )
-            else
-              FilledButton.icon(
-                key: const ValueKey('logger-start'),
-                onPressed: _busy ? null : () => _start(logger),
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start'),
-              ),
-            if (!on && logger.stoppedBecause != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  logger.stoppedBecause!,
-                  key: const ValueKey('logger-stopped-because'),
-                  style: TextStyle(color: status.warning),
-                ),
-              ),
-            if (!on && _refused != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _refused!,
-                  key: const ValueKey('logger-refused'),
-                  style: TextStyle(color: status.warning),
-                ),
-              ),
-            const Divider(height: 24),
-            Wrap(
-              spacing: 24,
-              runSpacing: 8,
+            PanelSection(
+              title: 'Readouts',
+              dividers: false,
               children: [
-                if (!listener)
-                  _Stat(
-                    key: const ValueKey('logger-answered'),
-                    label: 'Pings answered',
-                    value: '${logger.answered}',
+                Gutter(TileGrid(
+                  children: [
+                    if (!listener)
+                      tile(const ValueKey('logger-answered'), 'Pings answered',
+                          '${logger.answered}'),
+                    tile(
+                        const ValueKey('logger-busy'),
+                        'Frequency busy',
+                        stats == null
+                            ? '–'
+                            : '${stats.channelUtilizationPercent.toStringAsFixed(1)}%'),
+                    tile(
+                        const ValueKey('logger-strangers'),
+                        'Strangers, last hour',
+                        strangers == null ? '–' : '$strangers'),
+                    tile(
+                        const ValueKey('logger-unreadable'),
+                        'Unreadable',
+                        unreadable == null
+                            ? '–'
+                            : '${(unreadable * 100).round()}%'),
+                    if (noise != null)
+                      tile(const ValueKey('logger-noise'), 'Noise floor',
+                          '$noise dBm'),
+                    tile(
+                        null,
+                        'Base position',
+                        switch (logger.basePosition?.source.code) {
+                          1 => 'this device',
+                          2 => 'node GPS',
+                          _ => 'unknown',
+                        }),
+                  ],
+                )),
+                if (recording)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter, 10, panelGutter, 0),
+                    child: Text(
+                      'Strangers: nodes heard that aren\'t your test mesh\'s, '
+                      'as far as this device knows. Unreadable: the share of '
+                      'what the node received that it couldn\'t read, from '
+                      'its own counters (about every 15 minutes).',
+                      style: PanelText.body(context, color: c.muted)
+                          .copyWith(fontSize: 12.5),
+                    ),
                   ),
-                _Stat(
-                  key: const ValueKey('logger-busy'),
-                  label: 'Frequency busy',
-                  value: stats == null
-                      ? '–'
-                      : '${stats.channelUtilizationPercent.toStringAsFixed(1)}%',
-                ),
-                _Stat(
-                  key: const ValueKey('logger-strangers'),
-                  label: 'Strangers, last hour',
-                  value: strangers == null ? '–' : '$strangers',
-                ),
-                _Stat(
-                  key: const ValueKey('logger-unreadable'),
-                  label: 'Unreadable',
-                  value: unreadable == null
-                      ? '–'
-                      : '${(unreadable * 100).round()}%',
-                ),
-                if (noise != null)
-                  _Stat(
-                    key: const ValueKey('logger-noise'),
-                    label: 'Noise floor',
-                    value: '$noise dBm',
-                  ),
-                _Stat(
-                  label: 'Base position',
-                  value: switch (logger.basePosition?.source.code) {
-                    1 => 'this device',
-                    2 => 'node GPS',
-                    _ => 'unknown',
-                  },
-                ),
               ],
             ),
-            if (recording)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'Strangers: nodes heard that aren\'t your test mesh\'s, as '
-                  'far as this device knows. Unreadable: the share of what '
-                  'the node received that it couldn\'t read, from its own '
-                  'counters (about every 15 minutes).',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ),
-            const SizedBox(height: 16),
             if (!listener)
-              Row(
+              PanelSection(
+                title: 'Pings heard',
+                right: rows.isEmpty ? null : '${rows.length}',
+                dividers: false,
                 children: [
-                  Expanded(
-                    child:
-                        Text('Pings heard', style: theme.textTheme.titleSmall),
-                  ),
                   if (rows.isNotEmpty)
-                    TextButton(
-                      onPressed: () => logger.clear(),
-                      child: const Text('Clear'),
+                    Padding(
+                      padding: const EdgeInsets.only(right: panelGutter - 8),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => logger.clear(),
+                          child: const Text('Clear'),
+                        ),
+                      ),
+                    ),
+                  if (rows.isEmpty)
+                    Gutter(Text(
+                      on
+                          ? 'None yet. Start a session on the walker\'s phone: '
+                              'it finds the logger by itself.'
+                          : 'None yet.',
+                      style: PanelText.body(context, color: c.muted),
+                    )),
+                  for (final r in rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: panelGutter, vertical: 3),
+                      child: Text(
+                        heardPingLine(r,
+                            nameOf: (n) => _nodeName(radio, n),
+                            relayName: (b) => _relayName(radio, b),
+                            now: DateTime.now()),
+                        style: PanelText.value(context,
+                                size: 12.5,
+                                color: r.answered ? c.display : c.fix)
+                            .copyWith(fontWeight: FontWeight.w400),
+                      ),
                     ),
                 ],
               ),
-            if (rows.isEmpty && !listener)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  on
-                      ? 'None yet. Start a session on the walker\'s phone: '
-                          'it finds the logger by itself.'
-                      : 'None yet.',
-                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ),
-            for (final r in listener ? const <LoggedPing>[] : rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text(
-                  heardPingLine(r,
-                      nameOf: (n) => _nodeName(radio, n),
-                      relayName: (b) => _relayName(radio, b),
-                      now: DateTime.now()),
-                  style: theme.readout.value.copyWith(
-                    fontSize: 13,
-                    color: r.answered ? null : status.warning,
-                  ),
-                ),
-              ),
-            const Divider(height: 32),
-            Row(
+            PanelSection(
+              title: 'Base logs',
+              dividers: false,
               children: [
-                Expanded(
-                  child: Text('Base logs', style: theme.textTheme.titleSmall),
-                ),
-                DropdownButton<int>(
-                  key: const ValueKey('logger-size-limit'),
-                  value: baseLogLimitMb(ref.read(sharedPreferencesProvider)),
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    for (final mb in baseLogLimitChoicesMb)
-                      DropdownMenuItem(
-                        value: mb,
-                        child: Text(mb >= 1000
-                            ? 'Limit ${mb ~/ 1000} GB'
-                            : 'Limit $mb MB'),
-                      ),
+                Gutter(Row(
+                  children: [
+                    Expanded(
+                        child:
+                            Text('Size limit', style: panelRowTitle(context))),
+                    DropdownButton<int>(
+                      key: const ValueKey('logger-size-limit'),
+                      value:
+                          baseLogLimitMb(ref.read(sharedPreferencesProvider)),
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        for (final mb in baseLogLimitChoicesMb)
+                          DropdownMenuItem(
+                            value: mb,
+                            child: Text(
+                                mb >= 1000
+                                    ? 'Limit ${mb ~/ 1000} GB'
+                                    : 'Limit $mb MB',
+                                style: PanelText.value(context, size: 13)),
+                          ),
+                      ],
+                      onChanged: (v) async {
+                        if (v == null) return;
+                        await ref
+                            .read(sharedPreferencesProvider)
+                            .setInt(baseLogLimitPref, v);
+                        if (mounted) setState(() {});
+                      },
+                    ),
                   ],
-                  onChanged: (v) async {
-                    if (v == null) return;
-                    await ref
-                        .read(sharedPreferencesProvider)
-                        .setInt(baseLogLimitPref, v);
-                    if (mounted) setState(() {});
-                  },
-                ),
+                )),
+                Gutter(Text(
+                  'A log stops by itself at its size limit or when this '
+                  'device has under 1 GB free; nothing is deleted for you. '
+                  'Share a log to the walker\'s phone (AirDrop or the share '
+                  'sheet) and import it there.',
+                  style: PanelText.body(context, color: c.muted)
+                      .copyWith(fontSize: 12.5),
+                )),
+                Gutter(BaseLogList(recordingId: recording ? rec!.logId : null)),
               ],
             ),
-            Text(
-              'A log stops by itself at its size limit or when this device '
-              'has under 1 GB free; nothing is deleted for you. Share a log '
-              'to the walker\'s phone (AirDrop or the share sheet) and '
-              'import it there.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-            BaseLogList(recordingId: recording ? rec!.logId : null),
           ],
         ),
       ),
@@ -398,26 +428,4 @@ String heardPingLine(
     when,
     if (!r.answered) 'not answered${r.error == null ? '' : ' (${r.error})'}',
   ].join(' · ');
-}
-
-class _Stat extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _Stat({super.key, required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        Text(value, style: theme.readout.value),
-      ],
-    );
-  }
 }

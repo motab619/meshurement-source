@@ -36,7 +36,7 @@ void main() {
     }));
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     expect((await db.getSessionById(1))!.runId, 48879);
     final tables = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table' "

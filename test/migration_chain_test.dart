@@ -10,6 +10,7 @@
 // beacon_kinds_test v6, session_base_test v7, radio_settings_test v8,
 // meshcore_services_test v9).
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
@@ -175,5 +176,14 @@ void main() {
     await db.customStatement(
         'UPDATE sessions SET base_tx_power_dbm = 0 WHERE id = 1');
     expect((await db.getSessionById(1))!.baseTxPowerDbm, 0);
+    // v18: Neighbor Info links reported during a Survey.
+    expect(await db.select(db.neighborReports).get(), isEmpty);
+    await db.into(db.neighborReports).insert(NeighborReportsCompanion.insert(
+        sessionId: 1,
+        timestamp: DateTime(2026),
+        reporterNum: 0x2a,
+        neighborNum: 0x2b,
+        snr: const Value(6.25)));
+    expect((await db.select(db.neighborReports).getSingle()).snr, 6.25);
   });
 }

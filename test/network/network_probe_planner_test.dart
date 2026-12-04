@@ -353,4 +353,55 @@ void main() {
     expect(NetReception(time: t0, fromNodeNum: 1).direct, isTrue);
     expect(NetReception(time: t0, fromNodeNum: 1, hops: 1).direct, isFalse);
   });
+
+  group('traceable targets (field drives 2026-11-27/28)', () {
+    NetReception heardAs(num s, int node, double snr,
+            {int? hopStart,
+            int? hopLimit,
+            int? channel,
+            bool? decoded}) =>
+        NetReception(
+            time: sec(s),
+            fromNodeNum: node,
+            snr: snr,
+            hopStart: hopStart,
+            hopLimit: hopLimit,
+            channelIndex: channel,
+            decoded: decoded);
+
+    test('traceable: direct, hops known, on a channel we can read', () {
+      expect(heardAs(0, a, 1, hopStart: 3, hopLimit: 3).traceable, isTrue);
+      expect(heardAs(0, a, 1, hopStart: 0, hopLimit: 0).traceable, isTrue);
+      expect(heardAs(0, a, 1, channel: 1, decoded: true).traceable, isTrue);
+      // Session 24's NodeInfo: hop_start 0 with 2 hops left (firmware
+      // getHopsAway: unknown), stored as 0 hops.
+      expect(heardAs(0, a, 1, hopStart: 0, hopLimit: 2).traceable, isFalse);
+      expect(heardAs(0, a, 1, hopStart: 2, hopLimit: 3).traceable, isFalse);
+      // Session 23's packet on channel hash 250: our node couldn't read it.
+      expect(heardAs(0, a, 1, channel: 250).traceable, isFalse);
+      expect(heardAs(0, a, 1, channel: 0, decoded: false).traceable, isFalse);
+      expect(
+          NetReception(time: t0, fromNodeNum: a, hops: 1).traceable, isFalse);
+    });
+
+    test('a node heard only undecodable or with unknown hops is no target',
+        () {
+      final p = P(startedAt: t0);
+      p.onReception(heardAs(0, a, 9, channel: 250), paintsFor: a);
+      p.onReception(heardAs(0, b, 8, hopStart: 0, hopLimit: 2),
+          paintsFor: b);
+      p.onReception(heardAs(0, c, -12, hopStart: 3, hopLimit: 3),
+          paintsFor: c);
+      final t = trace(p.next(sec(60)));
+      expect(t.target.node, c);
+      expect(t.target.channel, 0);
+    });
+
+    test('the trace goes out on the channel the target was heard on', () {
+      final p = P(startedAt: t0);
+      p.onReception(heardAs(0, a, 5, channel: 2, decoded: true),
+          paintsFor: a);
+      expect(trace(p.next(sec(60))).target.channel, 2);
+    });
+  });
 }

@@ -52,7 +52,7 @@ void main() {
     }));
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 17);
+    expect(db.schemaVersion, 18);
     final old = (await db.getEventsForSession(1)).single;
     expect(old.relayNode, 41);
     expect(old.relayRxSnr, isNull);

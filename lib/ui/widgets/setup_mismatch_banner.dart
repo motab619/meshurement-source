@@ -11,7 +11,9 @@ import '../../data/radio/mesh_radio.dart';
 import '../protocol_text.dart';
 import '../../providers.dart';
 import '../../services/radio_roles.dart';
-import '../theme/app_theme.dart';
+import '../../services/stale_node_key.dart';
+import '../panel/panel.dart';
+import '../panel_screens/live/live_chrome.dart';
 
 /// Why the base and mobile can't hear each other, or null when they match.
 /// Compares what Radio Setup wrote to each role, and the connected radio's
@@ -64,9 +66,9 @@ String? setupMismatchMessage(RadioRoles roles, MeshRadio radio, bool ready) {
   return null;
 }
 
-/// Amber strip shown when the two radios were set up differently (preset
-/// or region), which looks exactly like being out of range. Tapping opens
-/// Node Setup when [onFix] is given.
+/// CAUTION card shown when the two radios were set up differently
+/// (preset or region), which looks exactly like being out of range.
+/// Tapping (or its key) opens Node Setup when [onFix] is given.
 class SetupMismatchBanner extends ConsumerWidget {
   final VoidCallback? onFix;
 
@@ -80,74 +82,64 @@ class SetupMismatchBanner extends ConsumerWidget {
         RadioConnectionState.ready;
     final message = setupMismatchMessage(roles, radio, ready);
     if (message == null) return const SizedBox.shrink();
-    return _WarningStrip(
+    return LiveNoteCard(
+      key: const ValueKey('setup-mismatch-banner'),
+      kind: PanelNoteKind.caution,
+      title: 'Caution · settings differ',
       onTap: onFix,
-      text: 'Radio settings don\'t match — $message. They can\'t hear '
-          'each other.${onFix != null ? ' Tap to fix in Node Setup.' : ''}',
+      text: 'Radio settings don\'t match: $message. They can\'t hear '
+          'each other.',
+      actions: [
+        if (onFix != null)
+          PanelButton(label: 'Fix in Node Setup', onPressed: onFix),
+      ],
     );
   }
 }
 
-/// Amber strip shown when the base or the mobile may hold an old key for
+/// WARNING card shown when the base or the mobile may hold an old key for
 /// the other ([StaleNodeKey]): the base then refuses every ping although
 /// its beacon is heard, which otherwise reads as a run of lost pings.
-/// Tapping opens Node Setup when [onFix] is given.
+/// Tapping (or its key) opens Node Setup when [onFix] is given.
 class StaleKeyBanner extends ConsumerWidget {
   final VoidCallback? onFix;
 
-  const StaleKeyBanner({super.key, this.onFix});
+  /// Shows a close key. A closed warning stays away until the problem
+  /// changes (pings actually refused, another node); Node Setup, which
+  /// passes false, always shows it.
+  final bool dismissible;
+
+  /// The problem (the raw [StaleNodeKey.prefKey] value) the user closed.
+  static const dismissedPrefKey = 'stale_node_key_dismissed_v1';
+
+  const StaleKeyBanner({super.key, this.onFix, this.dismissible = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final stale = ref.watch(staleNodeKeyProvider);
     if (stale == null) return const SizedBox.shrink();
-    return _WarningStrip(
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final raw = prefs.getString(StaleNodeKey.prefKey);
+    if (dismissible && raw != null && prefs.getString(dismissedPrefKey) == raw) {
+      return const SizedBox.shrink();
+    }
+    return LiveNoteCard(
       key: const ValueKey('stale-key-banner'),
+      kind: PanelNoteKind.warning,
+      title: 'Warning · old key',
       onTap: onFix,
-      text: '${stale.message}'
-          '${onFix != null ? ' Tap to open Node Setup.' : ''}',
-    );
-  }
-}
-
-class _WarningStrip extends StatelessWidget {
-  final String text;
-  final VoidCallback? onTap;
-
-  const _WarningStrip({super.key, required this.text, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = theme.status;
-    return Semantics(
-      button: onTap != null,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.radius),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: status.warningContainer.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(AppTheme.radius),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.warning_amber_rounded,
-                  size: 18, color: status.onWarningContainer),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  text,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: status.onWarningContainer),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      text: stale.message,
+      closeKey: const ValueKey('stale-key-close'),
+      onClose: !dismissible || raw == null
+          ? null
+          : () async {
+              await prefs.setString(dismissedPrefKey, raw);
+              StaleNodeKey.changes.value++;
+            },
+      actions: [
+        if (onFix != null)
+          PanelButton(label: 'Open Node Setup', onPressed: onFix),
+      ],
     );
   }
 }

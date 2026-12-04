@@ -30,7 +30,8 @@ abstract final class GuidedTestFlow {
 
   static Future<void> openPlan(BuildContext context, PlanRecord plan,
       {bool replace = false}) {
-    final route = MaterialPageRoute<void>(builder: (_) => PlanScreen(plan: plan));
+    final route =
+        MaterialPageRoute<void>(builder: (_) => PlanScreen(plan: plan));
     final nav = Navigator.of(context);
     return replace ? nav.pushReplacement(route) : nav.push(route);
   }

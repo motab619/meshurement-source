@@ -82,7 +82,7 @@ void main() {
 
   testWidgets('choosing Base flips the steps', (tester) async {
     await pump(tester);
-    await tester.tap(find.text('Base (stays put)'));
+    await tester.tap(find.text('Base'));
     await tester.pumpAndSettle();
     expect(find.text('Set up this node as base'), findsOneWidget);
     expect(find.text('Find mobile node'), findsOneWidget);
@@ -141,7 +141,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('revoke-remote')), findsNothing,
         reason: 'nothing granted yet');
-    await tester.tap(find.text('Base (stays put)'));
+    await tester.tap(find.text('Base'));
     await tester.pumpAndSettle();
     expect(find.text(remoteAdminSwitchTitle), findsOneWidget,
         reason: 'base flow');
@@ -243,7 +243,7 @@ void main() {
     expect(find.widgetWithText(OutlinedButton, 'Apply to this node'),
         findsOneWidget);
     // Base flow: this radio first.
-    await tester.tap(find.text('Base (stays put)'));
+    await tester.tap(find.text('Base'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(FilledButton, 'Set up this node as base'),
         findsOneWidget);

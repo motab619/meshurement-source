@@ -17,7 +17,9 @@ import 'network_types.dart';
 /// Mode never sends NodeInfo want_response probes (§4 Q1).
 abstract class NetworkTraceLink {
   /// Never throws; a failure is [TracerouteResult.failureReason].
-  Future<TracerouteResult> traceroute(int target, {required int hopLimit});
+  /// [channel] is our channel index to send it on.
+  Future<TracerouteResult> traceroute(int target,
+      {required int hopLimit, int channel = 0});
 
   /// The radio's latest channel report, null when it hasn't sent one.
   RadioChannelStats? get lastChannelStats;
@@ -32,12 +34,13 @@ class RadioTraceLink implements NetworkTraceLink {
   const RadioTraceLink(this.radio);
 
   @override
-  Future<TracerouteResult> traceroute(int target, {required int hopLimit}) {
+  Future<TracerouteResult> traceroute(int target,
+      {required int hopLimit, int channel = 0}) {
     final m = radioAs<MeshtasticRadio>(radio);
     if (m == null) {
       return Future.value(TracerouteResult.failed(target, 'NOT_READY'));
     }
-    return m.traceroute(target, hopLimit: hopLimit);
+    return m.traceroute(target, hopLimit: hopLimit, channel: channel);
   }
 
   @override
@@ -92,7 +95,9 @@ class NetworkTraceOutcome {
 /// Runs [NetworkProbePlanner] on a timer against a [NetworkTraceLink].
 /// Records nothing itself: answers go out on [results] (the caller stores
 /// them) and every decision on [decisions] (the "next trace in …, because
-/// …" line).
+/// …" line). Not run by the app since 2026-11-29 (Surveys ask nearby
+/// nodes instead, docs/design/network-mode.md §7); kept for a quick way
+/// back if broadcast traces disappoint on hardware.
 class NetworkProbeService {
   final NetworkProbePlanner planner;
   final NetworkTraceLink link;
@@ -178,7 +183,8 @@ class NetworkProbeService {
     planner.onTraceSent(d.target.node, now);
     TracerouteResult result;
     try {
-      result = await link.traceroute(d.target.node, hopLimit: d.hopLimit);
+      result = await link.traceroute(d.target.node,
+          hopLimit: d.hopLimit, channel: d.target.channel);
     } catch (e) {
       result = TracerouteResult.failed(d.target.node, 'SEND_FAILED');
     }

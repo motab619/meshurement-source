@@ -169,7 +169,7 @@ void main() {
     test('new sessions have null radio stats; they can be stored', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(db.schemaVersion, 17);
+      expect(db.schemaVersion, 18);
       final baseId = await db.upsertNode(nodeId: 2);
       final mapId = await db.createCoverageMap(name: 'm', baseNodeId: baseId);
       final id = await db.createSession(coverageMapId: mapId);

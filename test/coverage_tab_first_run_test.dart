@@ -15,6 +15,7 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_node.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/ui/screens/coverage_map_list_screen.dart';
+import 'package:mesh_analyzer/ui/panel/panel.dart';
 import 'package:mesh_analyzer/ui/widgets/empty_state.dart';
 
 /// The Coverage tab on a first run (new-user walkthrough 2026-11-08):
@@ -41,9 +42,11 @@ Future<void> _unmount(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
-Finder get _planPrimary => find.widgetWithText(FilledButton, 'Plan a test');
+// The full hard key once Node Setup is done; the dashed secondary key
+// before.
+Finder get _planPrimary => find.widgetWithText(PanelKey, 'PLAN A TEST');
 Finder get _planOutlined =>
-    find.widgetWithText(OutlinedButton, 'Plan a test');
+    find.widgetWithText(PanelKeySecondary, 'PLAN A TEST');
 
 void main() {
   late AppDatabase db;
@@ -61,19 +64,16 @@ void main() {
 
     // Below the checklist card: scroll down to it.
     await tester.scrollUntilVisible(find.byType(EmptyState), 300);
-    expect(find.text('No maps yet'), findsOneWidget);
+    expect(find.text('NO MAPS YET'), findsOneWidget);
     expect(find.textContaining('a place with a base node'), findsOneWidget);
+    // A NOTE, with no icon tile that reads as a button and no key of its
+    // own (the checklist's New map is the way in).
     final empty = find.byType(EmptyState);
+    expect(find.descendant(of: empty, matching: find.byType(PanelNote)),
+        findsOneWidget);
     expect(
-      find.descendant(
-        of: empty,
-        matching: find.byWidgetPredicate((w) =>
-            w is Container && w.decoration is BoxDecoration),
-      ),
-      findsNothing,
-    );
-    expect(
-        find.descendant(of: empty, matching: find.byType(DecoratedBox)),
+        find.descendant(of: empty, matching: find.byType(Icon)), findsNothing);
+    expect(find.descendant(of: empty, matching: find.byType(InkWell)),
         findsNothing);
     await _unmount(tester);
   });
@@ -101,8 +101,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('checklist hidden: filled Plan a test and the +',
-      (tester) async {
+  testWidgets('checklist hidden: filled Plan a test and the +', (tester) async {
     final prefs = await _prefs({onboardingChecklistHiddenKey: true});
     await tester.pumpWidget(_app(prefs, db));
     await tester.pumpAndSettle();

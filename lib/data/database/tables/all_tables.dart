@@ -129,6 +129,7 @@ class Sessions extends Table {
   /// override), transmit power, hop limit and centre frequency.
   TextColumn get region => text().nullable()();
   IntColumn get frequencySlot => integer().nullable()();
+
   /// The mobile's (the node the phone is connected to); 0 is the
   /// firmware's "maximum allowed", shown as "Max".
   IntColumn get txPowerDbm => integer().nullable()();
@@ -378,6 +379,24 @@ class NodeReadings extends Table {
   IntColumn get altitudeM => integer().nullable()();
   IntColumn get satellites => integer().nullable()();
   TextColumn get role => text().nullable()();
+}
+
+// ─── neighbor_reports ────────────────────────────────────
+
+/// One link a heard node reported in a Meshtastic Neighbor Info packet
+/// during a Survey (schema v18): [reporterNum] says it hears [neighborNum]
+/// at [snr] dB. Node numbers are mesh node numbers. Other nodes' own
+/// measurements, never a sample at the phone's position: no map, count or
+/// export reads them as a reception (the packet that carried the report is
+/// an ordinary `packet_events` row).
+@DataClassName('NeighborReportRow')
+class NeighborReports extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get sessionId => integer().references(Sessions, #id)();
+  DateTimeColumn get timestamp => dateTime()();
+  IntColumn get reporterNum => integer()();
+  IntColumn get neighborNum => integer()();
+  RealColumn get snr => real().nullable()();
 }
 
 // ─── ping_correlations ───────────────────────────────────

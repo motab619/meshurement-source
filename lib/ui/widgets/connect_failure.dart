@@ -12,7 +12,7 @@ import '../../data/radio/radio_types.dart';
 import '../../utils/platform_text.dart';
 import '../../utils/user_errors.dart';
 import '../protocol_text.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
 
 /// A failed connect, in parts: what happened, why (when the error says),
 /// what to try, and the raw text for a problem report. First run
@@ -127,9 +127,9 @@ ConnectFailure connectFailure(Object error, RadioDescriptor device) {
   );
 }
 
-/// The failure laid out: headline in the error colour, the cause, a
-/// numbered "Things to try" in normal ink, and the raw error behind a
-/// Details toggle in monospace.
+/// The failure laid out as the manual's WARNING box: the headline, the
+/// cause, numbered "things to try" and the raw error behind a DETAILS key
+/// in monospace.
 class ConnectFailureView extends StatefulWidget {
   const ConnectFailureView(this.failure, {super.key});
   final ConnectFailure failure;
@@ -143,57 +143,78 @@ class _ConnectFailureViewState extends State<ConnectFailureView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = PanelColors.of(context);
     final f = widget.failure;
-    final small = theme.textTheme.bodySmall;
-    final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          f.headline,
-          key: const ValueKey('connect-failure-headline'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error, fontWeight: FontWeight.w600),
+    final body = PanelText.body(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.danger.withValues(alpha: 0.07),
+        border: Border(
+          left: BorderSide(color: c.danger, width: 3),
+          top: BorderSide(color: c.danger),
+          right: BorderSide(color: c.danger),
+          bottom: BorderSide(color: c.danger),
         ),
-        if (f.cause.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(f.cause, style: theme.textTheme.bodyMedium),
-        ],
-        if (f.tips.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('Things to try', style: theme.textTheme.labelLarge),
-          for (var i = 0; i < f.tips.length; i++)
+      ),
+      padding: const EdgeInsets.fromLTRB(11, 8, 10, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'WARNING',
+            style: PanelText.silkscreen(context, color: c.danger).copyWith(
+                fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 2),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            f.headline,
+            key: const ValueKey('connect-failure-headline'),
+            style: body.copyWith(
+                color: c.legend, fontWeight: FontWeight.w700, fontSize: 14),
+          ),
+          if (f.cause.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(f.cause, style: body),
+          ],
+          if (f.tips.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Silkscreen('Things to try', color: c.silkscreen),
+            const SizedBox(height: 6),
+            for (var i = 0; i < f.tips.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      child: Text('${i + 1}',
+                          style: PanelText.legend(context,
+                              size: 13, color: c.silkscreen)),
+                    ),
+                    Expanded(child: Text(f.tips[i], style: body)),
+                  ],
+                ),
+              ),
+          ],
+          PanelButton(
+            key: const ValueKey('connect-failure-details'),
+            label: _details ? 'Hide details' : 'Details',
+            color: c.body,
+            onPressed: () => setState(() => _details = !_details),
+          ),
+          if (_details)
             Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 18, child: Text('${i + 1}.', style: small)),
-                  Expanded(child: Text(f.tips[i], style: small)),
-                ],
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SelectableText(
+                f.detail,
+                style: PanelText.silkscreen(context, color: c.muted)
+                    .copyWith(fontSize: 11, letterSpacing: 0.2),
               ),
             ),
         ],
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const ValueKey('connect-failure-details'),
-            style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-            onPressed: () => setState(() => _details = !_details),
-            child: Text(_details ? 'Hide details' : 'Details'),
-          ),
-        ),
-        if (_details)
-          SelectableText(
-            f.detail,
-            style: muted?.copyWith(
-                fontFamily: ReadoutStyles.monoFamily, fontSize: 11),
-          ),
-      ],
+      ),
     );
   }
 }

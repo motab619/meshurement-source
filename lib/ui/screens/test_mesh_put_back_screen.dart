@@ -11,8 +11,8 @@ import '../../providers.dart';
 import '../../services/radio_backup_service.dart';
 import '../../services/test_mesh_put_back.dart';
 import '../../utils/user_errors.dart';
-import '../layout/window_class.dart';
-import '../theme/app_theme.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import '../widgets/connection_banner.dart' show showConnectDialog;
 import '../widgets/radio_backups_section.dart'
     show backupDay, putBackConnectedNode;
@@ -112,81 +112,122 @@ class _TestMeshPutBackScreenState extends ConsumerState<TestMeshPutBackScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final hint = theme.textTheme.bodyMedium
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final c = PanelColors.of(context);
+    final hint = PanelText.body(context);
     final link = ref.watch(meshLinkStateProvider).valueOrNull;
     final radio = ref.watch(meshRadioProvider);
     final connectedNode =
         link == RadioConnectionState.ready ? radio.myNodeId : null;
     final recording = ref.watch(activeSessionProvider).valueOrNull != null;
     final entries = _entries;
-    final allDone =
-        entries != null && entries.isNotEmpty && entries.every((e) => e.restored);
+    final allDone = entries != null &&
+        entries.isNotEmpty &&
+        entries.every((e) => e.restored);
+    final left = entries?.where((e) => !e.restored).length;
     return Scaffold(
       appBar: AppBar(title: const Text('Put the test mesh back')),
-      body: WideColumn(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+      body: PanelControlsTheme(
+        child: PanelPage(
           children: [
-            Text(
-              'Connect to each node in turn over Bluetooth and put it back '
-              'the way it was before Node Setup. Its original settings come '
-              'from the backup made the first time it was set up.',
-              style: theme.textTheme.bodyLarge,
+            PanelSection(
+              title: 'Test mesh',
+              right: entries == null || entries.isEmpty
+                  ? 'Put back'
+                  : allDone
+                      ? 'Done'
+                      : '$left to go',
+              dividers: false,
+              children: [
+                Gutter(Text(
+                  'Connect to each node in turn over Bluetooth and put it '
+                  'back the way it was before Node Setup. Its original '
+                  'settings come from the backup made the first time it was '
+                  'set up.',
+                  style: hint,
+                )),
+                const SizedBox(height: 14),
+                if (recording)
+                  const Padding(
+                    padding:
+                        EdgeInsets.fromLTRB(panelGutter, 0, panelGutter, 12),
+                    child: PanelNote(
+                        kind: PanelNoteKind.caution,
+                        text: 'End the recording session first.'),
+                  ),
+                if (entries == null)
+                  const Center(child: CircularProgressIndicator())
+                else if (entries.isEmpty)
+                  Gutter(Text('No node is set up for testing on this phone.',
+                      key: const ValueKey('put-back-empty'), style: hint))
+                else
+                  ProcedureList(steps: [
+                    for (final (i, e) in entries.indexed)
+                      _row(i + 1, e, connectedNode, recording),
+                  ]),
+                if (_log.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < _log.length; i++)
+                    Gutter(StepLogRow(
+                      number: i + 1,
+                      text: _log[i],
+                      state: i == _log.length - 1 && _busyNode != null
+                          ? StepLogState.current
+                          : i == _log.length - 1 && _error != null
+                              ? StepLogState.failed
+                              : StepLogState.done,
+                    )),
+                ],
+                if (_busyNode != null)
+                  const Gutter(vertical: 8, LinearProgressIndicator()),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter, 8, panelGutter, 0),
+                    child: PanelNote(
+                        kind: PanelNoteKind.warning,
+                        title: 'Failed',
+                        text: _error!),
+                  ),
+                if (allDone)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter, 16, panelGutter, 0),
+                    child: Row(children: [
+                      KeyLed(on: true, color: c.ok),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('Every node is back the way it was.',
+                            key: const ValueKey('put-back-all-done'),
+                            style:
+                                PanelText.legend(context, size: 14, color: c.ok)
+                                    .copyWith(letterSpacing: 0.3)),
+                      ),
+                    ]),
+                  ),
+                if (entries != null && entries.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        panelGutter - 8, 8, panelGutter, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        key: const ValueKey('put-back-clear'),
+                        onPressed: _busyNode == null ? _clear : null,
+                        child: Text(
+                            allDone ? 'Clear the list' : 'Start the list over'),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 12),
-            if (recording)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text('End the recording session first.',
-                    style: TextStyle(color: theme.status.warning)),
-              ),
-            if (entries == null)
-              const Center(child: CircularProgressIndicator())
-            else if (entries.isEmpty)
-              Text('No node is set up for testing on this phone.',
-                  key: const ValueKey('put-back-empty'), style: hint)
-            else
-              for (final e in entries)
-                _row(e, connectedNode, recording, theme, hint),
-            for (final line in _log) Text('• $line'),
-            if (_busyNode != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: LinearProgressIndicator(),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!,
-                    style: TextStyle(color: theme.colorScheme.error)),
-              ),
-            if (allDone)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Text('Every node is back the way it was.',
-                    key: const ValueKey('put-back-all-done'),
-                    style: TextStyle(color: theme.status.ok)),
-              ),
-            if (entries != null && entries.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  key: const ValueKey('put-back-clear'),
-                  onPressed: _busyNode == null ? _clear : null,
-                  child: Text(allDone ? 'Clear the list' : 'Start the list over'),
-                ),
-              ),
-            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  Widget _row(PutBackEntry e, int? connectedNode, bool recording,
-      ThemeData theme, TextStyle? hint) {
+  ProcedureStep _row(
+      int number, PutBackEntry e, int? connectedNode, bool recording) {
     final original = TestMeshPutBack.originalFor(_backups, e.nodeNum);
     final connected = connectedNode == e.nodeNum;
     // A node that lost its role without being ticked here was forgotten
@@ -200,40 +241,47 @@ class _TestMeshPutBackScreenState extends ConsumerState<TestMeshPutBackScreen> {
             ? '$where · no original backup on this phone'
             : '$where · original saved ${backupDay(original.savedAt)}';
     final Widget? action;
-    if (e.restored) {
-      action = Icon(Icons.check_circle, color: theme.status.ok);
-    } else if (original == null) {
+    if (e.restored || original == null) {
       action = null;
     } else if (connected) {
-      action = FilledButton(
-        key: ValueKey('put-back-node-${e.nodeNum}'),
-        onPressed: _busyNode != null || recording
-            ? null
-            : () => _putBack(e, original),
-        child: const Text('Put back'),
+      action = Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: FilledButton(
+          key: ValueKey('put-back-node-${e.nodeNum}'),
+          onPressed: _busyNode != null || recording
+              ? null
+              : () => _putBack(e, original),
+          child: const Text('Put back'),
+        ),
       );
     } else {
-      action = OutlinedButton(
-        key: ValueKey('put-back-connect-${e.nodeNum}'),
-        onPressed: _busyNode != null
-            ? null
-            : () => showConnectDialog(context, askAboutBase: false),
-        child: const Text('Connect'),
+      action = Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: OutlinedButton(
+          key: ValueKey('put-back-connect-${e.nodeNum}'),
+          onPressed: _busyNode != null
+              ? null
+              : () => showConnectDialog(context, askAboutBase: false),
+          child: const Text('Connect'),
+        ),
       );
     }
-    return ListTile(
+    final (word, kind) = e.restored
+        ? ('OK', ProcedureStatus.ok)
+        : original == null
+            ? ('No backup', ProcedureStatus.fix)
+            : connected
+                ? ('Ready', ProcedureStatus.fix)
+                : ('Connect', ProcedureStatus.wait);
+    return ProcedureStep(
       key: ValueKey('put-back-row-${e.nodeNum}'),
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(switch (e.role) {
-        TestMeshRole.mobile => Icons.directions_walk,
-        TestMeshRole.base => Icons.cell_tower,
-        TestMeshRole.relay => Icons.alt_route,
-      }),
-      title: Text('${e.role.label}: '
-          '${e.name.isEmpty ? shortNodeId(e.nodeNum) : e.name}'),
-      subtitle: Text(connected && !e.restored ? '$status · connected' : status,
-          style: e.restored ? TextStyle(color: theme.status.ok) : hint),
-      trailing: action,
+      number: '$number',
+      label: '${e.role.label}: '
+          '${e.name.isEmpty ? shortNodeId(e.nodeNum) : e.name}',
+      status: word,
+      statusKind: kind,
+      subtitle: connected && !e.restored ? '$status · connected' : status,
+      action: action,
     );
   }
 }

@@ -11,6 +11,8 @@ import '../../providers.dart';
 import '../../services/last_radio.dart';
 import '../../services/radio_roles.dart';
 import '../../utils/platform_text.dart';
+import '../panel/panel.dart';
+import '../panel_screens/settings/panel_rows.dart';
 import 'session_radios.dart';
 
 /// Settings → My nodes: one row per node the app remembers as the base or
@@ -25,8 +27,11 @@ class MyNodesTiles extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final roles = ref.watch(radioRolesProvider);
+    // Rebuild the link lamps when the Bluetooth link changes.
+    ref.watch(meshLinkStateProvider);
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final role in RadioRole.values)
           if (roles.nodeOf(role) case final num?)
@@ -52,17 +57,16 @@ class _RememberedNodeTile extends ConsumerWidget {
       builder: (context, snap) {
         final label = radioIdentityLabel(nodeNum,
             dbNode: snap.data, live: radio.nodes[nodeNum]);
-        return ListTile(
+        return _NodeCard(
           key: ValueKey('my-node-${role.name}'),
-          leading: Icon(role == RadioRole.base
-              ? Icons.cell_tower
-              : Icons.directions_walk),
-          title: Text(_roleName),
-          subtitle: Text(label),
-          trailing: TextButton(
+          title: _roleName,
+          tag: role == RadioRole.base ? 'Base' : 'Mobile',
+          label: label,
+          nodeNum: nodeNum,
+          forget: PanelTextKey(
             key: ValueKey('forget-node-${role.name}'),
+            label: 'Forget',
             onPressed: () => _forget(context, ref, label),
-            child: const Text('Forget'),
           ),
         );
       },
@@ -135,15 +139,16 @@ class _RelayNodeTile extends ConsumerWidget {
       builder: (context, snap) {
         final label = radioIdentityLabel(relay.nodeNum,
             dbNode: snap.data, live: radio.nodes[relay.nodeNum]);
-        return ListTile(
+        return _NodeCard(
           key: ValueKey('my-node-relay-${relay.nodeNum}'),
-          leading: const Icon(Icons.repeat),
-          title: Text('Relay node ${relay.index}'),
-          subtitle: Text(label),
-          trailing: TextButton(
+          title: 'Relay node ${relay.index}',
+          tag: 'Relay',
+          label: label,
+          nodeNum: relay.nodeNum,
+          forget: PanelTextKey(
             key: ValueKey('forget-node-relay-${relay.nodeNum}'),
+            label: 'Forget',
             onPressed: () => _forget(context, ref, label),
-            child: const Text('Forget'),
           ),
         );
       },
@@ -183,5 +188,69 @@ class _RelayNodeTile extends ConsumerWidget {
     if (sure != true) return;
     await ref.read(radioRolesProvider).removeRelay(relay.nodeNum);
     messenger.showSnackBar(SnackBar(content: Text('Forgot $label')));
+  }
+}
+
+/// One remembered node as a small LCD card: its role tag and name above,
+/// the display with its identity, firmware (when it is the connected
+/// node) and a LINK lamp, and the Forget key.
+class _NodeCard extends ConsumerWidget {
+  const _NodeCard({
+    super.key,
+    required this.title,
+    required this.tag,
+    required this.label,
+    required this.nodeNum,
+    required this.forget,
+  });
+
+  final String title;
+  final String tag;
+  final String label;
+  final int nodeNum;
+  final Widget forget;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final radio = ref.read(meshRadioProvider);
+    final linked = radio.myNodeId == nodeNum && radio.isReady;
+    final fw = linked ? radio.capabilities.firmwareVersion : '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(panelGutter, 10, panelGutter, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PanelTag(tag),
+                  Text(title, style: panelRowTitle(context)),
+                ],
+              ),
+            ),
+            forget,
+          ]),
+          const SizedBox(height: 6),
+          LcdReadout(
+            lines: [
+              LcdLine('Node', label),
+              if (fw.isNotEmpty) LcdLine('FW', fw),
+            ],
+            lamps: [
+              Lamp(
+                label: 'Link',
+                on: linked,
+                semanticValue: linked ? 'connected' : 'not connected',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

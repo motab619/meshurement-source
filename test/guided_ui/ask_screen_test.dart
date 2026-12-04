@@ -6,6 +6,8 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesh_analyzer/services/guided/plan_intent_parser.dart'
+    show LocalPlanIntentParser;
 
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/services/guided/plan_models.dart';
@@ -62,7 +64,7 @@ void main() {
     // AI help off (the default): typed text stays on the phone.
     expect(find.textContaining('read on this phone only'), findsOneWidget);
     expect(find.textContaining('is sent to an AI helper'), findsNothing);
-    expect(find.text('Next'), findsOneWidget);
+    expect(find.text('NEXT'), findsOneWidget);
     await unmount(tester);
     await env.close();
   });
@@ -80,7 +82,7 @@ void main() {
         tester.widget<TextField>(find.byKey(const ValueKey('ask-field')));
     expect(field.controller!.text, 'I want to compare antennas');
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
 
     expect(env.parser.asked, isEmpty, reason: 'a chip never calls the parser');
@@ -118,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Compare antennas'));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(env.runner.created, hasLength(1));
     expect(await tester.runAsync(() => env.db.getTestPlan(oldDraft)), isNull);
@@ -136,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Compare range settings'));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     // US ladder: … MEDIUM_SLOW, MEDIUM_FAST, MEDIUM_TURBO, SHORT_SLOW …
     expect(env.runner.created.single.variants, ['MEDIUM_FAST', 'MEDIUM_TURBO']);
@@ -151,7 +153,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('ask-field')),
         'test my two antennas up the hill');
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(env.parser.asked, ['test my two antennas up the hill']);
     expect(env.parser.lastContext!.protocol, 'meshtastic');
@@ -180,7 +182,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('ask-field')), 'power stuff');
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
 
     expect(find.byKey(const ValueKey('ask-clarification')), findsOneWidget);
@@ -189,11 +191,57 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(env.runner.created, isEmpty);
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(env.parser.asked, hasLength(1), reason: 'not parsed twice');
     expect(env.runner.created.single.template, PlanTemplate.txPower);
     expect(env.runner.created.single.variants, ['20', '27']);
+    await unmount(tester);
+    await env.close();
+  });
+
+  testWidgets(
+      'text that matches no test: says so, picks no chip, a second Next '
+      'starts nothing (Andy 2026-11-30)', (tester) async {
+    final env = await GuidedEnv.create(
+      parser: FakePlanIntentParser(
+        guess: const PlanIntentGuess(
+          intent: PlanIntent(
+              template: PlanTemplate.antennas, variants: ['A', 'B']),
+          confidence: 0.3,
+          understood: false,
+        ),
+      ),
+    );
+    await tester.pumpWidget(env.app(const AskScreen()));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ask-field')),
+        'I want to see how to eat pepperoni pizza.');
+    await tester.tap(find.text('NEXT'));
+    await settle(tester);
+    expect(find.text(LocalPlanIntentParser.notUnderstood), findsOneWidget);
+    expect(find.textContaining('below'), findsNothing);
+    await tester.tap(find.text('NEXT'));
+    await settle(tester);
+    expect(env.runner.created, isEmpty);
+    expect(find.text(LocalPlanIntentParser.notUnderstood), findsOneWidget);
+    await unmount(tester);
+    await env.close();
+  });
+
+  testWidgets('a question about the mesh around offers Start a Survey',
+      (tester) async {
+    final env = await GuidedEnv.create();
+    await tester.pumpWidget(env.app(const AskScreen()));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ask-field')),
+        'how many nodes are around me?');
+    await tester.tap(find.text('NEXT'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('ask-start-survey')), findsOneWidget);
+    expect(find.textContaining('That is a Survey'), findsOneWidget);
+    expect(env.parser.asked, isEmpty, reason: 'never sent to the AI');
+    expect(env.runner.created, isEmpty);
     await unmount(tester);
     await env.close();
   });
@@ -203,7 +251,7 @@ void main() {
     final env = await GuidedEnv.create();
     await tester.pumpWidget(env.app(const AskScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(find.byKey(const ValueKey('ask-clarification')), findsOneWidget);
     expect(env.runner.created, isEmpty);
@@ -219,7 +267,7 @@ void main() {
           template: PlanTemplate.antennas, variants: ['Whip', 'Fiberglass']),
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(env.runner.created.single.variants, ['Whip', 'Fiberglass']);
     await unmount(tester);
@@ -233,7 +281,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('How far does it reach?'));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(find.text('Which map is this test for?'), findsOneWidget);
     await tester.tap(find.text('Map 2'));
@@ -248,7 +296,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Compare two nodes'));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     final maps = await none.db.getAllCoverageMaps();
     expect(maps.map((m) => m.name), ['Guided tests']);
@@ -266,7 +314,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Compare antennas'));
     await tester.pump();
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(find.text('Name at least two things to compare.'), findsOneWidget);
     expect(find.byType(PlanScreen), findsNothing);
@@ -289,7 +337,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('ask-field')), 'three antennas');
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(find.text('Meshurement Pro'), findsWidgets);
     expect(env.runner.created, isEmpty);
@@ -329,7 +377,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('ask-field')), 'two antennas');
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('NEXT'));
     await settle(tester);
     expect(find.text('Meshurement Pro'), findsWidgets);
     expect(env.runner.created, isEmpty);

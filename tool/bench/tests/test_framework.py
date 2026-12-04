@@ -48,7 +48,8 @@ def test_all_order_and_needs() -> None:
     names = [n for n in scenarios.ALL if n not in scenarios.SEPARATE]
     assert names[0] == "radio-setup" and names[-2:] == ["backups", "test-mesh-put-back"]
     assert set(names) == {"radio-setup", "public-channel-refusal", "recorded-session",
-                          "pki-recovery", "remote-base-change", "exports", "backups",
+                          "pki-recovery", "remote-base-change", "exports", "trace-route",
+                          "backups",
                           "relay-setup", "relay-session", "two-way", "base-logger",
                           "base-log-import", "network-drive", "test-mesh-put-back"}
     assert scenarios.SEPARATE <= set(scenarios.ALL)
@@ -63,6 +64,7 @@ def test_all_order_and_needs() -> None:
     # everything that uses it.
     i = names.index("relay-setup")
     assert names.index("remote-base-change") < i < names.index("relay-session") < names.index("two-way")
+    assert names.index("trace-route") < i
 
 
 def test_ordered() -> None:

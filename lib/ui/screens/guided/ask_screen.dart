@@ -11,12 +11,14 @@ import '../../../data/radio/mesh_radio.dart';
 import '../../../data/radio/meshcore/meshcore_presets.dart';
 import '../../../data/radio/meshtastic/meshtastic_presets.dart';
 import '../../../providers.dart';
+import '../../../services/live/live_mode.dart' show chosenStartModeProvider;
+import '../../panel_screens/start/start_kit.dart' show StartMode;
 import '../../../services/guided/plan_intent_parser.dart'
-    show AiPlanIntentParser;
+    show AiPlanIntentParser, LocalPlanIntentParser, looksLikeSurvey;
 import '../../../services/guided/plan_models.dart';
 import '../../../services/privacy_settings.dart';
 import '../../../services/pro_entitlement.dart';
-import '../../theme/app_theme.dart';
+import '../../panel/panel.dart';
 import '../../widgets/ai_analysis_card.dart' show showAiConsentSheet;
 import '../../widgets/guided/guided_styles.dart';
 import '../pro_paywall_screen.dart';
@@ -117,6 +119,10 @@ class _AskScreenState extends ConsumerState<AskScreen> {
   final _text = TextEditingController();
   PlanTemplate? _selected;
   String? _clarification;
+
+  /// The text asked about the mesh around (a Survey): the note offers
+  /// Start a Survey.
+  bool _surveyHint = false;
   PlanIntentGuess? _guess;
   String? _guessedText;
   bool _busy = false;
@@ -135,6 +141,15 @@ class _AskScreenState extends ConsumerState<AskScreen> {
   void dispose() {
     _text.dispose();
     super.dispose();
+  }
+
+  /// Leave the guided test for the Live tab's start form, on Survey.
+  Future<void> _startSurvey() async {
+    await ref.read(chosenStartModeProvider.notifier).choose(StartMode.survey);
+    if (!mounted) return;
+    ref.read(mainTabProvider.notifier).state = 0;
+    ref.read(openStartFormProvider.notifier).state = true;
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   void _pick(PlanTemplate t) {
@@ -173,12 +188,25 @@ class _AskScreenState extends ConsumerState<AskScreen> {
     final ctx = _context(radio);
     PlanIntent? intent;
 
+    if (text.isNotEmpty &&
+        templateForSentence(text) == null &&
+        looksLikeSurvey(text)) {
+      setState(() {
+        _surveyHint = true;
+        _selected = null;
+        _guess = null;
+        _clarification = 'That is a Survey, not a guided test: drive or walk '
+            'with your node and the app logs every node you hear, where, '
+            'and how well.';
+      });
+      return;
+    }
     final chip = text.isEmpty ? _selected : templateForSentence(text);
     if (chip != null) {
       intent = _local(chip, ctx, radio);
     } else if (text.isEmpty) {
       setState(() => _clarification =
-          'Pick one of the tests below, or say what you want to find out.');
+          'Pick one of the tests above, or say what you want to find out.');
       return;
     } else if (_guess != null && _guessedText == text && _selected != null) {
       // Second Next after a clarification: the pre-selected (or changed)
@@ -206,6 +234,20 @@ class _AskScreenState extends ConsumerState<AskScreen> {
       if (!mounted) return;
       _guess = guess;
       _guessedText = text;
+      if (!guess.understood || guess.confidence < 0.2) {
+        // Nothing to go on (Andy 2026-11-30, "how to eat pepperoni pizza"):
+        // no chip is picked for them, so a second Next can't start a test
+        // they never asked for.
+        setState(() {
+          _busy = false;
+          _selected = null;
+          _guess = null;
+          _clarification = guess.understood && guess.clarification != null
+              ? guess.clarification
+              : LocalPlanIntentParser.notUnderstood;
+        });
+        return;
+      }
       if (guess.confidence < 0.5 || guess.intent.validate() != null) {
         setState(() {
           _busy = false;
@@ -259,8 +301,16 @@ class _AskScreenState extends ConsumerState<AskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final c = PanelColors.of(context);
+    final keys = [
+      for (final (i, t) in PlanTemplate.values.indexed)
+        _TestKey(
+          template: t,
+          legend: 'F${i + 1}',
+          selected: _selected == t,
+          onTap: () => _pick(t),
+        ),
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('Guided test')),
       body: WideColumn(
@@ -270,89 +320,136 @@ class _AskScreenState extends ConsumerState<AskScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Text('WHAT DO YOU WANT TO FIND OUT?',
-                      style: context.guidedCaption),
-                  const SizedBox(height: 6),
-                  Text('Pick one, or say it in your own words.',
-                      style: context.guidedTitle.copyWith(fontSize: 21)),
-                  // Chips first and no autofocus: the keyboard used to cover
-                  // the fifth chip ("How far does it reach?") on a phone
-                  // (tester assessment C10).
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                  GuidedPanel(
+                    headerLeft: 'Guided test',
+                    headerRight: 'Step 1 · ask',
                     children: [
-                      for (final t in PlanTemplate.values)
-                        _Chip(
-                          template: t,
-                          selected: _selected == t,
-                          onTap: () => _pick(t),
+                      const SizedBox(height: 6),
+                      Text('WHAT DO YOU WANT TO FIND OUT?',
+                          style: context.guidedCaption),
+                      const SizedBox(height: 6),
+                      Text('Pick one, or say it in your own words.',
+                          style: context.guidedTitle.copyWith(fontSize: 19)),
+                      // Keys first and no autofocus: the keyboard used to
+                      // cover the fifth one ("How far does it reach?") on
+                      // a phone (tester assessment C10).
+                      const SizedBox(height: 14),
+                      const Silkscreen('Test'),
+                      const SizedBox(height: 10),
+                      PanelKeyRow(keys: keys.sublist(0, 2)),
+                      const SizedBox(height: 12),
+                      PanelKeyRow(keys: keys.sublist(2, 4)),
+                      const SizedBox(height: 12),
+                      keys[4],
+                      const SizedBox(height: 18),
+                      const Silkscreen('Or in your words'),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('ask-field'),
+                        controller: _text,
+                        minLines: 2,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.done,
+                        style: PanelText.body(context, color: c.legend)
+                            .copyWith(fontSize: 16),
+                        onChanged: (_) {
+                          if (_clarification != null || _surveyHint) {
+                            setState(() {
+                              _clarification = null;
+                              _surveyHint = false;
+                            });
+                          }
+                        },
+                        onSubmitted: (_) => _next(),
+                        decoration: InputDecoration(
+                          hintText: 'e.g. which of my two antennas gets '
+                              'further up the hill',
+                          hintStyle: PanelText.body(context, color: c.muted),
+                          filled: true,
+                          fillColor: c.keyFace,
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(5),
+                            borderSide:
+                                BorderSide(color: c.keyEdge, width: 1.5),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(5),
+                            borderSide: BorderSide(color: c.accent, width: 2),
+                          ),
+                          border: const OutlineInputBorder(),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    key: const ValueKey('ask-field'),
-                    controller: _text,
-                    minLines: 3,
-                    maxLines: 5,
-                    textInputAction: TextInputAction.done,
-                    style: const TextStyle(fontSize: 17),
-                    onChanged: (_) {
-                      if (_clarification != null) {
-                        setState(() => _clarification = null);
-                      }
-                    },
-                    onSubmitted: (_) => _next(),
-                    decoration: const InputDecoration(
-                      hintText:
-                          'e.g. which of my two antennas gets further up the hill',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  if (_clarification != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        _clarification!,
-                        key: const ValueKey('ask-clarification'),
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(color: theme.status.warning),
                       ),
-                    ),
-                  const SizedBox(height: 16),
-                  if (!(ref.watch(isProProvider).valueOrNull ??
-                      ref.read(proEntitlementProvider).isPro)) ...[
-                    Text(
-                      // The free trial is named only when StoreKit says
-                      // this account can still have one.
-                      (ref.watch(proStatusProvider).valueOrNull?.yearly
-                                  ?.trialLabel ??
-                              ref.read(proEntitlementProvider).status.yearly
-                                  ?.trialLabel) !=
-                              null
-                          ? 'Guided tests come with ${AppInfo.proName}. Pick '
-                              'what to find out, then Next shows the price '
-                              'and the free trial.'
-                          : 'Guided tests come with ${AppInfo.proName}. Pick '
-                              'what to find out, then Next shows the price.',
-                      key: const ValueKey('ask-pro-line'),
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: theme.colorScheme.primary),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Text(
-                    ref.watch(privacyProvider).aiConsent
-                        ? 'The app builds the plan itself. When AI help is on, '
-                            'what you type is sent to an AI helper to work out '
-                            'which test you mean. No positions, node ids or '
-                            'keys are ever sent.'
-                        : 'The app builds the plan itself. AI help is off, so '
-                            'what you type is read on this phone only. You can '
-                            'turn AI help on in Settings → Privacy.',
-                    style: context.guidedFine,
+                      if (_clarification != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: PanelNote(
+                            key: const ValueKey('ask-clarification'),
+                            kind: PanelNoteKind.caution,
+                            title: 'Check',
+                            text: _clarification!,
+                          ),
+                        ),
+                      if (_surveyHint)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: PanelKeySecondary(
+                            key: const ValueKey('ask-start-survey'),
+                            title: 'Start a Survey',
+                            onPressed: _startSurvey,
+                          ),
+                        ),
+                      if (!(ref.watch(isProProvider).valueOrNull ??
+                          ref.read(proEntitlementProvider).isPro)) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: PanelTag('Pro'),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                // The free trial is named only when StoreKit
+                                // says this account can still have one.
+                                (ref
+                                                .watch(proStatusProvider)
+                                                .valueOrNull
+                                                ?.yearly
+                                                ?.trialLabel ??
+                                            ref
+                                                .read(proEntitlementProvider)
+                                                .status
+                                                .yearly
+                                                ?.trialLabel) !=
+                                        null
+                                    ? 'Guided tests come with ${AppInfo.proName}. '
+                                        'Pick what to find out, then Next shows '
+                                        'the price and the free trial.'
+                                    : 'Guided tests come with ${AppInfo.proName}. '
+                                        'Pick what to find out, then Next shows '
+                                        'the price.',
+                                key: const ValueKey('ask-pro-line'),
+                                style: PanelText.body(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Text(
+                        ref.watch(privacyProvider).aiConsent
+                            ? 'The app builds the plan itself. When AI help is '
+                                'on, what you type is sent to an AI helper to '
+                                'work out which test you mean. No positions, '
+                                'node ids or keys are ever sent.'
+                            : 'The app builds the plan itself. AI help is off, '
+                                'so what you type is read on this phone only. '
+                                'You can turn AI help on in Settings → Privacy.',
+                        style: context.guidedFine,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -366,57 +463,44 @@ class _AskScreenState extends ConsumerState<AskScreen> {
           ],
         ),
       ),
-      backgroundColor: scheme.surface,
     );
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({
+/// The short key title of a test ("ANTENNAS"); the key's sentence is the
+/// template's chip text.
+String testKeyTitle(PlanTemplate t) => switch (t) {
+      PlanTemplate.antennas => 'Antennas',
+      PlanTemplate.rangeSettings => 'Range',
+      PlanTemplate.radios => 'Nodes',
+      PlanTemplate.txPower => 'TX power',
+      PlanTemplate.reach => 'Reach',
+    };
+
+/// One test as a hard key with an LED: legend F1…F5, a short title, and
+/// the chip sentence ("Compare antennas") under it.
+class _TestKey extends StatelessWidget {
+  const _TestKey({
     required this.template,
+    required this.legend,
     required this.selected,
     required this.onTap,
   });
 
   final PlanTemplate template;
+  final String legend;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    // VoiceOver hears the chip's words and whether it is selected, not the
-    // decorative glyph.
-    return Semantics(
-        button: true,
-        selected: selected,
-        label: template.chip,
-        excludeSemantics: true,
-        child: Material(
-          color:
-              selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            side: BorderSide(
-                color: selected ? scheme.primary : scheme.outlineVariant),
-          ),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(
-                    text: '${chipGlyph(template)} ',
-                    style: TextStyle(color: scheme.secondary),
-                  ),
-                  TextSpan(text: template.chip),
-                ]),
-                style: TextStyle(fontSize: 14, color: scheme.onSurface),
-              ),
-            ),
-          ),
-        ));
+    return PanelKey(
+      key: ValueKey('ask-key-${template.name}'),
+      legend: legend,
+      title: testKeyTitle(template),
+      description: template.chip,
+      selected: selected,
+      onPressed: onTap,
+    );
   }
 }
