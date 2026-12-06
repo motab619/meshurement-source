@@ -41,7 +41,7 @@ NetReception on(String mesh, NetReception r) => NetReception(
 void main() {
   group('paint rule D2 per mesh', () {
     const relayMt = 0x11110029; // Meshtastic node ending in 0x29
-    const relayMc = 0xAABB0029; // MeshCore node ending in 0x29
+    const relayMc = 0x29AABB00; // MeshCore node whose key starts 0x29
     const far = 0x22220077;
 
     test('a relay byte matches only its own mesh\'s direct nodes', () {
@@ -55,7 +55,7 @@ void main() {
       expect(p.paintsFor(recs[1]), isNull);
       expect(p.directNodesOf(mt), {relayMt});
       expect(p.directNodesOf(mc), isEmpty);
-      // Once a MeshCore node ending in 0x29 is heard directly, it does.
+      // Once a MeshCore node whose key starts 0x29 is heard directly, it does.
       final both = [...recs, on(mc, rx(2, relayMc, session: 2))];
       final q = NetworkPaintable.fromReceptions(both);
       expect(q.paintsFor(both[1]), relayMc);
@@ -72,7 +72,7 @@ void main() {
     });
 
     test('own nodes never paint on either mesh', () {
-      const me = 0x99990029;
+      const me = 0x29990029; // starts and ends in 0x29
       final recs = [
         on(mt, rx(0, me)),
         on(mc, rx(0, relayMc, session: 2)),
@@ -80,7 +80,7 @@ void main() {
       ];
       final p = NetworkPaintable.fromReceptions(recs, exclude: {me});
       expect(p.paintsFor(recs[0]), isNull);
-      // A byte one of our own nodes ends in is ambiguous: no paint.
+      // A byte that could be one of our own nodes is ambiguous: no paint.
       expect(p.paintsFor(recs[2]), isNull);
       expect(p.directNodes, {relayMc});
     });

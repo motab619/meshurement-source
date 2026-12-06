@@ -482,14 +482,22 @@ NodeReading? nodeReadingFrom(int portNum, List<int> payload) {
 /// zero-hop broadcast trace routes ([MeshtasticRadio.traceNearbyNodes]).
 /// Heard directly, it is then a `discover` packet with how the answering
 /// node heard us ([nearbyTraceUplinkSnr]) as [ReceivedPacket.uplinkSnr].
+///
+/// [clockOffset] is how far the node's clock is behind the phone's (see
+/// [NodeClock]); it is added to rx_time so [ReceivedPacket.rxTime] is
+/// in the phone's time.
 ReceivedPacket? receivedPacketFrom(pb.MeshPacket packet,
-    {int? myNodeNum, bool queued = false, bool answersNearbyTrace = false}) {
+    {int? myNodeNum,
+    bool queued = false,
+    bool answersNearbyTrace = false,
+    Duration clockOffset = Duration.zero}) {
   final from = packet.from;
   if (from == 0 || from == myNodeNum) return null;
   // rx_time is epoch seconds from the radio's clock, 0 when it has no time.
   final rxTime = packet.rxTime == 0
       ? null
-      : DateTime.fromMillisecondsSinceEpoch(packet.rxTime * 1000, isUtc: true);
+      : DateTime.fromMillisecondsSinceEpoch(packet.rxTime * 1000, isUtc: true)
+          .add(clockOffset);
 
   // Encrypted packets (channel we don't have the key for) have no portnum.
   final int portNum = packet.hasDecoded() ? packet.decoded.portnum.value : 0;
@@ -585,10 +593,60 @@ String hopPacketTypeOf(List<int> payload) => switch (decodeHopFrame(payload)) {
       _ => PacketType.other,
     };
 
-/// RSSI is never 0 for a packet actually received over the air; locally
-/// generated or queued packets carry rssi 0 and no signal data.
+/// Follows how far a node's clock is behind the phone's, from the packets
+/// the node hands over as it hears them: each one's rx_time is the node's
+/// "now". A delayed packet can only make the node look further behind, so
+/// the smallest lag seen is the offset (a larger one only after three
+/// packets in a row agree); within [tolerance] it counts as none.
+/// A node without GPS can be months off (bench 2026-12-03: a T096 107 days
+/// behind, so every packet looked replayed and the base logger answered
+/// none).
+class NodeClock {
+  NodeClock({this.tolerance = const Duration(seconds: 60)});
+
+  final Duration tolerance;
+  Duration? _lag;
+
+  /// Add to a node time to get the phone's time. Zero until [observe] has
+  /// seen a packet.
+  Duration get offset {
+    final lag = _lag;
+    return lag != null && lag.abs() > tolerance ? lag : Duration.zero;
+  }
+
+  /// A packet with rx_time [rxTimeSec] (0 = the node has no time) was handed
+  /// over at [now].
+  void observe(int rxTimeSec, DateTime now) {
+    if (rxTimeSec == 0) return;
+    final lag = now.difference(
+        DateTime.fromMillisecondsSinceEpoch(rxTimeSec * 1000, isUtc: true));
+    final known = _lag;
+    if (known == null || lag <= known + tolerance) {
+      if (known == null || lag < known) _lag = lag;
+      _laterCount = 0;
+      _laterLag = null;
+      return;
+    }
+    // Further behind than known: a delayed packet, unless it keeps coming
+    // (the node's clock was set back, e.g. it ran ahead and got GPS time).
+    final later = _laterLag;
+    _laterLag = later == null || lag < later ? lag : later;
+    if (++_laterCount >= 3) {
+      _lag = _laterLag;
+      _laterCount = 0;
+      _laterLag = null;
+    }
+  }
+
+  int _laterCount = 0;
+  Duration? _laterLag;
+}
+
+/// Locally generated or queued packets carry rssi 0 and snr 0: no signal
+/// data. Some boards report rssi 0 with a real SNR for packets heard over
+/// the air (Heltec T096 on 2.7.26, bench 2026-12-03); the SNR is kept then.
 double? _rxSnrOf(pb.MeshPacket packet) =>
-    packet.rxRssi != 0 ? packet.rxSnr : null;
+    packet.rxRssi != 0 || packet.rxSnr != 0 ? packet.rxSnr : null;
 
 int? _rxRssiOf(pb.MeshPacket packet) =>
     packet.rxRssi != 0 ? packet.rxRssi : null;
@@ -776,6 +834,10 @@ class MeshtasticRadio
   /// phone was away (firmware PhoneAPI sends the queue right after
   /// config_complete_id). Those packets are not "heard now".
   bool _replaying = false;
+
+  /// The node's clock against the phone's, learned from packets handed over
+  /// live; new for every connection.
+  NodeClock _nodeClock = NodeClock();
   bool _drainAgain = false;
 
   RadioConnectionState _state = RadioConnectionState.disconnected;
@@ -1078,6 +1140,27 @@ class MeshtasticRadio
   @override
   RadioDescriptor? get descriptor => _descriptor;
 
+  /// Give the node the phone's time, as the Meshtastic apps do on connect:
+  /// a node without GPS otherwise keeps whatever its clock says (its build
+  /// date after a flash). No ACK asked for; the firmware ignores it when it
+  /// has better time (GPS).
+  void _sendTime() {
+    final num = myNodeNum;
+    if (num == null) return;
+    _write(pb.ToRadio(
+      packet: pb.MeshPacket(
+        id: newPacketId(),
+        to: num,
+        decoded: pb.Data(
+          portnum: pb.PortNum.ADMIN_APP,
+          payload: pb.AdminMessage(
+            setTimeOnly: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          ).writeToBuffer(),
+        ),
+      ),
+    )).catchError((_) {});
+  }
+
   /// Demo mode (screenshots): pretends to be a connected radio. Nothing is
   /// ever sent over Bluetooth.
   @override
@@ -1221,6 +1304,8 @@ class MeshtasticRadio
     _ownFixTimer =
         Timer.periodic(ownFixRefreshInterval, (_) => _refreshOwnFix());
     _setState(RadioConnectionState.ready);
+    _nodeClock = NodeClock();
+    _sendTime();
     _rememberSelf();
     _requestDrain(); // catch anything that arrived during the handshake
   }
@@ -1519,10 +1604,22 @@ class MeshtasticRadio
     // radio is replaying what it buffered while the phone was away; those
     // are not "heard now" (bench 2026-10-26: two beacons from a 9-minute
     // Bluetooth outage were recorded at the reconnect time and place).
+    final queued = _replaying || !isReady;
+    if (!queued) {
+      final before = _nodeClock.offset;
+      _nodeClock.observe(packet.rxTime, DateTime.now());
+      final offset = _nodeClock.offset;
+      if (offset != before &&
+          (offset - before).abs() > const Duration(seconds: 60)) {
+        DiagLog.instance.log(
+            'radio', 'node clock is ${offset.inSeconds} s behind the phone');
+      }
+    }
     final received = receivedPacketFrom(packet,
         myNodeNum: myNodeNum,
-        queued: _replaying || !isReady,
-        answersNearbyTrace: answersNearbyTrace);
+        queued: queued,
+        answersNearbyTrace: answersNearbyTrace,
+        clockOffset: _nodeClock.offset);
     if (received != null) _packetController.add(received);
   }
 

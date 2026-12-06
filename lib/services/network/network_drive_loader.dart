@@ -172,8 +172,7 @@ class NetworkMapReport {
   /// [networkDensityMinNodes] nodes or more.
   /// Judged over every drive, so a free user is only offered the Pro
   /// layer where it would show something.
-  bool get densityUseful =>
-      analysis.density.maxCount >= networkDensityMinNodes;
+  bool get densityUseful => analysis.density.maxCount >= networkDensityMinNodes;
 
   /// Density may be drawn: allowed (D3) and worth showing.
   bool get densityAvailable => proAvailable && densityUseful;

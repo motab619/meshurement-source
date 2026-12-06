@@ -67,6 +67,7 @@ class DemoMeshSeeder {
     DateTime? now,
     bool importedBaseLog = true,
     bool networkLive = false,
+    bool bothMeshes = false,
   }) async {
     final t = now ?? DateTime.now();
     final self = (await db.getNodeByMeshId(mobileNodeNum))!.id;
@@ -124,7 +125,7 @@ class DemoMeshSeeder {
         baseRigJson:
             baseRig == null ? null : RigSpec.fromProfile(baseRig).encode(),
         hwAntenna: 'Stock stubby',
-        hwNodeModel: 'Seeed T1000-E',
+        hwNodeModel: 'T-Echo',
         pingIntervalSec: 15,
         loraPreset: 'MEDIUM_FAST',
         packetAirtimeMs:
@@ -225,6 +226,30 @@ class DemoMeshSeeder {
         mobileNodeNum: mobileNodeNum,
         uuid: 'demo-drive-2',
         active: networkLive);
+    // `network-both`: a second node in the car listened to a MeshCore
+    // mesh on that drive (its own session on the same map, as SecondNode
+    // records it).
+    if (bothMeshes) {
+      for (final n in demoMeshCoreNodes) {
+        nodeRows[n.num] = await db.upsertNode(
+            nodeId: n.num,
+            longName: n.longName,
+            shortName: n.shortName,
+            hwModel: n.hw);
+      }
+      await _insertDrive(
+          db,
+          netMap,
+          buildMeshCoreDrive(
+              main: d2, seed: 8, carGainDbi: 3.0, carLossDb: 6.0),
+          start2,
+          name: 'Loop with the roof whip',
+          withPro: true,
+          nodeRows: nodeRows,
+          mobileNodeNum: mobileNodeNum,
+          uuid: 'demo-drive-2-meshcore',
+          meshCore: true);
+    }
 
     return DemoMeshIds(
       relayMapId: mapId,
@@ -442,7 +467,7 @@ class DemoMeshSeeder {
       deviceRole: const Value('CLIENT'),
       hopLimit: const Value(3),
       firmware: const Value('2.8.1.demo'),
-      hwModel: const Value('TRACKER_T1000_E'),
+      hwModel: const Value('RAK4631'),
       baseLat: const Value(coveBaseLat),
       baseLon: const Value(coveBaseLon),
       basePosSource: const Value('device'),
@@ -678,15 +703,18 @@ class DemoMeshSeeder {
     required int mobileNodeNum,
     required String uuid,
     bool active = false,
+    bool meshCore = false,
   }) async {
     final sid = await db.createSession(
       coverageMapId: mapId,
       name: name,
       mode: SessionMode.network,
-      hwAntenna: withPro ? 'Whip 5.8 dBi' : 'Stock stubby',
-      hwNodeModel: 'Seeed T1000-E',
-      loraPreset: 'LONG_FAST',
-      channelName: '',
+      hwAntenna:
+          meshCore ? 'Mag-mount 3 dBi' : (withPro ? 'Whip 5.8 dBi' : 'Stock stubby'),
+      hwNodeModel: meshCore ? 'RAK4631' : 'T-Echo',
+      loraPreset: meshCore ? demoMeshCorePresetId : 'LONG_FAST',
+      protocol: meshCore ? 'meshcore' : 'meshtastic',
+      channelName: meshCore ? 'Public' : '',
       recordedWithPro: withPro,
       uuid: uuid,
     );
@@ -718,9 +746,11 @@ class DemoMeshSeeder {
           rxSnr: Value(h.snr),
           rxRssi: Value(h.rssi),
           hopCount: Value(h.hops),
-          hopStart: const Value(3),
-          hopLimit: Value(3 - h.hops),
-          relayNode: Value(h.relayByte),
+          // MeshCore has no hop limit; only a relayed flood names a relay.
+          hopStart: Value(meshCore ? null : 3),
+          hopLimit: Value(meshCore ? null : 3 - h.hops),
+          relayNode: Value(meshCore && h.hops == 0 ? null : h.relayByte),
+          uplinkSnr: Value(h.uplinkSnr),
           fromNodeNum: Value(h.from.num),
           toNodeNum: const Value(0xffffffff),
           meshPacketId: Value(h.packetId),

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+import 'network_meshes.dart';
 import 'network_types.dart';
 
 /// What paints in Network Mode (`docs/design/network-mode.md` D2).
@@ -53,7 +54,7 @@ Map<String, Set<int>> directlyHeardByMesh(Iterable<NetReception> receptions,
 /// Resolves receptions to the node they paint for, against a fixed direct
 /// set per mesh (the whole map's, for maps, density and summaries).
 class NetworkPaintable {
-  /// Mesh → last byte → the direct nodes ending in it.
+  /// Mesh → relay byte ([relayByteOfNode]) → the direct nodes with it.
   final Map<String, Map<int, List<int>>> _byLastByte = {};
   final Map<String, Set<int>> _direct = {};
 
@@ -88,7 +89,7 @@ class NetworkPaintable {
   bool _add(int node, String mesh) {
     if (exclude.contains(node)) return false;
     if (!(_direct[mesh] ??= {}).add(node)) return false;
-    ((_byLastByte[mesh] ??= {})[node & 0xff] ??= []).add(node);
+    ((_byLastByte[mesh] ??= {})[relayByteOfNode(node, mesh)] ??= []).add(node);
     return true;
   }
 
@@ -103,15 +104,19 @@ class NetworkPaintable {
   Set<int> directNodesOf(String mesh) =>
       Set.unmodifiable(_direct[mesh] ?? const <int>{});
 
-  /// The direct node of [mesh] whose last byte is [relayByte], or null when
+  /// The direct node of [mesh] whose relay byte ([relayByteOfNode]: the
+  /// number's last byte on Meshtastic, its first on MeshCore) is
+  /// [relayByte], or null when
   /// none or more than one match. With [originNum] (the relayed packet's
   /// sender), a byte the originator ends in is ambiguous too, so the signal
   /// can't be put on the originator; so is a byte one of our own nodes ends
   /// in.
   int? relayFor(int relayByte, {int? originNum, String mesh = ''}) {
     final b = relayByte & 0xff;
-    if (originNum != null && (originNum & 0xff) == b) return null;
-    if (exclude.any((n) => (n & 0xff) == b)) return null;
+    if (originNum != null && relayByteOfNode(originNum, mesh) == b) {
+      return null;
+    }
+    if (exclude.any((n) => relayByteOfNode(n, mesh) == b)) return null;
     final m = _byLastByte[mesh]?[b];
     return (m != null && m.length == 1) ? m.single : null;
   }

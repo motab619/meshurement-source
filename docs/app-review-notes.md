@@ -6,13 +6,11 @@ Submit builds made by `cd ios && fastlane release`. Since 2026-11-18 no iOS buil
 
 Apple's Notes field holds 4000 characters. This is the text that is in App Store Connect; change both together. The longer first draft (6342 characters, with the full feature tour) is in git history before 2026-11-24.
 
-Thank you for reviewing Meshurement 1.1.
-
 WHAT THE APP NEEDS
-Meshurement measures LoRa mesh radio coverage with a node paired to the iPhone or iPad over Bluetooth (Meshtastic®-compatible or MeshCore companion nodes). A Link test uses two nodes, a fixed "base" and a "mobile"; a Survey uses one and maps the nodes it hears. Without nodes the Live map stays empty, so the app has a demo, and a screen recording with real nodes is attached.
+Meshurement measures LoRa mesh radio coverage with a node paired to the iPhone or iPad over Bluetooth (Meshtastic®-compatible or MeshCore companion nodes). A Link test uses two nodes, a fixed "base" and a "mobile"; a Survey uses one and maps the nodes it hears. Without nodes the Live map stays empty, so the app has a demo, and a recording with real nodes is attached.
 
 DEMO WITHOUT NODES
-1. Settings (bottom tab) > About Meshurement (at the bottom).
+1. Settings > About Meshurement.
 2. Long-press the Meshurement wordmark at the top.
 3. Tap "Open demo", close the app (swipe it away) and open it again.
 The app now runs on sample data (a pretend connected node and recorded sessions at La Quinta Cove): map, charts, pings, coverage maps, Compare, Field Reports and the guided-test planner. Nothing is sent over Bluetooth and no permission prompts appear. Every Pro feature is on in the demo, so the paywall and PRO tags do not appear there: please check the subscription first. To leave: long-press the wordmark again, tap "Leave demo", reopen the app.
@@ -24,10 +22,10 @@ Auto-renewable yearly subscription, $5.00/year, 1-month free trial. The core app
 It shows the price, trial, renewal terms, Restore Purchases, Terms of Use and Privacy Policy. Pro adds: guided tests, comparing sessions (with optional AI analysis), more than two hardware profiles, the Live Activity (iPhone only), changing the base node from a distance (Meshtastic nodes), three extra Field Report styles, more than one relay node, base log import, the Survey density view and the AI reading of a Survey. If Pro lapses, everything already made stays viewable and exportable.
 
 WHERE THE PRO FEATURES ARE (IN THE DEMO)
-- Compare: Results tab > "La Quinta Cove – Medium Fast" > Compare (top right) > pick sessions A and B > Compare. "Analyze with AI" (turn on Settings > Privacy > "AI helpers" first) shows a sample labelled "Sample analysis (demo)" and sends nothing: our server only answers a genuine copy of the app with a real Pro purchase. A real analysis is in the recording.
+- Compare: Results tab > "La Quinta Cove – Medium Fast" > Compare (top right) > pick sessions A and B > Compare. "Analyze with AI" (turn on Settings > Privacy > "AI helpers" first) shows a sample labelled "Sample analysis (demo)" and sends nothing: our server only answers a genuine copy of the app with a real Pro purchase. A real AI reading (of a Survey) is in the recording.
 - Guided tests: Results tab > "Plan a test". Planning works in the demo; running the steps needs two real nodes.
 - Field Report styles: open a map > the report icon beside a session > pick a style (Pop, Bridge and Mission are Pro).
-- Live Activity, relay nodes, the base logger, a Survey and changing the base from a distance need real nodes; they are in the recording.
+- Live Activity, a Survey with its AI reading and changing the base from a distance need real nodes; they are in the recording. Relay nodes and the base logger need a third node and are not shown.
 
 The lifetime product (com.andybrunker.meshAnalyzer.pro.lifetime) is not sold in the app. It exists only so beta testers can redeem App Store offer codes for it.
 

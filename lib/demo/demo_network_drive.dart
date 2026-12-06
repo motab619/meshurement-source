@@ -240,8 +240,12 @@ class DemoNetRx {
   final int rssi;
   final LatLng at;
   final int packetId;
+
+  /// How the node heard us (a MeshCore repeater's discovery answer).
+  final double? uplinkSnr;
   const DemoNetRx(this.t, this.from, this.type, this.hops, this.relayByte,
-      this.snr, this.rssi, this.at, this.packetId);
+      this.snr, this.rssi, this.at, this.packetId,
+      {this.uplinkSnr});
 }
 
 /// One automatic trace route of a drive.
@@ -430,4 +434,197 @@ DemoNetDrive buildNetworkDrive({
   }
 
   return DemoNetDrive(duration, track, heard, traces, gap, stopSpans);
+}
+
+// ── The same drive's second node: a MeshCore mesh ──
+//
+// `-demoScreen network-both` only. A second node in the car listens to a
+// made-up MeshCore mesh on the second drive: three repeaters and three
+// companions on the USA community setting (SF7, 62.5 kHz). What a real
+// drive gives: repeaters' own zero-hop adverts, their answers to our
+// discovery requests when it has gone quiet (direct, with how they heard
+// us), and companions' flood adverts, direct near them and through a
+// repeater elsewhere.
+
+/// `sessions.lora_preset` of the demo's MeshCore session (the ladder id).
+const demoMeshCorePresetId = 'MC_SF7_BW62.5_CR5';
+
+/// The demo's MeshCore mesh. Node number = the first four key bytes, so a
+/// relayed packet names its repeater by the number's first byte; they all
+/// differ, first and last.
+const demoMeshCoreNodes = <DemoMeshNode>[
+  DemoMeshNode(0xa41c77e1, 'Hilltop Repeater', 'HILL', 'HELTEC_V3',
+      router: true,
+      at: LatLng(33.65000, -116.31250),
+      heightM: 6,
+      txDbm: 22,
+      gainDbi: 3,
+      lossDb: 1,
+      periodSec: 260,
+      phaseSec: 35),
+  DemoMeshNode(0x6b90d2f2, 'Canal Repeater', 'CANL', 'RAK4631',
+      router: true,
+      at: LatLng(33.67600, -116.29600),
+      heightM: 10,
+      txDbm: 22,
+      gainDbi: 3,
+      lossDb: 1.5,
+      periodSec: 300,
+      phaseSec: 140),
+  DemoMeshNode(0x1e53a8c3, 'Trailhead Repeater', 'TRLH', 'HELTEC_V3',
+      router: true,
+      at: LatLng(33.66200, -116.32100),
+      heightM: 4,
+      txDbm: 22,
+      gainDbi: 3,
+      lossDb: 1,
+      periodSec: 280,
+      phaseSec: 200),
+  DemoMeshNode(0xd8024b14, 'Kitchen Deck', 'KTCH', 'T_DECK',
+      router: false,
+      at: LatLng(33.66900, -116.30800),
+      heightM: 2,
+      txDbm: 20,
+      periodSec: 520,
+      phaseSec: 90),
+  DemoMeshNode(0x47f6e925, 'Truck Companion', 'TRCK', 'T1000_E',
+      router: false,
+      at: LatLng(33.65700, -116.30000),
+      heightM: 1.5,
+      txDbm: 20,
+      lossDb: 2,
+      periodSec: 610,
+      phaseSec: 260),
+  DemoMeshNode(0x935d1c36, 'Workshop Companion', 'WKSP', 'HELTEC_V3',
+      router: false,
+      at: LatLng(33.68000, -116.31200),
+      heightM: 2,
+      txDbm: 20,
+      lossDb: 3,
+      periodSec: 560,
+      phaseSec: 400),
+];
+
+/// What the second node (MeshCore) heard on [main]: same clock, track,
+/// stops and link gap; only [DemoNetDrive.heard] differs (no trace
+/// routes). [carGainDbi] / [carLossDb]: the second node's own antenna.
+DemoNetDrive buildMeshCoreDrive({
+  required DemoNetDrive main,
+  required int seed,
+  required double carGainDbi,
+  required double carLossDb,
+}) {
+  const model = DemoLinkModel(freqMHz: 910.525, bwKHz: 62.5);
+  final noise = model.noiseDbm;
+  final floor = MarginScale.forPresetId(demoMeshCorePresetId).snrFloorDb;
+  final rng = math.Random(seed);
+  final ids = math.Random(seed * 19 + 5);
+  final gap = main.linkGap;
+  bool inGap(int t) => gap != null && t >= gap.from && t < gap.to;
+
+  // Where the car is at second t, from the drive's own track.
+  final track = main.track;
+  var cursor = 0;
+  LatLng where(int t) {
+    if (t < track[cursor].t) cursor = 0;
+    while (cursor + 1 < track.length && track[cursor + 1].t <= t) {
+      cursor++;
+    }
+    final a = track[cursor];
+    if (cursor + 1 >= track.length) return a.at;
+    final b = track[cursor + 1];
+    final f = b.t == a.t ? 0.0 : (t - a.t) / (b.t - a.t);
+    return LatLng(a.at.latitude + (b.at.latitude - a.at.latitude) * f,
+        a.at.longitude + (b.at.longitude - a.at.longitude) * f);
+  }
+
+  DemoEnd car(LatLng p) =>
+      DemoEnd(p, 1.4, gainDbi: carGainDbi, lossDb: carLossDb, street: true);
+  DemoEnd endOf(DemoMeshNode n) =>
+      DemoEnd(n.at, n.heightM, gainDbi: n.gainDbi, lossDb: n.lossDb);
+  double link(DemoMeshNode n, LatLng p) =>
+      model.rxDbm(endOf(n), car(p), n.txDbm) -
+      noise +
+      placeShadowDb(p, n.num & 0xffff, 5.0) +
+      gauss(rng, 2.5);
+  final repeaters = [for (final n in demoMeshCoreNodes) if (n.router) n];
+  final toRepeater = <(int, int), double>{
+    for (final n in demoMeshCoreNodes)
+      for (final r in repeaters)
+        if (r != n)
+          (n.num, r.num): model.rxDbm(endOf(n), endOf(r), n.txDbm) - noise,
+  };
+
+  final heard = <DemoNetRx>[];
+  // Adverts: a repeater's are zero-hop (heard directly or not at all); a
+  // companion's flood, so a repeater may pass one on.
+  for (final n in demoMeshCoreNodes) {
+    for (var te = n.phaseSec; te < main.durationSec; te += n.periodSec) {
+      if (inGap(te)) continue;
+      final p = where(te);
+      final direct = link(n, p);
+      final id = 0x20000000 + ids.nextInt(0x5fffffff);
+      if (rng.nextDouble() < 0.15) continue; // a collision
+      if (direct >= floor) {
+        heard.add(DemoNetRx(te, n, PacketType.advert, 0, n.num >> 24,
+            reportedSnr(direct + noise, noise), reportedRssi(direct + noise),
+            p, id));
+        continue;
+      }
+      if (n.router) continue;
+      DemoMeshNode? via;
+      var viaSnr = -999.0;
+      for (final r in repeaters) {
+        if (toRepeater[(n.num, r.num)]! < floor + 6) continue;
+        final down = link(r, p);
+        if (down >= floor && down > viaSnr) {
+          via = r;
+          viaSnr = down;
+        }
+      }
+      if (via != null) {
+        heard.add(DemoNetRx(te, n, PacketType.advert, 1, via.num >> 24,
+            reportedSnr(viaSnr + noise, noise), reportedRssi(viaSnr + noise),
+            p, id));
+      }
+    }
+  }
+  heard.sort((a, b) => a.t.compareTo(b.t));
+
+  // Discovery (RepeaterDiscoveryPlanner's limits): after 2 minutes with
+  // nothing heard directly, not within 60 s or 250 m of the last ask. The
+  // repeaters in range answer at once, each with how it heard us.
+  final answers = <DemoNetRx>[];
+  var lastAsk = -9999;
+  LatLng? lastAskAt;
+  var h = 0;
+  var lastDirect = 0;
+  for (var t = 30; t < main.durationSec; t += 5) {
+    while (h < heard.length && heard[h].t <= t) {
+      if (heard[h].hops == 0) lastDirect = heard[h].t;
+      h++;
+    }
+    if (inGap(t) || t - lastDirect < 120 || t - lastAsk < 60) continue;
+    final p = where(t);
+    if (lastAskAt != null && demoDistanceM(lastAskAt, p) < 250) continue;
+    lastAsk = t;
+    lastAskAt = p;
+    for (final r in repeaters) {
+      final down = link(r, p);
+      // We transmit at 22 dBm too; the car's antenna works both ways.
+      final up = down - r.txDbm + 22 + gauss(rng, 2.5);
+      if (down < floor || up < floor) continue;
+      answers.add(DemoNetRx(t + 1, r, PacketType.discover, 0, r.num >> 24,
+          reportedSnr(down + noise, noise), reportedRssi(down + noise), p,
+          0x20000000 + ids.nextInt(0x5fffffff),
+          uplinkSnr: reportedSnr(up + noise, noise)));
+      lastDirect = t + 1;
+    }
+  }
+  heard
+    ..addAll(answers)
+    ..sort((a, b) => a.t.compareTo(b.t));
+
+  return DemoNetDrive(
+      main.durationSec, main.track, heard, const [], gap, main.stops);
 }

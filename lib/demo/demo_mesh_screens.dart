@@ -35,6 +35,7 @@ class DemoMeshScreens {
     'network-density', // the same with density on
     'network-live', // the Live map during a drive
     'network-all', // All drives: every Survey drive, the node list
+    'network-both', // the network map with a second node's MeshCore drive
     'report-mesh', // Field Report with "Both directions" and "Path"
   ];
 

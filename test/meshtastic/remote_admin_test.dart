@@ -153,6 +153,15 @@ void main() {
     late MeshtasticRadio radio;
     tearDown(() => radio.dispose());
 
+    test('connecting gives the node the phone\'s time, once', () async {
+      final t = fakeMobile();
+      radio = await connectTo(t);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      expect(t.timesSet, hasLength(1));
+      expect(t.timesSet.single, closeTo(now, 5));
+      expect(t.localAdmin, isEmpty);
+    });
+
     test('reads the security settings and writes them back with the key',
         () async {
       final t = fakeMobile();
@@ -169,7 +178,9 @@ void main() {
       ]);
       expect(sent.first.getConfigRequest,
           pb.AdminMessage_ConfigType.SECURITY_CONFIG);
-      final get = t.adminPacketsTo(mobileNum).first;
+      final get = t
+          .adminPacketsTo(mobileNum)
+          .firstWhere((p) => adminOf(p).hasGetConfigRequest());
       expect(get.decoded.wantResponse, isTrue);
       final written = sent[2].setConfig.security;
       expect(written.adminKey, [baseKey]);

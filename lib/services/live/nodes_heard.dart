@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database/app_database.dart';
 import '../../providers.dart';
+import '../network/network_meshes.dart' show relayByteOfNode;
 import '../network/network_types.dart';
 import '../radio_roles.dart';
 import 'live_queries.dart';
@@ -78,15 +79,17 @@ class NodesHeard {
 
   /// One mesh's count from its senders ([senders]: node → heard directly
   /// at least once) and the relay bytes seen on relayed packets.
+  /// [mesh] (`sessions.protocol`) says which byte of a node number a relay
+  /// byte is ([relayByteOfNode]).
   factory NodesHeard.ofMesh(Map<int, bool> senders, Iterable<int> relayBytes,
-      {Set<int> exclude = const {}}) {
+      {Set<int> exclude = const {}, String mesh = ''}) {
     var total = 0, direct = 0;
-    final known = <int>{for (final n in exclude) n & 0xff};
+    final known = <int>{for (final n in exclude) relayByteOfNode(n, mesh)};
     for (final e in senders.entries) {
       if (exclude.contains(e.key)) continue;
       total++;
       if (e.value) direct++;
-      known.add(e.key & 0xff);
+      known.add(relayByteOfNode(e.key, mesh));
     }
     final unknown = {
       for (final b in relayBytes)
@@ -97,14 +100,16 @@ class NodesHeard {
 
   /// One mesh's count from receptions (`NetReception`s of one mesh).
   factory NodesHeard.ofReceptions(Iterable<NetReception> receptions,
-      {Set<int> exclude = const {}}) {
+      {Set<int> exclude = const {}, String? mesh}) {
     final senders = <int, bool>{};
     final relays = <int>{};
     for (final r in receptions) {
       senders[r.fromNodeNum] = (senders[r.fromNodeNum] ?? false) || r.direct;
       if (!r.direct && r.relayNode != null) relays.add(r.relayNode!);
+      mesh ??= r.mesh;
     }
-    return NodesHeard.ofMesh(senders, relays, exclude: exclude);
+    return NodesHeard.ofMesh(senders, relays,
+        exclude: exclude, mesh: mesh ?? '');
   }
 
   /// The count of [rows] ([LiveQueries.watchHeardRows]), split by mesh and
@@ -126,7 +131,7 @@ class NodesHeard {
     final byMesh = <String, NodesHeard>{};
     for (final p in meshes) {
       final n = NodesHeard.ofMesh(senders[p] ?? const {}, relays[p] ?? const {},
-          exclude: exclude);
+          exclude: exclude, mesh: p);
       byMesh[p] = n;
       sum = sum + n;
     }

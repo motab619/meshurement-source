@@ -386,8 +386,8 @@ class LiveReadingLog {
       first[s.nodeNum] = s.firstRowId;
       if (s.direct) direct.add(s.nodeNum);
     }
-    _paint[ctx.sessionId] =
-        LiveNetworkPaintable(seedDirect: direct, exclude: _own);
+    _paint[ctx.sessionId] = LiveNetworkPaintable(
+        seedDirect: direct, exclude: _own, mesh: ctx.protocol.name);
     _names.addAll(names);
   }
 
@@ -455,10 +455,12 @@ class LiveReadingLog {
           time: r.timestamp,
           fromNodeNum: r.nodeNum,
           hops: r.hopCount,
-          relayNode: r.relayNode);
+          relayNode: r.relayNode,
+          mesh: ctx.protocol.name);
       if (_seenRows.add(r.id)) paint.add(reception);
       if (r.hopCount > 0 && r.relayNode != null) {
-        relayNum = paint.relayFor(r.relayNode!, originNum: r.nodeNum);
+        relayNum = paint.relayFor(r.relayNode!,
+            originNum: r.nodeNum, mesh: ctx.protocol.name);
       }
       final firsts = _firstRow[r.sessionId]!;
       final f = firsts.putIfAbsent(r.nodeNum, () => r.id);

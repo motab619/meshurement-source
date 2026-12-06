@@ -165,6 +165,42 @@ void main() {
     await _dispose(tester);
   });
 
+  testWidgets('the Line of sight key is on the map and asks for a spot',
+      (tester) async {
+    final env = await _env(tester);
+    await _open(tester, env);
+    final key = find.byKey(const ValueKey('los-key'));
+    expect(key, findsOneWidget);
+    // On the right, above the map style button.
+    final rect = tester.getRect(key);
+    expect(rect.right, lessThanOrEqualTo(430 - 8));
+    expect(rect.bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(MapStyleButton)).top));
+
+    await tester.tap(key);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('los-pick')), findsOneWidget);
+    expect(find.text('Tap a spot on the map'), findsOneWidget);
+    expect(key, findsNothing, reason: 'the key steps aside while picking');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('los-pick')), findsNothing);
+    expect(key, findsOneWidget);
+
+    // Picking a spot leaves the mode; with no base position known yet the
+    // profile first asks where the base is.
+    await tester.tap(key);
+    await tester.pump();
+    await tester.tapAt(const Offset(215, 200));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('los-pick')), findsNothing);
+    expect(find.text('Where is the base?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await _settle(tester, 4);
+    await _dispose(tester);
+  });
+
   testWidgets('session tile: setup line, then base heard and farthest in bold',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

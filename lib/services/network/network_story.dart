@@ -10,7 +10,8 @@ import '../../utils/link_margin.dart';
 import '../live/nodes_heard.dart';
 import '../units.dart' show formatDistance;
 import 'network_coverage.dart';
-import 'network_meshes.dart' show driveRouteGroups, mergedRouteDrive;
+import 'network_meshes.dart'
+    show driveRouteGroups, mergedRouteDrive, relayByteOfNode;
 import 'network_paintable.dart';
 import 'network_stops.dart';
 import 'network_types.dart';
@@ -316,7 +317,8 @@ NetworkStoryFacts buildNetworkStoryFacts({
   var directPackets = 0, relayedPackets = 0;
   for (final mesh in meshes) {
     final recs = recsByMesh[mesh] ?? const <NetReception>[];
-    final paintable = NetworkPaintable.fromReceptions(recs, exclude: own);
+    final paintable = NetworkPaintable(directlyHeardNodes(recs, exclude: own),
+        exclude: own, mesh: mesh.name);
     final bySender = <int, List<NetReception>>{};
     for (final r in recs) {
       (bySender[r.fromNodeNum] ??= []).add(r);
@@ -326,10 +328,10 @@ NetworkStoryFacts buildNetworkStoryFacts({
         relayedPackets++;
       }
     }
-    final known = <int>{for (final n in own) n & 0xff};
+    final known = <int>{for (final n in own) relayByteOfNode(n, mesh.name)};
     for (final e in bySender.entries) {
       final node = e.key;
-      known.add(node & 0xff);
+      known.add(relayByteOfNode(node, mesh.name));
       final list = e.value;
       final direct = list.any((r) => r.direct);
       double? best;
@@ -354,7 +356,7 @@ NetworkStoryFacts buildNetworkStoryFacts({
         for (final r in list) {
           final b = r.relayNode;
           if (b == null) continue;
-          final relay = paintable.relayFor(b, originNum: node, mesh: r.mesh);
+          final relay = paintable.relayFor(b, originNum: node, mesh: mesh.name);
           if (relay != null) via[relay] = (via[relay] ?? 0) + 1;
         }
       }

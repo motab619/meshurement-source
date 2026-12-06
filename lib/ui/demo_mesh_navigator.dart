@@ -98,6 +98,7 @@ Future<void> openDemoMeshScreen(
       tab(2);
       push(const RadioSetupScreen(showRelays: true));
     case 'network':
+    case 'network-both':
     case 'network-density':
       tab(1);
       ref.read(networkDensityOnProvider.notifier).state =

@@ -639,9 +639,8 @@ final liveAlertsProvider = Provider.autoDispose<List<LiveAlert>>((ref) {
         : ref.read(outOfRangeMonitorProvider).lastHeardBase,
     pinging: (session?.pingIntervalSec ?? 0) > 0,
     meshCore: radio.protocol == RadioProtocol.meshcore,
-    pingsPausedReason: linkTest
-        ? ref.watch(pingBlockedReasonProvider).valueOrNull
-        : null,
+    pingsPausedReason:
+        linkTest ? ref.watch(pingBlockedReasonProvider).valueOrNull : null,
     beaconAbsent:
         linkTest && (ref.watch(beaconAbsentProvider).valueOrNull ?? false),
     beaconKind: BeaconKind.fromDb(session?.beaconKind),

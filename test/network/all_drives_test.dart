@@ -67,7 +67,7 @@ Session s(int id, int map, String protocol,
 
 // Nodes: A (..29) heard directly on map 1; B relayed by A on map 2;
 // C (..29 on MeshCore) on map 2's MeshCore drive.
-const nodeA = 0x11110029, nodeB = 0x22220077, nodeC = 0x33330029;
+const nodeA = 0x11110029, nodeB = 0x22220077, nodeC = 0x29330029;
 
 void main() {
   group('buildAllDrivesData', () {

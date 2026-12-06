@@ -258,7 +258,8 @@ void main() {
       expect(await radio.traceNearbyNodes(), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      expect(naks.single.errorName, 'NO_RESPONSE',
+      // (The fake also ACKs the set-time message sent on connect.)
+      expect(naks.where((n) => !n.isAck).single.errorName, 'NO_RESPONSE',
           reason: 'it reaches the routing stream, nothing acts on it');
       expect(got.where((p) => p.from == us), isEmpty);
       final a = got.where((p) => p.from == solar).single;

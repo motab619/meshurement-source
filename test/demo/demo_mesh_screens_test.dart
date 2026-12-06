@@ -34,6 +34,7 @@ void main() {
       'network-density',
       'network-live',
       'network-all',
+      'network-both',
       'report-mesh',
     ]);
   });
@@ -107,6 +108,14 @@ void main() {
         await renderPng(tester, 'network-$label');
         expect(find.byType(NetworkMapDetailScreen), findsOneWidget);
         expect(find.text('Cove drive'), findsWidgets);
+      });
+
+      testWidgets('network-both: the second node\'s MeshCore drive is there',
+          (tester) async {
+        await pumpDemoScreen(tester, 'network-both', size: size);
+        await renderPng(tester, 'network-both-$label');
+        expect(find.byType(NetworkMapDetailScreen), findsOneWidget);
+        expect(find.textContaining('MeshCore'), findsWidgets);
       });
 
       testWidgets('network-density: density on', (tester) async {

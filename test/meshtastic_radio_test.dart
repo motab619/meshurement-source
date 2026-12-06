@@ -261,10 +261,72 @@ void main() {
       expect(r.rssi, -95);
     });
 
-    test('rssi 0 (local / queued packet) means no signal data at all', () {
-      final r = receivedPacketFrom(packet(snr: 4.5, rssi: 0), myNodeNum: 1)!;
+    test('rssi 0 and snr 0 (local / queued packet) means no signal data', () {
+      final r = receivedPacketFrom(packet(snr: 0, rssi: 0), myNodeNum: 1)!;
       expect(r.snr, isNull);
       expect(r.rssi, isNull);
+    });
+
+    test('rssi 0 with a real SNR keeps the SNR (Heltec T096)', () {
+      final r = receivedPacketFrom(packet(snr: 4.5, rssi: 0), myNodeNum: 1)!;
+      expect(r.snr, 4.5);
+      expect(r.rssi, isNull);
+    });
+
+    test('a node clock months behind does not make live packets stale', () {
+      final now = DateTime.utc(2026, 12, 3, 20);
+      int nodeSec(DateTime phone) =>
+          phone.subtract(const Duration(days: 107)).millisecondsSinceEpoch ~/
+          1000;
+      final clock = NodeClock();
+      expect(clock.offset, Duration.zero);
+
+      final live = packet()..rxTime = nodeSec(now);
+      clock.observe(live.rxTime, now);
+      expect(clock.offset.inDays, 107);
+      final r =
+          receivedPacketFrom(live, myNodeNum: 1, clockOffset: clock.offset)!;
+      expect(r.rxTime, now);
+      expect(r.isStale(now), isFalse);
+
+      // One the node held for ten minutes is still stale, and does not move
+      // the offset.
+      final late = now.add(const Duration(minutes: 1));
+      final held = packet()
+        ..rxTime = nodeSec(late.subtract(const Duration(minutes: 10)));
+      clock.observe(held.rxTime, late);
+      expect(clock.offset.inDays, 107);
+      expect(
+          receivedPacketFrom(held, myNodeNum: 1, clockOffset: clock.offset)!
+              .isStale(late),
+          isTrue);
+    });
+
+    test('node clock: right time is no offset; a set clock is followed', () {
+      final now = DateTime.utc(2026, 12, 3, 20);
+      int sec(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+      final clock = NodeClock()
+        ..observe(0, now)
+        ..observe(sec(now.subtract(const Duration(seconds: 3))), now);
+      expect(clock.offset, Duration.zero);
+
+      // Behind, then given the phone's time: the offset goes at once.
+      final behind = NodeClock()
+        ..observe(sec(now.subtract(const Duration(days: 107))), now);
+      expect(behind.offset.inDays, 107);
+      behind.observe(sec(now), now);
+      expect(behind.offset, Duration.zero);
+
+      // Ahead, then set back: followed after three packets agree.
+      final ahead = NodeClock()
+        ..observe(sec(now.add(const Duration(hours: 5))), now);
+      expect(ahead.offset.inHours, -5);
+      ahead
+        ..observe(sec(now), now)
+        ..observe(sec(now), now);
+      expect(ahead.offset.inHours, -5);
+      ahead.observe(sec(now), now);
+      expect(ahead.offset, Duration.zero);
     });
 
     test('rx_time and the handshake flag mark replayed packets stale', () {
@@ -747,8 +809,7 @@ void main() {
 
     // Meshtastic LLC, 2026-11-25: the firmware only holds position
     // broadcasts to its defaults on the default channel.
-    test('mobile: position broadcasts held to the firmware defaults',
-        () async {
+    test('mobile: position broadcasts held to the firmware defaults', () async {
       final radio = gpsRadio(pb.Config_PositionConfig(
         gpsMode: pb.Config_PositionConfig_GpsMode.ENABLED,
         gpsUpdateInterval: 10,

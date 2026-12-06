@@ -61,6 +61,8 @@ import '../panel/panel.dart';
 import '../panel_screens/coverage/coverage_panel_parts.dart';
 import '../panel_screens/coverage/map_headline.dart';
 import '../panel_screens/coverage/session_show_key.dart';
+import '../panel_screens/survey-map/survey_panel_parts.dart'
+    show MapKey, MapKeyLabel;
 
 final _sessionsForMapProvider =
     StreamProvider.family<List<Session>, int>((ref, mapId) {
@@ -236,6 +238,10 @@ class _CoverageMapDetailScreenState
   // base node's last known position (Nodes table).
   LatLng? _userBase;
   bool _placingBase = false;
+
+  /// The LINE OF SIGHT key was tapped: the next tap on the map opens the
+  /// terrain profile from the base to that spot.
+  bool _pickingProfile = false;
   List<PacketEvent> _rx = const []; // visible signal events, for readings
 
   @override
@@ -801,7 +807,12 @@ class _CoverageMapDetailScreenState
                 case 'terrain':
                   await _toggleTerrain(base);
                 case 'place':
-                  setState(() => _placingBase = true);
+                  setState(() {
+                    _placingBase = true;
+                    _pickingProfile = false;
+                  });
+                case 'los':
+                  setState(() => _pickingProfile = true);
                 case 'reset':
                   _setUserBase(null);
               }
@@ -855,9 +866,7 @@ class _CoverageMapDetailScreenState
                     value: 'reset',
                     child: Text("Use the base node's position")),
               const PopupMenuItem(
-                enabled: false,
-                child: Text('Long-press the map for a\nline-of-sight profile'),
-              ),
+                  value: 'los', child: Text('Line of sight to a spot…')),
             ],
           ),
         ],
@@ -887,6 +896,9 @@ class _CoverageMapDetailScreenState
                     _moveRelayPin(p, relays, visibleIds);
                   } else if (_placingBase) {
                     _setUserBase(p);
+                  } else if (_pickingProfile) {
+                    setState(() => _pickingProfile = false);
+                    _onLongPress(p);
                   } else if (_layer == _Layer.pings) {
                     _showPingAt(tap.relative, visiblePings, ackOf, pathOf,
                         lostExplained);
@@ -954,11 +966,36 @@ class _CoverageMapDetailScreenState
               ],
             ),
             // Map style, clear of the credit chip below it.
-            if (!_placingBase && _movingRelay == null)
+            if (!_placingBase && !_pickingProfile && _movingRelay == null)
               Positioned(
                 right: 8,
                 bottom: sheetPx + 52,
-                child: const MapStyleButton(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // The terrain profile used to be a long-press nobody
+                    // found (the long-press still works).
+                    MapKey(
+                      key: const ValueKey('los-key'),
+                      tooltip: 'Line of sight to the base',
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      onTap: () => setState(() => _pickingProfile = true),
+                      child: const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.terrain, size: 22),
+                          SizedBox(height: 2),
+                          MapKeyLabel('Line of', size: 10),
+                          MapKeyLabel('sight', size: 10),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const MapStyleButton(),
+                  ],
+                ),
               ),
             // Tile credit above the sheet (the OSM tile policy wants
             // it visible), not inside the map where the sheet hides it.
@@ -1045,6 +1082,27 @@ class _CoverageMapDetailScreenState
                     title: Text('Tap the map where ${m.name} is'),
                     trailing: TextButton(
                       onPressed: () => setState(() => _movingRelay = null),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                ),
+              ),
+            if (_pickingProfile)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: sheetPx + 48,
+                child: Card(
+                  key: const ValueKey('los-pick'),
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.terrain),
+                    title: const Text('Tap a spot on the map'),
+                    subtitle: const Text(
+                        'Shows the hills between it and the base'),
+                    trailing: TextButton(
+                      onPressed: () =>
+                          setState(() => _pickingProfile = false),
                       child: const Text('Cancel'),
                     ),
                   ),

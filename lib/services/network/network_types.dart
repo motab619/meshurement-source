@@ -102,6 +102,7 @@ class NetReception {
     if (start == 0 && left == null) return false;
     return true;
   }
+
   bool get hasPosition => lat != null && lon != null;
 
   /// A received row as a reception, or null when the row is not one: not

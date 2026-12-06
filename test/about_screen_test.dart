@@ -39,6 +39,8 @@ void main() {
     expect(find.text('About'), findsOneWidget);
     expect(find.textContaining('Version 1.2.3 (45)'), findsOneWidget);
     expect(find.text(trademarkNotice), findsOneWidget);
+    expect(find.text('Meshurement™ is a trademark of Andy Brunker.'),
+        findsOneWidget);
     if (AppConstants.aiAnalysisUrl != null) {
       expect(find.text(aiDisclaimer), findsOneWidget);
     }

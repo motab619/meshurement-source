@@ -62,7 +62,16 @@ Privacy Policy: https://meshurement.com/privacy
 OPEN SOURCE
 Free software under the GPL-3.0. Source code: https://github.com/motab619/meshurement-source
 
+Meshurement™ is a trademark of Andy Brunker.
+
 Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. This app is not affiliated with or endorsed by Meshtastic LLC. MeshCore™ is a trademark of MeshCore Technologies Limited; this app is not affiliated with or endorsed by it.
+
+## What's New in 1.1.1 (max 4000; draft 2026-12-05, not yet set)
+- Line of sight: a new key on the Link test map. Tap it, then a spot, to see the hills between that spot and your base.
+- Survey with a MeshCore node: packets passed on by a repeater you also heard directly are now credited to that repeater, instead of an unnamed relay.
+- A Survey recorded with two nodes is counted as one drive in the map's summary.
+- A Meshtastic node with a wrong clock no longer makes every packet look like a repeat.
+- The demo's antenna comparison now uses a node whose antenna can be changed.
 
 ## What's New in 1.1 (max 4000; draft 2026-12-01, not yet set)
 A new front panel, and a second way to use the app.

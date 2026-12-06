@@ -54,13 +54,16 @@ class DemoSeeder {
       nodeId: mobileNodeNum,
       longName: site.mobileName,
       shortName: site.mobileShort,
-      hwModel: 'TRACKER_T1000_E',
+      // Both nodes have an antenna connector: the demo swaps the mobile's
+      // antenna between drives and the base runs a collinear on a cable
+      // (a T1000-E's antenna is inside its case).
+      hwModel: 'T_ECHO',
     );
     final baseId = await db.upsertNode(
       nodeId: baseNodeNum,
       longName: site.baseName,
       shortName: 'BASE',
-      hwModel: 'TRACKER_T1000_E',
+      hwModel: 'RAK4631',
     );
 
     final baseLat = site.base.latitude;
@@ -77,7 +80,7 @@ class DemoSeeder {
     final mobileRig = RigProfilesCompanion.insert(
       name: 'Stock stubby',
       role: const Value(rigRoleMobile),
-      radioModel: const Value('Seeed T1000-E'),
+      radioModel: const Value('T-Echo'),
       antennaName: const Value('Stock stubby'),
       antennaGainDbi: const Value(2.0),
       createdAt: now,
@@ -86,7 +89,7 @@ class DemoSeeder {
     final baseRig = RigProfilesCompanion.insert(
       name: 'Fiberglass 5.8 dBi + 3 m LMR-240',
       role: const Value(rigRoleBase),
-      radioModel: const Value('Seeed T1000-E'),
+      radioModel: const Value('RAK4631'),
       antennaName: const Value('Fiberglass collinear'),
       antennaGainDbi: const Value(5.8),
       cableType: const Value('lmr240'),
@@ -171,6 +174,7 @@ class DemoSeeder {
         baseNodeNum: baseNodeNum,
         importedBaseLog: screen != 'logger',
         networkLive: screen == 'network-live',
+        bothMeshes: screen == 'network-both',
       );
       DemoMeshScreens.ids = ids;
       switch (DemoMeshScreens.recording(screen)) {
@@ -369,7 +373,7 @@ class DemoSeeder {
     return db.insertRigProfile(RigProfilesCompanion.insert(
       name: '5.8 dBi whip',
       role: const Value(rigRoleMobile),
-      radioModel: const Value('Seeed T1000-E'),
+      radioModel: const Value('T-Echo'),
       antennaName: const Value('Whip 5.8 dBi'),
       antennaGainDbi: const Value(5.8),
       connectorCount: const Value(1),
@@ -402,7 +406,9 @@ class DemoSeeder {
           user: pb.User(
             longName: long,
             shortName: short,
-            hwModel: pb.HardwareModel.TRACKER_T1000_E,
+            hwModel: num == baseNodeNum
+                ? pb.HardwareModel.RAK4631
+                : pb.HardwareModel.T_ECHO,
           ),
           hopsAway: hopsAway,
           lastHeard: DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -416,7 +422,7 @@ class DemoSeeder {
     final onBase = mesh && DemoMeshScreens.connectedToBase(screen);
     final network = mesh && DemoMeshScreens.isNetwork(screen);
     radio.enterDemo(
-      name: onBase ? 'T1000-E_b8f4' : 'T1000-E_e4ea',
+      name: onBase ? 'RAK_b8f4' : 'T-Echo_e4ea',
       myNodeNum: onBase ? baseNodeNum : mobileNodeNum,
       nodeInfos: [
         node(mobileNodeNum, DemoSite.current.mobileName,

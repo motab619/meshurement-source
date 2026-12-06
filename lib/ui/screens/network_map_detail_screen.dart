@@ -693,9 +693,11 @@ class _Results extends ConsumerWidget {
         if (report case final r? when sessions.isNotEmpty)
           NetworkSummaryCard(
             key: const ValueKey('network-summary-card'),
-            title: sessions.length == 1
+            // A two-node drive is two sessions (one per mesh) and one
+            // drive, as the summary's own sentence counts it.
+            title: _driveCount(r) == 1
                 ? 'This drive'
-                : 'All ${sessions.length} drives',
+                : 'All ${_driveCount(r)} drives',
             summary: r.combined,
             nodeCounts: r.mapNodeCounts,
             hardware: hardwareNames(
@@ -703,7 +705,7 @@ class _Results extends ConsumerWidget {
             mapId: map.id,
             report: r,
             headline: true,
-            drives: sessions.length,
+            drives: _driveCount(r),
             footer: 'Tap a square or a tower on the map',
           )
         else
@@ -1060,4 +1062,10 @@ class _RenameDialogState extends State<_RenameDialog> {
               child: const Text('Save')),
         ],
       );
+}
+
+/// The drives of [r], a two-node drive (one session per mesh) counted once.
+int _driveCount(NetworkMapReport r) {
+  final n = driveRouteGroups(r.drives).length;
+  return n == 0 ? 1 : n;
 }

@@ -31,6 +31,14 @@ enum MeshMark {
 String meshName(String? protocol) =>
     protocol == meshMeshCore ? 'MeshCore' : 'Meshtastic';
 
+/// The byte a relayed packet carries when [node] of [mesh] passed it on.
+/// Meshtastic's `relay_node` is the last byte of the node number. A
+/// MeshCore path entry is the first byte of the repeater's public key, and
+/// a MeshCore node number is the key's first four bytes, so it is the
+/// number's top byte. A mesh not named ('') is read as Meshtastic.
+int relayByteOfNode(int node, String? mesh) =>
+    mesh == meshMeshCore ? (node >> 24) & 0xff : node & 0xff;
+
 /// The meshes in [protocols], Meshtastic first, '' (not named) folded into
 /// Meshtastic.
 List<String> orderedMeshes(Iterable<String?> protocols) {

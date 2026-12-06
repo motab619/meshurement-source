@@ -96,6 +96,8 @@ GPL-3.0. See `LICENSE` and `NOTICE`. The protobuf definitions come from [meshtas
 
 ## Trademark
 
+Meshurement™ is a trademark of Andy Brunker.
+
 Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. This app is not affiliated with or endorsed by Meshtastic LLC.
 
 MeshCore™ is a trademark of MeshCore Technologies Limited. This app is not affiliated with or endorsed by MeshCore Technologies Limited.

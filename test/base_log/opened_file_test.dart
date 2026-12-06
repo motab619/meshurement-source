@@ -190,24 +190,29 @@ void main() {
       ));
     }
 
-    /// Let real file and database work finish between frames.
-    Future<void> settle(WidgetTester tester) async {
-      for (var i = 0; i < 6; i++) {
+    /// Let real file and database work finish between frames. With [until],
+    /// keeps going (up to about 6 s) until it shows: on a loaded machine the
+    /// file work can take longer than the six rounds.
+    Future<void> settle(WidgetTester tester, {Finder? until}) async {
+      for (var i = 0; i < (until == null ? 6 : 200); i++) {
         await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
+        if (until != null && i >= 5 && until.evaluate().isNotEmpty) break;
       }
     }
 
     testWidgets('cold start: asks, imports, says so', (tester) async {
       native.queue.add(write('MeshTest-Base-2026-11-20.meshlog', meshlog));
       await pump(tester, pro: true);
-      await settle(tester);
+      await settle(tester,
+          until: find.byKey(const ValueKey('base-log-open-confirm')));
       expect(
           find.byKey(const ValueKey('base-log-open-confirm')), findsOneWidget);
       expect(find.textContaining('MeshTest Base'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('base-log-open-import')));
-      await settle(tester);
+      await settle(tester,
+          until: find.byKey(const ValueKey('base-log-import-result')));
       expect(
           find.byKey(const ValueKey('base-log-import-result')), findsOneWidget);
       expect(find.textContaining('Imported the base log of MeshTest Base'),
@@ -226,9 +231,10 @@ void main() {
       for (final word in ['Imported', 'Updated']) {
         await tester
             .runAsync(() => native.nudge(write('$word.meshlog', meshlog)));
-        await settle(tester);
+        await settle(tester,
+            until: find.byKey(const ValueKey('base-log-open-import')));
         await tester.tap(find.byKey(const ValueKey('base-log-open-import')));
-        await settle(tester);
+        await settle(tester, until: find.textContaining('$word the base log'));
         expect(find.textContaining('$word the base log'), findsOneWidget);
       }
     });
@@ -236,7 +242,7 @@ void main() {
     testWidgets('a file that is not a base log: one sentence', (tester) async {
       native.queue.add(write('notes.txt', utf8.encode('hello')));
       await pump(tester, pro: true);
-      await settle(tester);
+      await settle(tester, until: find.text(notOurFileMessage));
       expect(find.byKey(const ValueKey('base-log-open-confirm')), findsNothing);
       expect(find.text(notOurFileMessage), findsOneWidget);
     });
@@ -244,7 +250,8 @@ void main() {
     testWidgets('a damaged base log says why', (tester) async {
       native.queue.add(write('broken.meshlog', [1, 2, 3]));
       await pump(tester, pro: true);
-      await settle(tester);
+      await settle(tester,
+          until: find.textContaining('Could not import: Not a base log file'));
       expect(find.textContaining('Could not import: Not a base log file'),
           findsOneWidget);
     });
@@ -253,9 +260,10 @@ void main() {
         (tester) async {
       native.queue.add(write('a.meshlog', meshlog));
       await pump(tester, pro: false);
-      await settle(tester);
+      await settle(tester,
+          until: find.byKey(const ValueKey('base-log-open-import')));
       await tester.tap(find.byKey(const ValueKey('base-log-open-import')));
-      await settle(tester);
+      await settle(tester, until: find.byType(ProPaywallScreen));
       expect(find.byType(ProPaywallScreen), findsOneWidget);
       final logs =
           await tester.runAsync(() => walker.getBaseLogByUuid('log-1'));

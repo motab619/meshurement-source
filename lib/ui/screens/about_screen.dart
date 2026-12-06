@@ -47,6 +47,11 @@ const sourceCodeUrl = 'https://github.com/motab619/meshurement-source';
 const plateauNerdUrl = 'https://plateaunerd.com';
 const osmCopyrightUrl = 'https://www.openstreetmap.org/copyright';
 
+/// Our own mark: US application 50225681 (filed 2026-11-18, pending, so ™
+/// and "trademark", never ® until it registers).
+const ownTrademarkNotice =
+    '${AppInfo.displayName}™ is a trademark of Andy Brunker.';
+
 /// Meshtastic's required notice, word for word from their licensing and
 /// trademark page (checked 2026-11-05), plus our no-endorsement line.
 /// MeshCore: US application 79451538 by MeshCore Technologies Limited
@@ -375,6 +380,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             title: 'Notices',
             dividers: false,
             children: [
+              Gutter(Text(ownTrademarkNotice,
+                  key: const ValueKey('own-trademark'), style: muted)),
+              const SizedBox(height: 8),
               Gutter(Text(trademarkNotice, style: muted)),
               const SizedBox(height: 8),
               Gutter(Text(meshCoreCompatibilityNotice, style: muted)),

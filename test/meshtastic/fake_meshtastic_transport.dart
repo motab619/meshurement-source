@@ -120,11 +120,23 @@ class FakeMeshtasticTransport implements RadioTransport {
   /// Every ToRadio message written, in order.
   final written = <pb.ToRadio>[];
 
-  List<pb.MeshPacket> get packets =>
-      [for (final w in written) if (w.hasPacket()) w.packet];
+  List<pb.MeshPacket> get packets => [
+        for (final w in written)
+          if (w.hasPacket()) w.packet
+      ];
 
   /// Admin messages sent to the radio itself (local admin), in order.
-  List<pb.AdminMessage> get localAdmin => [
+  List<pb.AdminMessage> get localAdmin =>
+      [..._ownAdmin.where((m) => !m.hasSetTimeOnly())];
+
+  /// The times (epoch seconds) the radio was given: one on every connect,
+  /// left out of [localAdmin].
+  List<int> get timesSet => [
+        for (final m in _ownAdmin)
+          if (m.hasSetTimeOnly()) m.setTimeOnly
+      ];
+
+  List<pb.AdminMessage> get _ownAdmin => [
         for (final p in packets)
           if (p.to == myNodeNum && p.decoded.portnum == pb.PortNum.ADMIN_APP)
             adminOf(p)
@@ -148,7 +160,8 @@ class FakeMeshtasticTransport implements RadioTransport {
 
   void _pushConfig(int configId) {
     push(pb.FromRadio(
-        myInfo: pb.MyNodeInfo(myNodeNum: myNodeNum, nodedbCount: nodes.length)));
+        myInfo:
+            pb.MyNodeInfo(myNodeNum: myNodeNum, nodedbCount: nodes.length)));
     for (final n in nodes) {
       push(pb.FromRadio(nodeInfo: n));
     }
