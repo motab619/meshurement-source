@@ -13,12 +13,10 @@ import '../../data/radio/meshtastic/meshtastic_presets.dart';
 import '../../providers.dart';
 import '../../services/guided/plan_models.dart';
 import '../../services/guided/route_match.dart' show flatDistanceM;
-import '../../services/pro_entitlement.dart';
 import '../../services/remote_base_change.dart';
 import '../../utils/user_errors.dart';
 import '../widgets/guided/check_list.dart';
 import '../widgets/guided/risk_sheet.dart';
-import 'pro_paywall_screen.dart';
 import '../layout/window_class.dart';
 import '../panel/panel.dart';
 import '../panel_screens/settings/panel_rows.dart';
@@ -28,7 +26,7 @@ import '../panel_screens/settings/panel_rows.dart';
 const remoteTxPowerChoices = [5, 10, 14, 17, 20, 22, 27, 30];
 
 /// Change the Radio Setup base's range setting and/or TX power from where
-/// you stand, over the mesh (Pro, Meshtastic). The sequence lives in
+/// you stand, over the mesh (Meshtastic). The sequence lives in
 /// [RemoteBaseChange] and keeps going if this screen is closed.
 class RemoteBaseChangeScreen extends ConsumerStatefulWidget {
   const RemoteBaseChangeScreen({super.key});
@@ -329,12 +327,6 @@ class _RemoteBaseChangeScreenState
   }
 
   Future<void> _onApply() async {
-    final pro = ref.read(proEntitlementProvider);
-    if (!pro.canCreate(ProFeature.remoteBaseChange)) {
-      final ok =
-          await showProPaywall(context, feature: ProFeature.remoteBaseChange);
-      if (!ok || !mounted) return;
-    }
     final name =
         RemoteBaseChange.targetName(preset: _preset, txPowerDbm: _txPower);
 

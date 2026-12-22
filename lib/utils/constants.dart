@@ -9,14 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AppConstants {
   AppConstants._();
 
-  /// Endpoint of the AI session-analysis backend (tool/ai-analysis, an AWS
-  /// Lambda Function URL). Null = feature not available: the UI hides it and
-  /// the app makes no such request. Fill in after deploying.
-  // ignore: unnecessary_nullable_for_final_variable_declarations
-  static const String? aiAnalysisUrl =
-      'https://3bcigbfgfzlr356zaubtr3lqju0rfkll.lambda-url.us-west-2.on.aws/';
-
-  /// Address for "Report a problem with this analysis". Null = open
+  /// Address for problem reports. Null = open
   /// [supportUrl] (About) instead and copy the details to the clipboard.
   // ignore: unnecessary_nullable_for_final_variable_declarations
   static const String? supportEmail = 'support@meshurement.com';
@@ -97,14 +90,6 @@ class AppConstants {
 
   // SharedPreferences keys
 
-  /// AI analysis: random per-install id sent as X-Device-Id (daily quota).
-  static const String prefAiDeviceId = 'ai_device_id';
-
-  /// AI analysis: the user accepted the one-time "what is sent" sheet.
-  static const String prefAiConsent = 'ai_analysis_consent';
-
-  /// Last AI result for a comparison: `ai_analysis_<hash of session ids>`.
-  static const String prefAiAnalysisPrefix = 'ai_analysis_';
   static const String prefActiveSessionId = 'active_session_id';
   static const String prefKeepScreenOn = 'keep_screen_on';
 

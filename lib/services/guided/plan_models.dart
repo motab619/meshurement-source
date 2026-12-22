@@ -9,7 +9,7 @@
 ///
 /// * `plan_builder.dart` / `plan_runner.dart` / `plan_analysis.dart` (the
 ///   engine: intent → steps, running them, the result),
-/// * `plan_intent_parser.dart` (chips and the AI helper → [PlanIntent]),
+/// * `plan_intent_parser.dart` (chips and typed text → [PlanIntent]),
 /// * `lib/ui/screens/guided/` (Ask, Plan, Run, Result),
 /// * the remote-admin additions on `MeshRadio`.
 ///
@@ -83,14 +83,12 @@ abstract final class PlanLimits {
   static const minVariants = 2;
   static const maxVariants = 4;
 
-  // Every guided test needs Pro (`ProFeature.guidedTests`, Andy
-  // 2026-11-19; until then two setups were free).
   static const minRouteMinutes = 5;
   static const maxRouteMinutes = 60;
 }
 
 /// The Ask screen's output: which template, with what filled in. Built by
-/// a chip, by the AI helper, or by hand; validated by [validate] before a
+/// a chip, from the typed text, or by hand; validated by [validate] before a
 /// plan is built from it.
 class PlanIntent {
   final PlanTemplate template;
@@ -111,7 +109,7 @@ class PlanIntent {
   final bool repeat;
   final PlanRoute route;
 
-  /// What the user typed, kept for the result's AI card. Never positions.
+  /// What the user typed, kept with the plan. Never positions.
   final String? question;
 
   const PlanIntent({
@@ -649,10 +647,6 @@ class PlanAnalysisResult {
   /// Third-column header: "PINGS" or "AIRTIME".
   final String thirdLabel;
 
-  /// Numbers-only digest for the AI card (the existing
-  /// `AiAnalysisClient`), already free of positions.
-  final Map<String, dynamic> digest;
-
   const PlanAnalysisResult({
     required this.headline,
     required this.fairness,
@@ -661,7 +655,6 @@ class PlanAnalysisResult {
     required this.nextStep,
     this.dataNotes = const [],
     required this.thirdLabel,
-    this.digest = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -672,7 +665,6 @@ class PlanAnalysisResult {
         'nextStep': nextStep,
         'dataNotes': dataNotes,
         'thirdLabel': thirdLabel,
-        'digest': digest,
       };
 
   factory PlanAnalysisResult.fromJson(Map<String, dynamic> j) =>
@@ -689,9 +681,6 @@ class PlanAnalysisResult {
         dataNotes:
             (j['dataNotes'] as List?)?.map((e) => '$e').toList() ?? const [],
         thirdLabel: j['thirdLabel'] as String? ?? 'PINGS',
-        digest: j['digest'] is Map
-            ? Map<String, dynamic>.from(j['digest'] as Map)
-            : const {},
       );
 }
 
@@ -791,8 +780,6 @@ class PlanIntentGuess {
   final double confidence;
   final String? clarification;
 
-  /// Whether the AI helper was used (false: local keywords only).
-  final bool fromAi;
 
   /// False when the text matched no test at all ([intent] is then only a
   /// placeholder): the Ask screen pre-selects nothing.
@@ -802,14 +789,12 @@ class PlanIntentGuess {
     required this.intent,
     required this.confidence,
     this.clarification,
-    this.fromAi = false,
     this.understood = true,
   });
 }
 
 abstract class PlanIntentParser {
-  /// Never throws: offline, no consent or a limit yields a local guess
-  /// with [PlanIntentGuess.fromAi] false.
+  /// Never throws and never uses the network.
   Future<PlanIntentGuess> parse(String text, {required ParserContext ctx});
 }
 

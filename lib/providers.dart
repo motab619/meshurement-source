@@ -22,8 +22,6 @@ import 'demo/demo_plan_runner.dart';
 import 'demo/demo_profile.dart';
 import 'models/processed_signal_event.dart';
 import 'services/active_probe_service.dart';
-import 'services/ai_access.dart';
-import 'services/ai_analysis.dart';
 import 'services/airtime_meter.dart';
 import 'services/base_logger_providers.dart';
 import 'services/base_ride_along_detector.dart';
@@ -32,7 +30,6 @@ import 'services/session_relay_tracker.dart';
 import 'services/trace_route_now.dart';
 import 'services/radio_roles.dart';
 import 'services/stale_node_key.dart';
-import 'services/test_build.dart';
 import 'services/data_erase_service.dart';
 import 'services/gps_service.dart';
 import 'services/heading_service.dart';
@@ -46,7 +43,6 @@ import 'services/other_radio_monitor.dart';
 import 'services/out_of_range_monitor.dart';
 import 'services/packet_processor.dart';
 import 'services/network/network_trace_runner.dart';
-import 'services/pro_entitlement.dart';
 import 'services/radio_backup_service.dart';
 import 'services/radio_profile_service.dart';
 import 'services/range_test_detector.dart';
@@ -175,7 +171,6 @@ final sessionManagerProvider = Provider<SessionManager>((ref) {
     prefs: ref.watch(sharedPreferencesProvider),
     rideAlong: ref.watch(baseRideAlongDetectorProvider),
     baseLoggerOn: () => ref.read(baseLoggerProvider).isOn,
-    isPro: () => ref.read(proEntitlementProvider).isPro,
     // The notifier, not its notifications: a decision or a trace must not
     // rebuild the session manager.
     networkTraces: ref.watch(networkTraceRunnerProvider.notifier),
@@ -198,7 +193,6 @@ final secondNodeProvider = ChangeNotifierProvider<SecondNode>((ref) {
     outOfRangeMonitor: ref.watch(outOfRangeMonitorProvider),
     sessions: sessions.sessionStream,
     activeSession: () => sessions.activeSession,
-    isPro: () => ref.read(proEntitlementProvider).isPro,
     demo: DemoMode.enabled,
     traceRunner: (radio, receptions) => _traceRunner(ref, radio, receptions),
   );
@@ -294,33 +288,6 @@ final outOfRangeMonitorProvider = Provider<OutOfRangeMonitor>((ref) {
   return monitor;
 });
 
-final proEntitlementProvider = Provider<ProEntitlement>((ref) {
-  // Demo mode (screenshots, App Review's sample data) behaves as Pro: it
-  // runs on a pretend node and its own throwaway database, so nothing made
-  // there reaches real data. iOS has no other unlock: TestFlight runs the
-  // real paywall against the sandbox (PRO_OVERRIDE is debug-only, inside
-  // ProEntitlement). Android is free for now (TestBuild.androidProFree):
-  // Pro unlocked and no store at all, so Play Billing is never opened.
-  final proFree = TestBuild.proFreeOn(defaultTargetPlatform);
-  final service = ProEntitlement(
-    prefs: ref.watch(sharedPreferencesProvider),
-    store: proFree ? NoStoreGateway() : null,
-    proOverride: DemoMode.unlocksPro || proFree ? true : null,
-  );
-  ref.onDispose(service.dispose);
-  return service;
-});
-
-/// Current Pro status (entitlement, products, purchase state).
-final proStatusProvider = StreamProvider<ProStatus>((ref) {
-  return ref.watch(proEntitlementProvider).statusStream;
-});
-
-/// Whether Pro is active. Use `ProEntitlement.canCreate` / `ProGate` to gate.
-final isProProvider = StreamProvider<bool>((ref) {
-  return ref.watch(proEntitlementProvider).statusStream.map((s) => s.isPro);
-});
-
 final liveActivityServiceProvider = Provider<LiveActivityService>((ref) {
   final service = LiveActivityService(
     db: ref.watch(databaseProvider),
@@ -329,10 +296,6 @@ final liveActivityServiceProvider = Provider<LiveActivityService>((ref) {
     packets: ref.watch(packetProcessorProvider),
     probe: ref.watch(activeProbeServiceProvider),
     monitor: ref.watch(outOfRangeMonitorProvider),
-    allowed: () =>
-        ref.read(proEntitlementProvider).canCreate(ProFeature.liveActivity),
-    proChanges:
-        ref.watch(proEntitlementProvider).statusStream.map((s) => s.isPro),
   );
   // The live view's reading, node count, quiet spell and alerts.
   bindLiveActivityFeed(ref, service);
@@ -714,49 +677,6 @@ final notificationsAllowedProvider = StreamProvider<bool?>((ref) =>
 /// session panel); cleared once the radio connects.
 final autoReconnectNoticeProvider = StateProvider<String?>((ref) => null);
 
-// ─── AI session analysis (Pro, opt-in; see services/ai_analysis.dart) ───
-
-/// Whether the AI analysis backend is configured. Overridden in tests.
-final aiAnalysisAvailableProvider =
-    Provider<bool>((ref) => AppConstants.aiAnalysisUrl != null);
-
-/// Verified access to the backend (tool/ai-analysis/README.md, "Verified
-/// access"): on iOS, App Attest plus the Pro purchase's signed
-/// transaction; elsewhere (Android, no purchase, a phone that can't
-/// attest) every request goes plainly to the backend's legacy lane. Null
-/// while no backend is configured.
-final aiAccessProvider = Provider<AiAccess?>((ref) {
-  const url = AppConstants.aiAnalysisUrl;
-  if (url == null) return null;
-  final pro = ref.watch(proEntitlementProvider);
-  final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-  return AiAccess(
-    url: Uri.parse(url),
-    prefs: ref.watch(sharedPreferencesProvider),
-    attest: ios ? const MethodChannelAppAttest() : const NoAppAttest(),
-    purchaseProof: () => pro.proofOfPurchase,
-    refreshPurchase: () => pro.refresh(),
-  );
-});
-
-/// Demo mode (App Review without radios, screenshots) answers with a
-/// labelled sample and makes no network call: it has no purchase to prove.
-final aiAnalysisGatewayProvider = Provider<AiAnalysisGateway>((ref) {
-  if (DemoMode.enabled) return const DemoAiAnalysisGateway();
-  const url = AppConstants.aiAnalysisUrl;
-  return url == null
-      ? const UnavailableAiAnalysisGateway()
-      : HttpAiAnalysisGateway(Uri.parse(url),
-          access: ref.watch(aiAccessProvider));
-});
-
-final aiAnalysisClientProvider = Provider<AiAnalysisClient>((ref) {
-  return AiAnalysisClient(
-    prefs: ref.watch(sharedPreferencesProvider),
-    gateway: ref.watch(aiAnalysisGatewayProvider),
-  );
-});
-
 // ─── Guided test (design: docs/design/guided-test/) ───────────────────────
 
 /// The engine behind Ask → Plan → Run → Result. Wired by
@@ -767,31 +687,10 @@ final planRunnerProvider = Provider<PlanRunnerApi>((ref) {
   return runner;
 });
 
-/// Turns the Ask screen's text or chip into a [PlanIntent]. The AI helper
-/// when the analysis backend is configured (it falls back to keywords on
-/// its own), else keywords only.
-final planIntentParserProvider = Provider<PlanIntentParser>((ref) {
-  final gateway = ref.watch(planIntentGatewayProvider);
-  if (gateway == null) return const LocalPlanIntentParser();
-  return AiPlanIntentParser(
-    prefs: ref.watch(sharedPreferencesProvider),
-    gateway: gateway,
-  );
-});
-
-// ─── Guided test parser ───
-
-/// The plan route of the AI analysis backend (same Function URL, same
-/// install id and quota), or null while no backend is configured.
-/// Overridden in tests with a `FakePlanIntentGateway`.
-/// Null in demo mode too: the Ask screen then parses on the phone (keyword
-/// rules) and nothing is sent.
-final planIntentGatewayProvider = Provider<PlanIntentGateway?>((ref) {
-  const url = AppConstants.aiAnalysisUrl;
-  if (url == null || DemoMode.enabled) return null;
-  return HttpPlanIntentGateway(Uri.parse(url),
-      access: ref.watch(aiAccessProvider));
-});
+/// Turns the Ask screen's text or chip into a [PlanIntent]: keyword rules
+/// on the phone, nothing is sent.
+final planIntentParserProvider =
+    Provider<PlanIntentParser>((ref) => const LocalPlanIntentParser());
 
 // ─── Guided test UI ───
 

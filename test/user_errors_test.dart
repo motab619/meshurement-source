@@ -67,7 +67,7 @@ void main() {
     });
 
     test('no em-dashes in any message', () {
-      expect(userMessage(const HttpStatusException(429)), isNot(contains('—')));
+      expect(userMessage(StateError('x')), isNot(contains('—')));
     });
   });
 

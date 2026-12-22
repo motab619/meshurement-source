@@ -26,12 +26,12 @@ void main() {
   tearDown(() => db.close());
 
   Future<int> session(int mapId, DateTime start,
-          {bool pro = false, bool active = false}) async =>
+          {bool active = false}) async =>
       db.createSession(
           coverageMapId: mapId,
           name: '',
           mode: SessionMode.network,
-          recordedWithPro: pro);
+          recordedWithPro: true);
 
   Future<void> row(int session, num s, int from,
       {int hops = 0, int? relay, double east = 0, String? kind}) async {
@@ -70,7 +70,7 @@ void main() {
     final map =
         await db.createCoverageMap(name: 'Drive', kind: MapKind.network);
     final s1 = await session(map, sec(0));
-    final s2 = await session(map, sec(1000), pro: true);
+    final s2 = await session(map, sec(1000));
     await drive(s1, 0, 300);
     await drive(s2, 1000, 1300);
     await row(s1, 10, 0x11110029);
@@ -91,12 +91,12 @@ void main() {
     expect(drives[1].linkDown.map((g) => g.duration.inSeconds), [50, 50]);
   });
 
-  test('analysis: grid at the first fix; density for Pro drives only',
+  test('analysis: grid at the first fix; density over every drive',
       () async {
     final map =
         await db.createCoverageMap(name: 'Drive', kind: MapKind.network);
     final free = await session(map, sec(0));
-    final pro = await session(map, sec(1000), pro: true);
+    final pro = await session(map, sec(1000));
     await drive(free, 0, 300);
     await drive(pro, 1000, 1300);
     await row(free, 10, 0x11110029, east: 150);
@@ -105,7 +105,7 @@ void main() {
 
     final drives = await db.loadNetworkDrives(map);
     final first = drives.first.track.first;
-    final all = buildNetworkMapReport(drives, proSessions: {free, pro});
+    final all = buildNetworkMapReport(drives);
     expect(all.analysis.density.grid.originLat, first.lat);
     expect(all.analysis.density.grid.originLon, first.lon);
     expect(all.density.cellsWith(0x11110029), isNotEmpty);
@@ -113,20 +113,9 @@ void main() {
     expect(all.nodeCounts[free], (direct: 1, viaRelay: 1));
     expect(all.mapNodeCounts, (direct: 2, viaRelay: 1));
 
-    // Pro lapsed: only the drive recorded with Pro keeps density/filter.
-    final lapsed = buildNetworkMapReport(drives, proSessions: {pro});
-    expect(lapsed.proAvailable, isTrue);
-    expect(lapsed.density.cellsWith(0x11110029), isEmpty);
-    expect(lapsed.density.cellsWith(0x33330011), isNotEmpty);
-    expect(lapsed.filterFor(0x11110029).receptions, isEmpty);
-    expect(lapsed.filterFor(0x33330011).receptions, hasLength(1));
-    // Summary and map stay free: the same either way.
-    expect(lapsed.combined.uniqueNodes, all.combined.uniqueNodes);
-
-    // Recorded free and not Pro now: no density at all.
-    final none = buildNetworkMapReport(drives, proSessions: {});
-    expect(none.proAvailable, isFalse);
-    expect(none.density.cells, isEmpty);
+    // Heard directly once and once as the relay of another node.
+    expect(all.filterFor(0x11110029).receptions, hasLength(2));
+    expect(all.filterFor(0x33330011).receptions, hasLength(1));
   });
 
   test('a few hours of driving: measured, and the same off the UI isolate',
@@ -161,7 +150,7 @@ void main() {
           receptions: recs));
     }
     final sw = Stopwatch()..start();
-    final sync = buildNetworkMapReport(drives, proSessions: {1, 2});
+    final sync = buildNetworkMapReport(drives);
     sw.stop();
     // ignore: avoid_print
     print('network map analysis: 2 × 2 h at 1 Hz (14,400 fixes, '
@@ -169,7 +158,7 @@ void main() {
         'in ${sw.elapsedMilliseconds} ms');
     expect(sw.elapsed, lessThan(const Duration(seconds: 10)));
 
-    final off = await analyzeNetworkMap(drives, proSessions: {1, 2});
+    final off = await analyzeNetworkMap(drives);
     expect(off.combined.uniqueNodes, sync.combined.uniqueNodes);
     expect(off.combined.coverage.coveredM,
         closeTo(sync.combined.coverage.coveredM, 1e-6));

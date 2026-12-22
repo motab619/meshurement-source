@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
-// Pumps the welcome flow (every page) and the Pro paywall (a gated feature,
-// and Pro active) in the front-panel look: phone dark and light, a 320 px
+// Pumps the welcome flow (every page) in the front-panel look: phone dark and light, a 320 px
 // phone at text 1.3 and an iPad, failing on any exception or overflow.
 // With PANEL_RENDER_DIR=<dir> it writes each case as a PNG:
-//   PANEL_RENDER_DIR=/some/dir flutter test test/panel_screens/guided/onboarding_paywall_render_test.dart
+//   PANEL_RENDER_DIR=/some/dir flutter test test/panel_screens/guided/onboarding_render_test.dart
 
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -22,15 +21,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/screens/onboarding/welcome_flow.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 
 import '../../fakes/fake_location_backend.dart';
 import '../../fakes/fake_mesh_radio.dart';
 import '../../fakes/fake_radio_scanner.dart';
-import '../../pro_entitlement_test.dart' show FakeStore;
 
 Future<void> _font(String family, List<String> files) async {
   final loader = FontLoader(family);
@@ -76,19 +72,17 @@ void main() {
   }
 
   Widget app(SharedPreferences prefs, Widget home,
-      {required bool dark, required double scale, ProEntitlement? pro}) {
+      {required bool dark, required double scale}) {
     return RepaintBoundary(
       key: const ValueKey('shot'),
       child: ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
-          aiAnalysisAvailableProvider.overrideWithValue(true),
           gpsServiceProvider.overrideWithValue(GpsService(
               backend: FakeLocationBackend(
                   permission: LocationPermission.whileInUse))),
           radioScannerProvider.overrideWithValue(FakeRadioScanner(const [])),
           meshRadioProvider.overrideWithValue(FakeMeshRadio(myNodeId: 1)),
-          if (pro != null) proEntitlementProvider.overrideWithValue(pro),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -124,33 +118,5 @@ void main() {
       }
       expect(find.text('04/04'), findsOneWidget);
     });
-
-    for (final active in [false, true]) {
-      final name = 'paywall-${active ? 'active' : 'gated'}-$vName';
-      testWidgets(name, (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final prefs = await SharedPreferences.getInstance();
-        final pro = ProEntitlement(
-            prefs: prefs,
-            store: FakeStore(),
-            clock: () => DateTime(2026, 11, 27),
-            proOverride: active);
-        tester.view.devicePixelRatio = 2;
-        // Tall enough for the whole page in one picture.
-        tester.view.physicalSize =
-            Size(size.width, dir == null ? size.height : 2200) * 2;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(app(
-            prefs,
-            ProPaywallScreen(
-                feature: active ? null : ProFeature.guidedTests),
-            dark: dark,
-            scale: scale,
-            pro: pro));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: '$name threw');
-        await shot(tester, name);
-      });
-    }
   }
 }

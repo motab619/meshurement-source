@@ -50,7 +50,6 @@ class SecondNode extends ChangeNotifier {
   final RangeTestDetector _rangeTestDetector;
   final OutOfRangeMonitor _outOfRangeMonitor;
   final Session? Function() _activeSession;
-  final bool Function() _isPro;
   final bool _demo;
   final NetworkTraceRunner Function(
       MeshRadio radio, Stream<NetReception> receptions)? _traceRunner;
@@ -65,7 +64,6 @@ class SecondNode extends ChangeNotifier {
     required OutOfRangeMonitor outOfRangeMonitor,
     required Stream<Session?> sessions,
     required Session? Function() activeSession,
-    bool Function()? isPro,
     bool demo = false,
     NetworkTraceRunner Function(
             MeshRadio radio, Stream<NetReception> receptions)?
@@ -79,7 +77,6 @@ class SecondNode extends ChangeNotifier {
         _rangeTestDetector = rangeTestDetector,
         _outOfRangeMonitor = outOfRangeMonitor,
         _activeSession = activeSession,
-        _isPro = isPro ?? (() => false),
         _demo = demo {
     _sessionSub = sessions.listen((_) => _sync());
   }
@@ -311,7 +308,9 @@ class SecondNode extends ChangeNotifier {
         radioSettings: radio.radioSettings,
         protocol: radio.protocol.name,
         channelName: radio.primaryChannelName,
-        recordedWithPro: _isPro(),
+        // Unused since 1.2.0 (everything is free); true so an older app
+      // version reading this data shows all of it.
+      recordedWithPro: true,
       );
       session = await _db.getSessionById(id);
       if (session == null) return;

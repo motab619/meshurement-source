@@ -10,34 +10,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mesh_analyzer/app.dart';
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/providers.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/layout/app_nav_shell.dart';
 import 'package:mesh_analyzer/ui/screens/onboarding/welcome_flow.dart';
-
-/// Keeps the smoke test off the StoreKit plugin.
-class _NoStore implements ProStoreGateway {
-  @override
-  Stream<List<PurchaseDetails>> get purchaseStream => const Stream.empty();
-  @override
-  Future<void> refreshEntitlements() async {}
-  @override
-  Future<void> syncWithAppStore() async {}
-  @override
-  Future<void> buy(ProductDetails product) async {}
-  @override
-  Future<void> complete(PurchaseDetails purchase) async {}
-  @override
-  Future<bool> isIntroOfferEligible(ProductDetails product) async => false;
-  @override
-  Future<ProductDetailsResponse> queryProducts(Set<String> ids) async =>
-      ProductDetailsResponse(productDetails: [], notFoundIDs: []);
-}
 
 void main() {
   testWidgets('App shows the bottom navigation and switches screens',
@@ -59,8 +38,6 @@ void main() {
           notificationsProvider
               .overrideWithValue(FlutterLocalNotificationsPlugin()),
           databaseProvider.overrideWithValue(db),
-          proEntitlementProvider.overrideWithValue(
-              ProEntitlement(prefs: prefs, store: _NoStore())),
         ],
         child: const MeshAnalyzerApp(),
       ),
@@ -119,8 +96,6 @@ void main() {
           notificationsProvider
               .overrideWithValue(FlutterLocalNotificationsPlugin()),
           databaseProvider.overrideWithValue(db),
-          proEntitlementProvider.overrideWithValue(
-              ProEntitlement(prefs: prefs, store: _NoStore())),
         ],
         child: const MeshAnalyzerApp(),
       ),

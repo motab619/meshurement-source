@@ -19,13 +19,11 @@ import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/airtime_model.dart';
 import 'package:mesh_analyzer/services/data_erase_service.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/services/test_mesh_put_back.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_mesh_radio.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 
 RelayNode relay(int n, {int? index, String? ble}) => RelayNode(
     nodeNum: n, name: 'Relay node $n', index: index ?? n, deviceId: ble);
@@ -48,7 +46,6 @@ void main() {
       expect(roles.relays, isEmpty);
       expect(prefs.containsKey(RadioRoles.relaysKey), isFalse);
       expect(roles.nextRelayIndex, 1);
-      expect(roles.nextRelayNeedsPro(), isFalse);
       expect(RadioRoles.relayHopsIn(prefs), 0);
       expect(roles.testHopLimit, 1, reason: 'never 0: one hop without relays');
     });
@@ -74,7 +71,6 @@ void main() {
       expect(again.relayOfDevice('R1')?.label, 'Relay 1');
       expect(again.relayOfNode(30)?.name, 'Relay node 30');
       expect(again.nextRelayIndex, 2);
-      expect(roles.nextRelayNeedsPro(), isTrue, reason: 'one is free');
       await roles.removeRelay(30);
       expect(notified, 2);
       expect(roles.relays, isEmpty);
@@ -243,8 +239,6 @@ void main() {
         databaseProvider.overrideWithValue(db),
         sharedPreferencesProvider.overrideWithValue(prefs),
         meshRadioProvider.overrideWithValue(radio),
-        proEntitlementProvider.overrideWithValue(
-            ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: true)),
       ]);
       addTearDown(() async {
         container.dispose();

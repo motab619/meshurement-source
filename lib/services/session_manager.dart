@@ -70,9 +70,6 @@ class SessionManager {
   /// record a session: the two are one or the other on one device).
   final bool Function() _baseLoggerOn;
 
-  /// Whether Pro is active right now; stored on each new session
-  /// (`sessions.recorded_with_pro`, Network Mode D3).
-  final bool Function() _isPro;
 
   /// A network session's GPS track and Bluetooth link gaps.
   final NetworkTrackRecorder _track;
@@ -120,7 +117,6 @@ class SessionManager {
     required SharedPreferences prefs,
     BaseRideAlongDetector? rideAlong,
     bool Function()? baseLoggerOn,
-    bool Function()? isPro,
     NetworkTrackRecorder? track,
     NetworkTraceRunner? networkTraces,
     Random? random,
@@ -129,7 +125,6 @@ class SessionManager {
             NetworkTrackRecorder(
                 db: db, positions: gps.positionStream, radio: radio),
         _baseLoggerOn = baseLoggerOn ?? (() => false),
-        _isPro = isPro ?? (() => false),
         _random = random ?? Random(),
         _db = db,
         _radio = radio,
@@ -384,7 +379,9 @@ class SessionManager {
       runId: !meshcore && pingSec > 0 ? 1 + _random.nextInt(0xFFFE) : null,
       lostWindowSec: _lostWindowSec(meshcore, pingSec, traceBeaconSec),
       channelName: _radio.primaryChannelName,
-      recordedWithPro: _isPro(),
+      // Unused since 1.2.0 (everything is free); true so an older app
+      // version reading this data shows all of it.
+      recordedWithPro: true,
     );
 
     _activeSession = await _db.getSessionById(sessionId);
@@ -490,7 +487,9 @@ class SessionManager {
       radioSettings: _radio.radioSettings,
       protocol: _radio.protocol.name,
       channelName: _radio.primaryChannelName,
-      recordedWithPro: _isPro(),
+      // Unused since 1.2.0 (everything is free); true so an older app
+      // version reading this data shows all of it.
+      recordedWithPro: true,
     );
 
     _activeSession = await _db.getSessionById(sessionId);

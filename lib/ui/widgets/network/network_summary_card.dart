@@ -15,12 +15,10 @@ import '../../../services/network/network_story.dart';
 import '../../../services/network/network_story_loader.dart';
 import '../../../services/network/network_summary.dart';
 import '../../../services/network/network_types.dart';
-import '../../../services/pro_entitlement.dart';
 import '../../../services/units.dart' show formatDistance;
 import '../../../utils/link_margin.dart';
 import '../../panel/panel.dart';
 import '../../panel_screens/survey-map/survey_panel_parts.dart';
-import '../../screens/pro_paywall_screen.dart';
 import 'network_providers.dart';
 
 /// Survey's summary card (free): since live view 1.1 a written summary
@@ -72,18 +70,6 @@ Future<void> filterNetworkMapOn(BuildContext context, WidgetRef ref, int mapId,
   ref.read(networkFilterProvider(mapId).notifier).state = node;
 }
 
-/// Signal only / Signal + density for the network maps (Pro, D3).
-Future<void> setNetworkDensity(BuildContext context, WidgetRef ref,
-    NetworkMapReport? report, bool on) async {
-  final state = ref.read(networkDensityOnProvider.notifier);
-  if (!on || (report?.proAvailable ?? false)) {
-    state.state = on;
-    return;
-  }
-  final ok = await showProPaywall(context, feature: ProFeature.networkDensity);
-  if (ok) state.state = true;
-}
-
 /// A map's (or one drive's) written summary, live as its drives record:
 /// every mesh of the map (`docs/design/live-view-research/README.md`
 /// section C). Read-only; [NetworkStoryQueries.networkStoryFacts].
@@ -107,7 +93,7 @@ const storyGroupPreview = 5;
 /// a headline sentence and a short paragraph written from the drives,
 /// then the nodes grouped Direct / Via a relay / Seen only as a relay,
 /// then small tiles for what is left (route, time, stops, drives; zeros
-/// are not tiles), the strongest node (tap = Pro tap-to-filter, as
+/// are not tiles), the strongest node (tap = filter, as
 /// before) and the hardware.
 ///
 /// The story is [story] when given, else read for [mapId] (the whole map,

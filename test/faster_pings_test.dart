@@ -10,17 +10,13 @@ import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/airtime_model.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart'
-    show proIncludedFeatures;
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_mesh_radio.dart';
-import 'pro_entitlement_test.dart' show FakeStore;
 
 void main() {
-  Future<int> effective(bool faster, int requested, {bool pro = true}) async {
+  Future<int> effective(bool faster, int requested) async {
     SharedPreferences.setMockInitialValues(
         {AppConstants.prefFasterThanRecommended: faster});
     final prefs = await SharedPreferences.getInstance();
@@ -30,8 +26,6 @@ void main() {
       databaseProvider.overrideWithValue(db),
       sharedPreferencesProvider.overrideWithValue(prefs),
       meshRadioProvider.overrideWithValue(radio),
-      proEntitlementProvider.overrideWithValue(ProEntitlement(
-          prefs: prefs, store: FakeStore(), proOverride: pro)),
     ]);
     addTearDown(() async {
       container.dispose();
@@ -57,11 +51,8 @@ void main() {
     const budget = AppConstants.defaultPingIntervalSec;
     expect(await effective(true, 4), budget);
     expect(await effective(true, 1), budget);
-    expect(await effective(true, 3, pro: false), budget);
+    expect(await effective(true, 3), budget);
     expect(await effective(true, 60), 60);
   });
 
-  test('the paywall no longer lists it', () {
-    expect(proIncludedFeatures, isNot(contains(ProFeature.fasterIntervals)));
-  });
 }

@@ -18,17 +18,13 @@ import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_log/base_log_merge.dart';
 import 'package:mesh_analyzer/services/base_log/base_log_providers.dart';
 import 'package:mesh_analyzer/services/ping_path.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/screens/base_logs_screen.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 import 'package:mesh_analyzer/ui/widgets/ping_dots.dart';
-import 'package:mesh_analyzer/ui/widgets/pro_tag.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../layout/window_sizes.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 
 final t0 = DateTime.utc(2026, 11, 20, 10);
 
@@ -98,11 +94,6 @@ SessionMerge merge(
       noiseFloorDbm: noise,
       logs: [log()],
     );
-
-Future<ProEntitlement> entitlement(bool pro) async => ProEntitlement(
-    prefs: await SharedPreferences.getInstance(),
-    store: FakeStore(),
-    proOverride: pro);
 
 void main() {
   setUp(() {
@@ -190,16 +181,13 @@ void main() {
     expect(find.byKey(const ValueKey('base-report-none')), findsOneWidget);
   });
 
-  group('Pro gate on import', () {
+  group('base log list', () {
     Future<void> pumpList(WidgetTester tester, bool pro) async {
       await setWindow(tester, phone);
       final prefs = await SharedPreferences.getInstance();
-      final e = await entitlement(pro);
       await tester.pumpWidget(ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
-          proEntitlementProvider.overrideWithValue(e),
-          isProProvider.overrideWith((ref) => Stream.value(pro)),
           baseLogsProvider.overrideWith(
               (ref) => Stream.value([BaseLogSummary(log(), 1200, 40, 4, 60)])),
         ],
@@ -209,32 +197,16 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('without Pro, Import opens the paywall', (tester) async {
-      await pumpList(tester, false);
-      expect(find.byType(ProTag), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('base-log-import')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ProPaywallScreen), findsOneWidget);
-      expect(proIncludedFeatures, contains(ProFeature.baseLogImport));
-    });
-
     testWidgets(
-        'with Pro there is no tag; logs are listed with Share and '
+        'logs are listed with Share and '
         'Delete', (tester) async {
       await pumpList(tester, true);
-      expect(find.byType(ProTag), findsNothing);
       expect(find.byKey(const ValueKey('base-log-1')), findsOneWidget);
       expect(find.textContaining('1200 packets'), findsOneWidget);
       expect(find.textContaining('imported'), findsOneWidget);
       expect(find.byKey(const ValueKey('base-log-share-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('base-log-delete-1')), findsOneWidget);
     });
-  });
-
-  test('ProFeature.baseLogImport is appended, never reordered', () {
-    expect(ProFeature.values.indexOf(ProFeature.baseLogImport),
-        ProFeature.values.indexOf(ProFeature.multipleRelays) + 1);
-    // Viewing never needs Pro (imported logs stay viewable after a lapse).
   });
 
   group('map dots', () {

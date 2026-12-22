@@ -30,7 +30,7 @@
     <!-- Out-of-range / radio-lost alerts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Map tiles and the AI backend. -->
+    <!-- Map tiles and ground heights. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature

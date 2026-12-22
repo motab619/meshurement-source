@@ -340,8 +340,7 @@ void main() {
     });
 
     test('a Survey shows the live view\'s node count and last node', () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true;
+      final service = container.read(liveActivityServiceProvider);
       final starts = <Map<Object?, Object?>>[];
       service.invoke = (method, [args]) async {
         if (method == 'start') starts.add(args! as Map<Object?, Object?>);

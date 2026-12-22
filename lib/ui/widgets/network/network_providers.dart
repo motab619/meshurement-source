@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/network_queries.dart';
 import '../../../providers.dart';
-import '../../../demo/demo_mode.dart';
 import '../../../services/network/network_drive_loader.dart';
 import '../../../services/network/neighbor_links.dart';
 import '../../../services/network/network_links.dart';
@@ -101,22 +100,6 @@ final networkShareReportProvider = Provider.autoDispose
       : ref.watch(networkMeshReportProvider((mapId: mapId, protocol: shown)));
 });
 
-/// Drives of a map whose density and tap-to-filter may show (D3): every
-/// drive while Pro is on (demo mode behaves as Pro), else the drives
-/// recorded with Pro (`sessions.recorded_with_pro`; never locked after Pro
-/// lapses). Drives recorded free never had them.
-Set<int> networkProSessions(Iterable<Session> sessions,
-        {required bool isPro}) =>
-    {
-      for (final s in sessions)
-        if (isPro || DemoMode.enabled || s.recordedWithPro) s.id
-    };
-
-/// Pro is on now (cached entitlement until the stream answers).
-final networkIsProProvider = Provider<bool>((ref) =>
-    ref.watch(isProProvider).valueOrNull ??
-    ref.read(proEntitlementProvider).isPro);
-
 /// A network map's drives analysed (summary, covered route, stops,
 /// density, tap-to-filter), every mesh together, live as a drive records: recomputed when rows
 /// or track points are added, the newest state only (a burst of packets
@@ -128,7 +111,6 @@ Stream<NetworkMapReport> _report(Ref ref, int mapId, String? only) {
   final db = ref.watch(databaseProvider);
   final own = ref.watch(ownNodeNumsProvider);
   final miles = ref.watch(useMilesProvider);
-  final isPro = ref.watch(networkIsProProvider);
   final nodes = ref.watch(nodesProvider).valueOrNull ?? const <Node>[];
   final names = {
     for (final n in nodes) n.nodeId: networkNodeLabel(n.nodeId, n)
@@ -155,8 +137,7 @@ Stream<NetworkMapReport> _report(Ref ref, int mapId, String? only) {
         final report = await analyzeNetworkMap(drives,
             exclude: own,
             miles: miles,
-            names: names,
-            proSessions: networkProSessions(sessions, isPro: isPro));
+            names: names);
         // The report first, as soon as it is ready; the trace routes'
         // verdicts follow when there are any.
         if (!out.isClosed) out.add(report.withTraces(const []));

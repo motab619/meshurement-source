@@ -36,12 +36,12 @@ import 'ui/screens/radio_setup_screen.dart';
 import 'ui/screens/rig_comparison_screen.dart';
 import 'ui/screens/map_screen.dart';
 import 'ui/screens/onboarding/welcome_flow.dart';
-import 'ui/screens/pro_paywall_screen.dart';
 import 'ui/screens/coverage_map_list_screen.dart';
 import 'ui/screens/guided/guided_test_flow.dart';
 import 'ui/screens/settings_screen.dart';
 import 'ui/widgets/guided/resume_banner.dart';
 import 'ui/widgets/splash_overlay.dart';
+import 'ui/widgets/free_notice.dart';
 import 'ui/theme/app_theme.dart';
 import 'utils/app_channel.dart';
 import 'utils/app_info.dart';
@@ -124,26 +124,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     super.dispose();
   }
 
-  bool _trialReminderOpen = false;
-
-  /// About three weeks into a free trial started here: say once when it
-  /// ends and what it then costs (never in demo mode).
-  void _maybeShowTrialReminder() {
-    if (DemoMode.enabled || _trialReminderOpen || !mounted) return;
-    final pro = ref.read(proEntitlementProvider);
-    final trial = pro.trialReminderDue();
-    if (trial == null) return;
-    _trialReminderOpen = true;
-    pro.markTrialReminded();
-    DiagLog.instance.log('pro', 'trial reminder shown, ends ${trial.end}');
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (mounted) {
-        await showTrialReminder(context, trial, pro.status.store);
-      }
-      _trialReminderOpen = false;
-    });
-  }
-
   /// Out-of-range notifications are only sent while backgrounded.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -153,7 +133,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     ref.read(gpsServiceProvider).appInForeground =
         state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed && !DemoMode.enabled) {
-      ref.read(proEntitlementProvider).refresh(); // notice expiry/renewal
       ref.read(liveActivityServiceProvider).appResumed();
       // Location may have been allowed (or Location Services turned on) in
       // Settings meanwhile. No prompt here: resume also fires when the
@@ -275,12 +254,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     // Hardware bench (tool/bench): the Mac drives services over USB.
     _startBench();
 
-    // Purchases: listen from launch so renewals and interrupted
-    // transactions are handled.
-    try {
-      await ref.read(proEntitlementProvider).start();
-    } catch (e) {
-      debugPrint('Pro service start failed: $e');
+    // Once: an old yearly plan was still running on this phone.
+    if (mounted) {
+      await maybeShowFreeNotice(context, ref.read(sharedPreferencesProvider));
     }
   }
 
@@ -449,9 +425,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
   @override
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(mainTabProvider);
-    // Every Pro status change (launch refresh, resume, the reminder timer)
-    // checks for the free-trial reminder.
-    ref.listen(proStatusProvider, (_, __) => _maybeShowTrialReminder());
     // A tab change hides the keyboard: a text field on a tab that is no
     // longer shown kept it up (Andy 2026-11-30, after the guided Ask).
     ref.listen(mainTabProvider, (_, __) => dismissKeyboard());

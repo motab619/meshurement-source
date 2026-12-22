@@ -594,7 +594,7 @@ class RadioProfileService {
   ///
   /// Throws a [StateError] (one of the sentences shown as is) for a
   /// MeshCore node, a node that is the mobile or the base, or a seventh
-  /// relay. The Pro check for a second relay is the caller's.
+  /// relay.
   Future<RelayNode> applyToRelay(
     RadioDescriptor device, {
     RadioPreset? preset,

@@ -1,10 +1,10 @@
 # Meshurement - App Review notes (paste into App Store Connect > App Review Information > Notes)
 
-Submit builds made by `cd ios && fastlane release`. Since 2026-11-18 no iOS build unlocks Pro (both lanes refuse unlock defines), so the reviewer always sees the real paywall outside the demo.
+Submit builds made by `cd ios && fastlane release`.
 
-## Notes (text for App Store Connect; 3996 of 4000 characters, saved on the 1.1 version 2026-12-01)
+## Notes (text for App Store Connect; 2701 of 4000 characters, draft for 1.2.0, not yet set)
 
-Apple's Notes field holds 4000 characters. This is the text that is in App Store Connect; change both together. The longer first draft (6342 characters, with the full feature tour) is in git history before 2026-11-24.
+Apple's Notes field holds 4000 characters. The text set for 1.1 is in git history before 2026-12-11. The longer first draft (6342 characters, with the full feature tour) is in git history before 2026-11-24.
 
 WHAT THE APP NEEDS
 Meshurement measures LoRa mesh radio coverage with a node paired to the iPhone or iPad over Bluetooth (Meshtastic®-compatible or MeshCore companion nodes). A Link test uses two nodes, a fixed "base" and a "mobile"; a Survey uses one and maps the nodes it hears. Without nodes the Live map stays empty, so the app has a demo, and a recording with real nodes is attached.
@@ -13,26 +13,21 @@ DEMO WITHOUT NODES
 1. Settings > About Meshurement.
 2. Long-press the Meshurement wordmark at the top.
 3. Tap "Open demo", close the app (swipe it away) and open it again.
-The app now runs on sample data (a pretend connected node and recorded sessions at La Quinta Cove): map, charts, pings, coverage maps, Compare, Field Reports and the guided-test planner. Nothing is sent over Bluetooth and no permission prompts appear. Every Pro feature is on in the demo, so the paywall and PRO tags do not appear there: please check the subscription first. To leave: long-press the wordmark again, tap "Leave demo", reopen the app.
+The app now runs on sample data (a pretend connected node and recorded sessions at La Quinta Cove): map, charts, pings, coverage maps, Compare, Field Reports and the guided-test planner. Nothing is sent over Bluetooth and no permission prompts appear. To leave: long-press the wordmark again, tap "Leave demo", reopen the app.
 
-SUBSCRIPTION (MESHUREMENT PRO)
-Auto-renewable yearly subscription, $5.00/year, 1-month free trial. The core app is free. Outside the demo, the paywall opens without nodes from:
-- Settings > About Meshurement > "Meshurement Pro", or
-- Results tab > "Plan a test" (marked PRO) > pick a test > Next.
-It shows the price, trial, renewal terms, Restore Purchases, Terms of Use and Privacy Policy. Pro adds: guided tests, comparing sessions (with optional AI analysis), more than two hardware profiles, the Live Activity (iPhone only), changing the base node from a distance (Meshtastic nodes), three extra Field Report styles, more than one relay node, base log import, the Survey density view and the AI reading of a Survey. If Pro lapses, everything already made stays viewable and exportable.
+FREE APP, NO IN-APP PURCHASES
+Since 1.2.0 every feature is free. There is no subscription, paywall, in-app purchase or account. Earlier versions sold "Meshurement Pro"; those products are off sale. Someone whose old yearly subscription was still running sees one message that the app is free now, with a link to Apple's subscriptions page.
 
-WHERE THE PRO FEATURES ARE (IN THE DEMO)
-- Compare: Results tab > "La Quinta Cove – Medium Fast" > Compare (top right) > pick sessions A and B > Compare. "Analyze with AI" (turn on Settings > Privacy > "AI helpers" first) shows a sample labelled "Sample analysis (demo)" and sends nothing: our server only answers a genuine copy of the app with a real Pro purchase. A real AI reading (of a Survey) is in the recording.
+WHERE THINGS ARE (IN THE DEMO)
+- Compare: Results tab > "La Quinta Cove – Medium Fast" > Compare (top right) > pick sessions A and B > Compare.
 - Guided tests: Results tab > "Plan a test". Planning works in the demo; running the steps needs two real nodes.
-- Field Report styles: open a map > the report icon beside a session > pick a style (Pop, Bridge and Mission are Pro).
-- Live Activity, a Survey with its AI reading and changing the base from a distance need real nodes; they are in the recording. Relay nodes and the base logger need a third node and are not shown.
-
-The lifetime product (com.andybrunker.meshAnalyzer.pro.lifetime) is not sold in the app. It exists only so beta testers can redeem App Store offer codes for it.
+- Field Report: open a map > the report icon beside a session > pick a style.
+- Live Activity, a Survey and changing the base from a distance need real nodes; they are in the recording (made with an earlier version, so it also shows an AI reading that has since been removed). Relay nodes and the base logger need a third node and are not shown.
 
 BACKGROUND LOCATION
 While a session records, the app keeps receiving location with the phone locked, to tag each radio reading with its position and to alert when the base goes out of range. It stops when the session ends.
 
 DATA
-No account, ads, analytics or tracking. Map tiles come from our tile server or OpenStreetMap. Optional terrain lookups go to Open Topo Data and optional AI analysis to our server and Anthropic; both are off until turned on in Settings > Privacy. With AI on and Pro bought, each AI request also carries an App Attest assertion and the App Store's signed Pro transaction; these go to our server only and are not passed to Anthropic or stored. Link tests send nothing on public mesh channels and refuse to start on one. A Survey is the one exception: it records what a node hears on the mesh's own channel and, when the channel is quiet, may ask the nodes in direct range to answer with one packet that is not relayed (Meshtastic nodes: at most 6 an hour, 5 minutes apart; a switch on the start panel turns it off). The AI reading of a Survey sends node names, never positions. Nothing is uploaded to a server.
+No account, ads, analytics or tracking. Map tiles come from our tile server or OpenStreetMap. Optional terrain lookups go to Open Topo Data and are off until turned on in Settings > Privacy. Link tests send nothing on public mesh channels and refuse to start on one. A Survey is the one exception: it records what a node hears on the mesh's own channel and, when the channel is quiet, may ask the nodes in direct range to answer with one packet that is not relayed (Meshtastic nodes: at most 6 an hour, 5 minutes apart; a switch on the start panel turns it off). Nothing is uploaded to a server.
 
 Contact: https://meshurement.com/support

@@ -9,8 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers.dart';
 import '../../../services/guided/plan_builder.dart' show variantName;
 import '../../../services/guided/plan_models.dart';
-import '../../../services/pro_entitlement.dart' show ProFeature;
-import '../pro_paywall_screen.dart' show ProGate, showProPaywall;
 import '../../panel/panel.dart';
 import '../../widgets/guided/guided_styles.dart';
 import '../../widgets/guided/step_track.dart';
@@ -126,8 +124,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       _plan.intent.template != PlanTemplate.reach &&
       _plan.intent.variants.length < PlanLimits.maxVariants;
 
-  /// Add a setup to the comparison (the third and fourth need Pro; the
-  /// button goes through [ProGate] first).
+  /// Add a setup to the comparison (up to [PlanLimits.maxVariants]).
   Future<void> _addSetup() async {
     final value = await _askVariant(title: 'Add a setup');
     if (value == null || value.trim().isEmpty) return;
@@ -193,14 +190,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 
   Future<void> _start() async {
-    // Starting a draft is creating a test: Pro (a draft may predate Pro
-    // becoming required, or Pro may have lapsed). A test already under
-    // way can always be continued.
-    if (_plan.status == PlanStatus.draft &&
-        !ref.read(proEntitlementProvider).canCreate(ProFeature.guidedTests)) {
-      final ok = await showProPaywall(context, feature: ProFeature.guidedTests);
-      if (!ok || !mounted) return;
-    }
     setState(() => _busy = true);
     try {
       await _runner.start(_plan.id);
@@ -290,20 +279,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                                 ),
                                 if (_canAddSetup) ...[
                                   const SizedBox(height: 12),
-                                  ProGate(
-                                    feature: ProFeature.guidedTests,
-                                    onUnlocked: _addSetup,
-                                    builder: (context, unlocked, activate) {
-                                      // Guided tests are Pro.
-                                      final locked = !unlocked;
-                                      return PanelKeySecondary(
-                                        key: const ValueKey('add-setup'),
-                                        title: locked
-                                            ? 'Add a setup (Pro)'
-                                            : 'Add a setup',
-                                        onPressed: activate,
-                                      );
-                                    },
+                                  PanelKeySecondary(
+                                    key: const ValueKey('add-setup'),
+                                    title: 'Add a setup',
+                                    onPressed: _addSetup,
                                   ),
                                 ],
                                 if (intent.template != PlanTemplate.reach) ...[

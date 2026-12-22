@@ -174,8 +174,7 @@ void main() {
 
     final drives = await db.loadNetworkDrives(ids.networkMapId,
         own: {DemoSeeder.mobileNodeNum, DemoSeeder.baseNodeNum});
-    final report = await analyzeNetworkMap(drives,
-        proSessions: {ids.drive2}, offThread: false);
+    final report = await analyzeNetworkMap(drives, offThread: false);
     final c = report.analysis.combined;
     expect(c.uniqueNodes, inInclusiveRange(15, 25));
     expect(c.coverage.coveredPercent, inInclusiveRange(60, 98));

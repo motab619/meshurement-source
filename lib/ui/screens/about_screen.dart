@@ -14,32 +14,19 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../demo/demo_mode.dart';
 import '../../providers.dart';
 import '../../services/diag_log.dart';
-import '../../services/pro_entitlement.dart';
 import '../../utils/map_tiles.dart';
-import '../../utils/constants.dart';
 import '../protocol_text.dart';
 import 'onboarding/welcome_flow.dart';
-import 'pro_paywall_screen.dart';
 import '../../utils/user_errors.dart';
 import '../../utils/app_info.dart';
 import '../widgets/wordmark.dart';
 import '../panel/panel.dart';
 import '../panel_screens/settings/panel_rows.dart';
 
-const _aiDataNote = " With AI helpers on, an AI analysis sends a summary of "
-    "the comparison's or Survey's numbers and planning a test sends the sentence you "
-    "type (never your route or positions) to our server and to Anthropic. "
-    "On iPhone with Pro, an app check (Apple App Attest) and your purchase "
-    "record go to our server only, to confirm the request.";
-
-/// Shown on About whenever AI analysis is built in.
-const aiDisclaimer =
-    'AI analysis is written by a language model from the numbers in your '
-    'sessions. It can misread them or state something that is not so. '
-    'Treat it as a second opinion: the measurements are the record, the '
-    'text is a reading of them. It is not engineering, legal or safety '
-    'advice, and nothing is sent unless you turn AI analysis on and ask '
-    'for one.';
+/// About's one line about the website (Andy, 2026-12-15).
+const websiteInvite = 'To learn more, give suggestions, or contribute in any '
+    'way visit www.${AppInfo.website}';
+const websiteUrl = 'https://www.${AppInfo.website}';
 
 const supportUrl = 'https://${AppInfo.website}/support';
 
@@ -125,20 +112,6 @@ class AboutScreen extends ConsumerStatefulWidget {
   ConsumerState<AboutScreen> createState() => _AboutScreenState();
 }
 
-/// Subtitle for the Pro row: "Pro · lifetime", "Pro · until Oct 14, 2027"
-/// or "Get Pro". "Until", not "renews": auto-renew status isn't available
-/// from the store plugin, so "renews" would be wrong after a cancel.
-String proRowLabel(ProStatus s) {
-  if (!s.isPro) return 'Get Pro';
-  final e = s.entitlement;
-  return switch (e.plan) {
-    ProPlan.lifetime => 'Pro · lifetime',
-    ProPlan.yearly =>
-      e.untilLabel == null ? 'Pro · yearly' : 'Pro · until ${e.untilLabel}',
-    ProPlan.none => 'Pro',
-  };
-}
-
 class _AboutScreenState extends ConsumerState<AboutScreen> {
   PackageInfo? _info;
 
@@ -193,7 +166,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         title: Text(turnOn ? 'Open the demo?' : 'Leave the demo?'),
         content: Text(turnOn
             ? 'From the next launch the app shows sample data: a pretend '
-                'node and recorded sessions, with every Pro feature on. '
+                'node and recorded sessions. '
                 'Nothing is sent over Bluetooth and your own maps are not '
                 'touched. Long-press here again to turn it off.'
             : 'From the next launch the app goes back to your own nodes '
@@ -259,13 +232,6 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             title: 'App',
             children: [
               PanelRow(
-                icon: Icons.workspace_premium_outlined,
-                title: AppInfo.proName,
-                subtitle: proRowLabel(ref.watch(proStatusProvider).value ??
-                    ref.watch(proEntitlementProvider).status),
-                onTap: () => showProPaywall(context),
-              ),
-              PanelRow(
                 icon: Icons.waving_hand_outlined,
                 title: 'Show welcome again',
                 subtitle: 'What the app does, privacy, node setup',
@@ -290,6 +256,14 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             title: 'Help',
             children: [
               PanelRow(
+                key: const ValueKey('about-website'),
+                icon: Icons.public,
+                title: AppInfo.website,
+                subtitle: websiteInvite,
+                trailing: open(),
+                onTap: () => _open(websiteUrl),
+              ),
+              PanelRow(
                 icon: Icons.help_outline,
                 title: 'Support',
                 trailing: open(),
@@ -307,7 +281,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                 icon: Icons.privacy_tip_outlined,
                 title: 'Privacy policy',
                 trailing: open(),
-                onTap: () => _open(privacyPolicyUrl),
+                onTap: () => _open(AppInfo.privacyPolicyUrl),
               ),
             ],
           ),
@@ -364,16 +338,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                 'elevations (this sends coordinates of the map area). '
                 'Nothing else is sent anywhere. There is no analytics or '
                 'tracking. Data leaves the phone only when you export or '
-                'share it yourself.'
-                '${AppConstants.aiAnalysisUrl != null ? _aiDataNote : ''}',
+                'share it yourself.',
                 style: PanelText.body(context),
               )),
-              if (AppConstants.aiAnalysisUrl != null) ...[
-                const SizedBox(height: 14),
-                const Gutter(Silkscreen('About the AI analysis')),
-                const SizedBox(height: 8),
-                Gutter(Text(aiDisclaimer, style: PanelText.body(context))),
-              ],
             ],
           ),
           PanelSection(

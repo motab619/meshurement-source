@@ -23,7 +23,6 @@ import '../../services/field_report/field_report_data.dart';
 import '../../services/link_asymmetry.dart';
 import '../../services/ping_path.dart';
 import '../../services/ping_tries.dart';
-import '../../services/pro_entitlement.dart';
 import '../../services/radio_roles.dart' show RelayPositionSource;
 import '../../services/rig_comparison.dart';
 import '../../services/rig_math.dart';
@@ -46,8 +45,6 @@ import '../widgets/terrain_opt_in_sheet.dart';
 import '../widgets/base_map_layers.dart';
 import '../widgets/create_map_dialog.dart';
 import '../widgets/comparison_actions.dart';
-import 'pro_paywall_screen.dart';
-import '../widgets/pro_tag.dart';
 import '../widgets/export_dialog.dart';
 import '../../services/base_log/base_log_merge.dart';
 import '../../services/base_log/base_log_providers.dart';
@@ -766,27 +763,12 @@ class _CoverageMapDetailScreenState
           // Compare is the one action testers look for here, so it carries
           // its name; the rest are text items in the overflow menu (a bare
           // glyph says little and iOS users never see the tooltip).
-          ProGate(
-            feature: ProFeature.rigComparison,
-            onUnlocked: _openComparePicker,
-            builder: (context, unlocked, activate) => TextButton.icon(
-              key: const ValueKey('map-compare'),
-              icon: const Icon(Icons.compare_arrows),
-              label: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Text('Compare'),
-                if (!unlocked && !DemoMode.unlocksPro) ...[
-                  const SizedBox(width: 6),
-                  const ProTag(key: ValueKey('map-compare-pro')),
-                ],
-              ]),
-              // Demo mode behaves as Pro. With fewer than two sessions
-              // say why first, before any paywall.
-              onPressed: sessions.length < 2
-                  ? _compareNeedsTwo
-                  : DemoMode.unlocksPro
-                      ? _openComparePicker
-                      : activate,
-            ),
+          TextButton.icon(
+            key: const ValueKey('map-compare'),
+            icon: const Icon(Icons.compare_arrows),
+            label: const Text('Compare'),
+            onPressed:
+                sessions.length < 2 ? _compareNeedsTwo : _openComparePicker,
           ),
           // Export, saved comparisons, the estimated / terrain-aware layers
           // and the base location live in this menu, so nothing sits
@@ -1846,7 +1828,7 @@ class _CoverageMapDetailScreenState
         .then((_) => mounted ? setState(() {}) : null);
   }
 
-  /// Saved comparisons of this map (always viewable, Pro or not).
+  /// Saved comparisons of this map .
   void _showSavedComparisons() {
     showModalBottomSheet<void>(
       context: context,

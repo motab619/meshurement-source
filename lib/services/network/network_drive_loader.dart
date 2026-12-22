@@ -85,19 +85,13 @@ NetworkGrid? networkMapGrid(List<NetworkDrive> drives) {
   return first == null ? null : NetworkGrid(first.lat, first.lon);
 }
 
-/// What a network map shows from its drives: the analysis of every drive,
-/// and the density and filter limited to the drives that may show them
-/// (D3: recorded with Pro, or every drive while Pro is on).
+/// What a network map shows from its drives: the analysis of every drive.
 class NetworkMapReport {
   final List<NetworkDrive> drives;
   final NetworkMapAnalysis analysis;
 
-  /// Drives whose density and filter may show.
-  final Set<int> proSessions;
-
-  /// Density of [proSessions] only (the whole map's when that is every
-  /// drive).
-  final NetworkDensity density;
+  /// Nodes heard per square, over every drive.
+  NetworkDensity get density => analysis.density;
 
   /// Per drive: distinct nodes heard directly, and nodes heard only
   /// through a relay (never directly on that drive).
@@ -123,8 +117,6 @@ class NetworkMapReport {
   const NetworkMapReport({
     required this.drives,
     required this.analysis,
-    required this.proSessions,
-    required this.density,
     required this.nodeCounts,
     required this.mapNodeCounts,
     this.links = const [],
@@ -137,8 +129,6 @@ class NetworkMapReport {
   NetworkMapReport withTraces(Iterable<LinkTrace> traces) => NetworkMapReport(
         drives: drives,
         analysis: analysis,
-        proSessions: proSessions,
-        density: density,
         nodeCounts: nodeCounts,
         mapNodeCounts: mapNodeCounts,
         links: meshLinks(drives, analysis.paintable, traces: traces),
@@ -165,31 +155,12 @@ class NetworkMapReport {
   /// Node → the meshes it was heard on (normally one).
   Map<int, Set<String>> get nodeMeshes => networkNodeMeshes(drives);
 
-  /// Density and filter may show for at least one drive.
-  bool get proAvailable => proSessions.isNotEmpty;
-
   /// The density layer says something on this map: some square holds
   /// [networkDensityMinNodes] nodes or more.
-  /// Judged over every drive, so a free user is only offered the Pro
-  /// layer where it would show something.
   bool get densityUseful => analysis.density.maxCount >= networkDensityMinNodes;
 
-  /// Density may be drawn: allowed (D3) and worth showing.
-  bool get densityAvailable => proAvailable && densityUseful;
-
-  /// Tap-to-filter on [node], limited to [proSessions].
-  NetworkNodeFilter filterFor(int node) {
-    final f = analysis.filterFor(node);
-    if (proSessions.length == drives.length) return f;
-    return NetworkNodeFilter(
-      node,
-      [
-        for (final p in f.receptions)
-          if (proSessions.contains(p.reception.sessionId)) p
-      ],
-      density.cellsWith(node),
-    );
-  }
+  /// Tap-to-filter on [node].
+  NetworkNodeFilter filterFor(int node) => analysis.filterFor(node);
 }
 
 /// Distinct senders heard directly / only through a relay, counted per
@@ -226,29 +197,13 @@ NetworkMapReport buildNetworkMapReport(
   Set<int> exclude = const {},
   bool miles = false,
   Map<int, String> names = const {},
-  required Set<int> proSessions,
 }) {
   final grid = networkMapGrid(drives);
   final analysis = NetworkMapAnalysis.analyze(drives,
       exclude: exclude, miles: miles, names: names, grid: grid);
-  final pro = {
-    for (final d in drives)
-      if (proSessions.contains(d.sessionId)) d.sessionId
-  };
-  final density = pro.length == drives.length
-      ? analysis.density
-      : networkDensity([
-          for (final d in drives)
-            if (pro.contains(d.sessionId)) d
-        ],
-          paintable: analysis.paintable,
-          stopsBySession: analysis.stopsBySession,
-          grid: analysis.density.grid);
   return NetworkMapReport(
     drives: drives,
     analysis: analysis,
-    proSessions: pro,
-    density: density,
     nodeCounts: {
       for (final d in drives) d.sessionId: _nodeCounts(d.receptions)
     },
@@ -270,13 +225,12 @@ Future<NetworkMapReport> analyzeNetworkMap(
   Set<int> exclude = const {},
   bool miles = false,
   Map<int, String> names = const {},
-  required Set<int> proSessions,
   bool? offThread,
 }) {
   final size =
       drives.fold<int>(0, (n, d) => n + d.track.length + d.receptions.length);
   NetworkMapReport run() => buildNetworkMapReport(drives,
-      exclude: exclude, miles: miles, names: names, proSessions: proSessions);
+      exclude: exclude, miles: miles, names: names);
   if (offThread ?? size > networkAnalysisIsolateAbove) {
     return Isolate.run(run);
   }

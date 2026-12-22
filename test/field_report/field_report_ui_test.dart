@@ -17,8 +17,6 @@ import 'package:mesh_analyzer/services/field_report/comparison_report_data.dart'
 import 'package:mesh_analyzer/services/field_report/field_report_data.dart';
 import 'package:mesh_analyzer/services/field_report/field_report_loader.dart';
 import 'package:mesh_analyzer/services/field_report/private_route.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/comparison_report_card.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/field_report_card.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/field_report_sheet.dart';
@@ -28,7 +26,6 @@ import 'package:mesh_analyzer/ui/widgets/field_report/report_style.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/report_theme.dart';
 import 'package:mesh_analyzer/utils/app_info.dart';
 
-import '../pro_entitlement_test.dart' show FakeStore;
 import 'fixtures.dart';
 
 const _base = (lat: baseLat, lon: baseLon);
@@ -58,15 +55,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<Widget> app(FieldReportLoad load, {bool pro = false}) async {
+  Future<Widget> app(FieldReportLoad load) async {
     final prefs = await SharedPreferences.getInstance();
-    final service =
-        ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro);
     return ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
-        proEntitlementProvider.overrideWithValue(service),
       ],
       child: MaterialApp(home: Scaffold(body: FieldReportSheet(load: load))),
     );
@@ -168,7 +162,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(inPreview(find.byType(ComparisonReportCard)), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
-    expect(find.text('Share (Pro)'), findsNothing);
   });
 
   for (final n in [3, 4]) {
@@ -180,7 +173,6 @@ void main() {
       await tester.pumpAndSettle();
       // Making a 3 or 4 setup test is Pro; sharing one already made is not.
       expect(inPreview(find.byType(ComparisonReportCard)), findsOneWidget);
-      expect(find.text('Share (Pro)'), findsNothing);
       expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
     });
   }
@@ -188,9 +180,8 @@ void main() {
   testWidgets('with Pro, four setups share', (tester) async {
     bigScreen(tester);
     await tester.pumpWidget(
-        await app((_) async => ComparisonReport(_comparison(4)), pro: true));
+        await app((_) async => ComparisonReport(_comparison(4))));
     await tester.pumpAndSettle();
-    expect(find.text('Share (Pro)'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
   });
 
@@ -220,13 +211,13 @@ void main() {
         expect(card.background, ReportBackground.plain);
         expect(card.tiles, isNull);
       }
-      // Night is the default; free users see PRO tags on the Pro styles.
+      // Night is the default; no style carries a tag.
       expect(preview<FieldReportCard>(tester).theme, ReportTheme.night);
       expect(
           find.descendant(
               of: find.byKey(const ValueKey('field-report-theme')),
               matching: find.text('PRO')),
-          findsNWidgets(3));
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -243,8 +234,7 @@ void main() {
       await tester.tap(tile(ReportTheme.bridge));
       await tester.pumpAndSettle();
       expect(preview<ComparisonReportCard>(tester).theme, ReportTheme.bridge);
-      // Two setups are free, the Bridge style is Pro.
-      expect(find.text('Share (Pro)'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
     });
 
     testWidgets('picking a style updates the preview and is remembered',
@@ -259,59 +249,21 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(reportThemePref), 'mission');
 
-      // Reopen: the remembered Pro style comes back, even without Pro.
+      // Reopen: the remembered style comes back.
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(await app((_) async => SingleReport(d)));
       await tester.pumpAndSettle();
       expect(preview<FieldReportCard>(tester).theme, ReportTheme.mission);
-      expect(find.text('Share (Pro)'), findsOneWidget);
-    });
-
-    testWidgets('a free user on a Pro style: preview, then the paywall',
-        (tester) async {
-      bigScreen(tester);
-      final d = await session32(tester);
-      await tester.pumpWidget(await app((_) async => SingleReport(d)));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
-      expect(find.byKey(const ValueKey('field-report-theme-pro-note')),
-          findsNothing);
-
-      await tester.tap(tile(ReportTheme.pop));
-      await tester.pumpAndSettle();
-      expect(preview<FieldReportCard>(tester).theme, ReportTheme.pop);
-      expect(
-          find.text('Pop, Bridge and Mission are part of ${AppInfo.proName}. '
-              'You can preview them here.'),
-          findsOneWidget);
-      await tester.tap(find.text('Share (Pro)'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      final paywall =
-          tester.widget<ProPaywallScreen>(find.byType(ProPaywallScreen));
-      expect(paywall.feature, ProFeature.reportStyles);
-    });
-
-    testWidgets('Basic is free', (tester) async {
-      bigScreen(tester);
-      final d = await session32(tester);
-      await tester.pumpWidget(await app((_) async => SingleReport(d)));
-      await tester.pumpAndSettle();
-      await tester.tap(tile(ReportTheme.basic));
-      await tester.pumpAndSettle();
-      expect(preview<FieldReportCard>(tester).theme, ReportTheme.basic);
-      expect(find.text('Share (Pro)'), findsNothing);
       expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
     });
 
-    testWidgets('a Pro user shares any style, no tags', (tester) async {
+    testWidgets('any style can be shared, no tags', (tester) async {
       bigScreen(tester);
       await tester.pumpWidget(
-          await app((_) async => ComparisonReport(_comparison(4)), pro: true));
+          await app((_) async => ComparisonReport(_comparison(4))));
       await tester.pumpAndSettle();
       await tester.tap(tile(ReportTheme.pop));
       await tester.pumpAndSettle();
-      expect(find.text('Share (Pro)'), findsNothing);
       expect(find.widgetWithText(FilledButton, 'Share'), findsOneWidget);
       expect(find.text('PRO'), findsNothing);
       expect(find.byKey(const ValueKey('field-report-theme-pro-note')),

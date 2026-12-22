@@ -203,10 +203,6 @@ class LiveActivityService {
   final OutOfRangeMonitor _monitor;
   final DateTime Function() _now;
 
-  /// Pro turning on (bought from the session panel's "See Pro") starts the
-  /// activity for the session already recording.
-  final Stream<bool>? _proChanges;
-
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _pollTimer;
 
@@ -226,14 +222,8 @@ class LiveActivityService {
   /// it awaited (session ended or replaced) can tell and back out.
   int _gen = 0;
 
-  /// Whether this user may have a Live Activity (Pro,
-  /// [ProFeature.liveActivity]). Checked when a session starts, so a lapse
-  /// mid-session doesn't pull it.
-  bool Function() allowed;
-  StreamSubscription<bool>? _proSub;
-
   /// Why the Live Activity isn't showing for the current session (null when
-  /// it is, or no session): "pro" (needs Pro), "disabled", "unsupported", "background" (iOS
+  /// it is, or no session): "disabled", "unsupported", "background" (iOS
   /// only starts one from a foreground app; retried on the next resume) or
   /// "error: …".
   final problem = ValueNotifier<String?>(null);
@@ -258,12 +248,8 @@ class LiveActivityService {
     PacketProcessor? packets,
     required ActiveProbeService probe,
     required OutOfRangeMonitor monitor,
-    bool Function()? allowed,
-    Stream<bool>? proChanges,
     DateTime Function()? clock,
-  })  : allowed = allowed ?? (() => true),
-        _proChanges = proChanges,
-        _db = db,
+  })  : _db = db,
         _radio = radio,
         _sessions = sessions,
         _probe = probe,
@@ -303,9 +289,6 @@ class LiveActivityService {
     _subs.add(_sessions.sessionStream.listen(_onSession));
     _subs.add(_radio.connectionState.listen((_) => _push()));
     _subs.add(_monitor.stateStream.listen((_) => _push()));
-    _proSub = _proChanges?.listen((pro) {
-      if (pro && problem.value == 'pro') _onSession(_sessions.activeSession);
-    });
     _onSession(_sessions.activeSession);
   }
 
@@ -316,11 +299,6 @@ class LiveActivityService {
     if (session == null || gen != _gen) return;
     // iPad / Android: no Live Activity, and nothing to say about it.
     if (!deviceSupported) return;
-    if (!allowed()) {
-      _sessionId = session.id;
-      problem.value = 'pro';
-      return;
-    }
 
     _sessionId = session.id;
     _startedAt = session.startedAt;
@@ -609,8 +587,6 @@ class LiveActivityService {
       await s.cancel();
     }
     _subs.clear();
-    await _proSub?.cancel();
-    _proSub = null;
     await _end();
   }
 }

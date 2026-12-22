@@ -20,7 +20,6 @@ import '../../data/radio/switchable_radio.dart';
 import '../../data/radio/meshtastic/meshtastic_regions.dart';
 import '../../providers.dart';
 import '../../services/airtime_model.dart';
-import '../../services/pro_entitlement.dart';
 import '../../services/diag_log.dart';
 import '../../services/radio_profile_service.dart';
 import '../../services/gps_service.dart';
@@ -42,9 +41,7 @@ import '../widgets/region_dialog.dart';
 import '../widgets/role_chip.dart';
 import '../widgets/setup_mismatch_banner.dart';
 import 'radio_backups_screen.dart';
-import 'pro_paywall_screen.dart' show showProPaywall;
 import 'test_mesh_put_back_screen.dart';
-import '../widgets/pro_tag.dart';
 import 'remote_base_change_screen.dart';
 import '../layout/window_class.dart';
 import '../panel/panel.dart';
@@ -151,10 +148,9 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
 
   /// Both flows (Meshtastic): put the mobile radio's key in the base's
   /// admin list, so guided tests can change the base from a distance.
-  /// On by default only with Pro (Andy 2026-11-20): nothing else uses the
-  /// grant, so a free user's base isn't given an admin key it never needs.
-  /// It can be turned on here, or later with "Allow it now" at the base.
-  bool _allowRemote = false;
+  /// On by default; can be turned off here, or given later with "Allow it
+  /// now" at the base.
+  bool _allowRemote = true;
 
   final _scroll = ScrollController();
 
@@ -195,8 +191,6 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
         }
       });
     }
-    _allowRemote =
-        ref.read(proEntitlementProvider).canCreate(ProFeature.remoteBaseChange);
   }
 
   /// The relay card, for [RadioSetupScreen.showRelays].
@@ -1469,15 +1463,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
           key: const ValueKey('open-remote-change'),
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.settings_remote_outlined),
-          title: Row(
-            children: [
-              const Flexible(child: Text('Change the base from here')),
-              if (!(ref.watch(isProProvider).value ?? false)) ...[
-                const SizedBox(width: 6),
-                const ProTag(),
-              ],
-            ],
-          ),
+          title: const Text('Change the base from here'),
           subtitle: Text(
               'Its range setting or TX power, over the mesh, without '
               'walking to it.',
@@ -2575,8 +2561,6 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     }
     final relays = roles.relays;
     final onMobile = linkReady && roles.roleOf(radio) == RadioRole.mobile;
-    final needsPro = roles.nextRelayNeedsPro() &&
-        !ref.read(proEntitlementProvider).canCreate(ProFeature.multipleRelays);
     return _SetupCard(
       key: const ValueKey('setup-card-relays'),
       title: 'Relays (optional)',
@@ -2586,7 +2570,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
           'A relay is a node you place between the mobile and the base. It '
           'passes the test traffic on, so the map can show where you reach '
           'the base directly, only through a relay, or not at all. Up to '
-          '${RadioRoles.maxRelays}; one is free.',
+          '${RadioRoles.maxRelays}.',
           style: hint,
         ),
         for (final r in relays)
@@ -2639,16 +2623,8 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
               onPressed:
                   (_working || _scanning || !onMobile) ? null : _addRelay,
               icon: const Icon(Icons.add),
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+              label:
                   Text(_scanning && _relayScan ? 'Scanning…' : 'Add a relay'),
-                  if (needsPro) ...[
-                    const SizedBox(width: 6),
-                    const ProTag(),
-                  ],
-                ],
-              ),
             ),
           ),
         if (_relayScan) ..._scanResults(roles, radio.protocol, _applyToRelay),
@@ -2656,21 +2632,8 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
     );
   }
 
-  /// Adding the next relay is allowed: under the limit, and the first one
-  /// or Pro (the paywall is offered when it isn't).
-  Future<bool> _relayAllowed({bool offerPaywall = true}) async {
-    final roles = ref.read(radioRolesProvider);
-    if (!roles.canAddRelay) return false;
-    if (!roles.nextRelayNeedsPro()) return true;
-    if (ref.read(proEntitlementProvider).canCreate(ProFeature.multipleRelays)) {
-      return true;
-    }
-    if (!offerPaywall || !mounted) return false;
-    return showProPaywall(context, feature: ProFeature.multipleRelays);
-  }
-
   Future<void> _addRelay() async {
-    if (!await _relayAllowed() || !mounted) return;
+    if (!ref.read(radioRolesProvider).canAddRelay) return;
     setState(() => _relayScan = true);
     await _scan();
   }
@@ -2680,10 +2643,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
   Future<void> _applyToRelay(RadioDescriptor device) async {
     final roles = ref.read(radioRolesProvider);
     final known = roles.relayOfDevice(device.id);
-    // A node set up as a relay before is never gated; a new one is checked
-    // again (Pro may have lapsed since the scan started).
-    if (known == null && !await _relayAllowed(offerPaywall: false)) return;
-    if (!mounted) return;
+    if (known == null && !roles.canAddRelay) return;
     final index = known?.index ?? roles.nextRelayIndex;
     final names = RadioProfileService.relayNames(index);
     final basePreset = roles.presetOf(RadioRole.base);

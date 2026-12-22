@@ -11,7 +11,6 @@ import 'package:mesh_analyzer/services/guided/plan_intent_parser.dart'
 
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/services/guided/plan_models.dart';
-import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:mesh_analyzer/ui/screens/guided/ask_screen.dart';
 import 'package:mesh_analyzer/ui/screens/guided/plan_screen.dart';
 
@@ -61,9 +60,8 @@ void main() {
     for (final t in PlanTemplate.values) {
       expect(find.textContaining(t.chip), findsOneWidget);
     }
-    // AI help off (the default): typed text stays on the phone.
+    // Typed text stays on the phone.
     expect(find.textContaining('read on this phone only'), findsOneWidget);
-    expect(find.textContaining('is sent to an AI helper'), findsNothing);
     expect(find.text('NEXT'), findsOneWidget);
     await unmount(tester);
     await env.close();
@@ -322,80 +320,4 @@ void main() {
     await env.close();
   });
 
-  testWidgets('three setups without Pro open the paywall first',
-      (tester) async {
-    final env = await GuidedEnv.create(
-      parser: FakePlanIntentParser(
-        guess: const PlanIntentGuess(
-          intent: PlanIntent(
-              template: PlanTemplate.antennas, variants: ['A', 'B', 'C']),
-          confidence: 0.9,
-        ),
-      ),
-    );
-    await tester.pumpWidget(env.app(const AskScreen(), pro: false));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('ask-field')), 'three antennas');
-    await tester.tap(find.text('NEXT'));
-    await settle(tester);
-    expect(find.text('Meshurement Pro'), findsWidgets);
-    expect(env.runner.created, isEmpty);
-    await unmount(tester);
-    await env.close();
-  });
-
-  testWidgets('without Pro the Ask screen says guided tests come with Pro',
-      (tester) async {
-    final env = await GuidedEnv.create();
-    await tester.pumpWidget(env.app(const AskScreen(), pro: false));
-    await settle(tester);
-    expect(find.byKey(const ValueKey('ask-pro-line')), findsOneWidget);
-    await unmount(tester);
-    await env.close();
-
-    final pro = await GuidedEnv.create();
-    await tester.pumpWidget(pro.app(const AskScreen()));
-    await settle(tester);
-    expect(find.byKey(const ValueKey('ask-pro-line')), findsNothing);
-    await unmount(tester);
-    await pro.close();
-  });
-
-  testWidgets('two setups without Pro open the paywall first (every guided test is Pro)',
-      (tester) async {
-    final env = await GuidedEnv.create(
-      parser: FakePlanIntentParser(
-        guess: const PlanIntentGuess(
-          intent: PlanIntent(
-              template: PlanTemplate.antennas, variants: ['A', 'B']),
-          confidence: 0.9,
-        ),
-      ),
-    );
-    await tester.pumpWidget(env.app(const AskScreen(), pro: false));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('ask-field')), 'two antennas');
-    await tester.tap(find.text('NEXT'));
-    await settle(tester);
-    expect(find.text('Meshurement Pro'), findsWidgets);
-    expect(env.runner.created, isEmpty);
-    await unmount(tester);
-    await env.close();
-  });
-
-  testWidgets('with AI help on, the privacy line says typed text is sent',
-      (tester) async {
-    final env =
-        await GuidedEnv.create(prefs: {AppConstants.prefAiConsent: true});
-    await tester.pumpWidget(env.app(const AskScreen()));
-    await settle(tester);
-    expect(find.textContaining('When AI help is on, what you type is sent'),
-        findsOneWidget);
-    expect(
-        find.textContaining('No positions, node ids or keys'), findsOneWidget);
-    await unmount(tester);
-    await env.close();
-  });
 }

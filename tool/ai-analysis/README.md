@@ -1,5 +1,10 @@
 # AI session analysis backend
 
+> **Being retired.** The app has no AI since 1.2.0 (Andy, 2026-12-11). This
+> backend stays up for people still on 1.0 to 1.1.1 and is removed 30 days
+> after 1.2.0 is live: the stack, the Secrets Manager secret, the logs and
+> its Anthropic key. Ask Andy on the day before deleting anything.
+
 A small AWS Lambda (Python 3.12, Function URL) that receives the app's
 numbers-only digest of a comparison, asks **Claude Haiku 5.5**
 (`claude-haiku-5-5`) to write the narrative, and returns strict JSON:

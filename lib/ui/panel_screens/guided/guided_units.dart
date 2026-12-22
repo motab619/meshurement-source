@@ -10,7 +10,7 @@ final _metres = RegExp(r'(?<![\d.])(\d[\d,]*) m(?![a-zA-Z²])');
 /// [text] with every whole-metre distance the guided analysis writes
 /// ("610 m", "190 m further") in the person's units (Settings → Display →
 /// Units): "2,000 ft" / "0.4 mi" in miles, "1.2 km" from 1,000 m. The
-/// analysis itself stays in metres (stored results and the AI digest are
+/// analysis itself stays in metres (stored results are
 /// unchanged); only what the Result screen shows is converted.
 String localiseDistances(String text, {required bool miles}) =>
     text.replaceAllMapped(_metres, (m) {

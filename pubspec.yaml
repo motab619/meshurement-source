@@ -1,7 +1,7 @@
 name: mesh_analyzer
 description: "Meshurement - maps LoRa mesh radio coverage"
 publish_to: 'none'
-version: 1.1.1+1
+version: 1.2.0+1
 
 environment:
   sdk: ^3.5.0
@@ -45,12 +45,8 @@ dependencies:
   share_plus: ^10.1.4
   file_picker: ^8.1.7
   uuid: ^4.5.1
-  crypto: ^3.0.6 # SHA-256 for the AI backend's App Attest client data
   url_launcher: ^6.3.3
   package_info_plus: ^9.0.1
-  in_app_purchase: ^3.3.1
-  in_app_purchase_android: ^0.5.0
-  in_app_purchase_storekit: ^0.4.13+2
   archive: ^4.5.2
   flutter_compass: ^0.8.1
   flutter_secure_storage: ^10.3.4

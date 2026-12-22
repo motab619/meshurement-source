@@ -4,7 +4,6 @@
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 import 'package:drift/native.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,24 +160,6 @@ void main() {
     // …and the Live tab is asked to open the start form.
     expect(find.text('open=true'), findsOneWidget);
     await _unmount(tester);
-  });
-
-  testWidgets('the guided-test way in carries the PRO tag for a free user',
-      (tester) async {
-    // Android ships free (TestBuild.androidProFree): look as iOS does.
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    final prefs = await _prefs({
-      LastRadio.prefKey: '{"id":"a","name":"Heltec","protocol":"meshtastic"}',
-      baseNodePrefKey: 1,
-      RadioRoles.mobileNodeKey: 2,
-    });
-    await db.createCoverageMap(name: 'Home');
-    await tester.pumpWidget(_app(prefs, db));
-    await tester.pumpAndSettle();
-    expect(find.text('WALK ME THROUGH A TEST'), findsOneWidget);
-    expect(find.byType(PanelTag), findsOneWidget);
-    await _unmount(tester);
-    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('a session completes the card; Done hides it for good',

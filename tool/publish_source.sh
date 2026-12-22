@@ -42,7 +42,7 @@ PRIVATE_PATHS=(
   docs/design/test-mesh
   docs/design/field-report/mock-session-32.png
   docs/design/live-view-research
-  docs/pro-purchase-testing.md
+  docs/going-free.md
   docs/release
   docs/roadmap.md
 )

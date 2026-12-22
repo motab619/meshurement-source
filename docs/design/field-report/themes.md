@@ -1,5 +1,8 @@
 # Field Report styles (design note, 2026-11-09)
 
+> Since 1.2.0 (2026-12-11) every feature is free and there is no AI in the
+> app: the Pro, paywall, Play Billing and AI parts below are history.
+
 Andy, 2026-11-09: one card look will not suit everyone. The single-session Field Report gets a **Style** choice in the share sheet. Every style shows the same numbers under the same privacy rules (`README.md`); only layout, palette and how much is shown change.
 
 ## Decided

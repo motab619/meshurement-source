@@ -42,7 +42,7 @@ PacketEvent e(int id, int session, int from, double lat,
     );
 
 Session s(int id, int map, String protocol,
-        {bool pro = false, String mode = SessionMode.network}) =>
+        {String mode = SessionMode.network}) =>
     Session(
       id: id,
       coverageMapId: map,
@@ -62,7 +62,7 @@ Session s(int id, int map, String protocol,
       rangeTestActive: false,
       packetCount: 0,
       mode: mode,
-      recordedWithPro: pro,
+      recordedWithPro: true,
     );
 
 // Nodes: A (..29) heard directly on map 1; B relayed by A on map 2;
@@ -177,7 +177,7 @@ void main() {
     expect(
         allDrivesFilterFree([s(1, 1, mt), s(2, 2, mt)], isPro: true), isTrue);
     expect(
-        allDrivesFilterFree([s(1, 1, mt, pro: true), s(2, 2, mt)],
+        allDrivesFilterFree([s(1, 1, mt), s(2, 2, mt)],
             isPro: false),
         isTrue);
     expect(allDrivesFilterFree([s(1, 1, mt)], isPro: false), isTrue);

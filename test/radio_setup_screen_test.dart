@@ -11,7 +11,6 @@ import 'package:mesh_analyzer/data/radio/radio_types.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_node.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/ui/screens/radio_backups_screen.dart';
 import 'package:mesh_analyzer/ui/screens/radio_setup_screen.dart';
@@ -19,7 +18,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_location_backend.dart';
 import 'fakes/fake_mesh_radio.dart';
-import 'pro_entitlement_test.dart' show FakeStore;
 
 void main() {
   // Location never asked for; granted when asked.
@@ -30,7 +28,6 @@ void main() {
 
   Future<FakeMeshRadio> pump(WidgetTester tester,
       {RadioRole? initialRole,
-      bool pro = true,
       Map<String, Object> prefsValues = const {}}) async {
     tester.view.physicalSize = const Size(1200, 4000);
     tester.view.devicePixelRatio = 1;
@@ -44,8 +41,6 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         meshRadioProvider.overrideWithValue(radio),
         gpsServiceProvider.overrideWithValue(GpsService(backend: location)),
-        proEntitlementProvider.overrideWithValue(
-            ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro)),
       ],
       child: MaterialApp(home: RadioSetupScreen(initialRole: initialRole)),
     ));
@@ -104,15 +99,6 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(radio.appliedProfiles, isEmpty);
-  });
-
-  testWidgets('without Pro the remote-changes switch starts off',
-      (tester) async {
-    await pump(tester, pro: false);
-    final box = tester
-        .widget<SwitchListTile>(find.byKey(const ValueKey('allow-remote')));
-    expect(box.value, isFalse,
-        reason: 'only Pro features use the grant, so free users opt in');
   });
 
   testWidgets('both flows show the same remote-changes switch, on with Pro',

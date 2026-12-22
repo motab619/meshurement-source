@@ -271,7 +271,6 @@ void main() {
             .overrideWith((ref) => Stream.value(RadioConnectionState.ready)),
         gpsStatusProvider.overrideWith(
             (ref) => Stream.value(const GpsState(GpsStatus.fix, accuracy: 5))),
-        isProProvider.overrideWith((ref) => Stream.value(false)),
         liveTickProvider.overrideWith((ref) => Stream.value(now)),
         liveClockProvider.overrideWithValue(() => now),
         liveModeLineProvider.overrideWithValue(line),

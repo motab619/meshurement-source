@@ -9,12 +9,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../providers.dart';
 import '../../services/privacy_settings.dart';
+import '../../utils/app_info.dart';
 import '../panel/panel.dart';
 import '../panel_screens/settings/panel_rows.dart';
-import '../widgets/ai_analysis_card.dart' show showAiConsentSheet;
 import '../widgets/export_dialog.dart' show exportPrivacyNote;
 import '../widgets/info_button.dart';
-import 'pro_paywall_screen.dart' show privacyPolicyUrl;
 
 /// Settings → Privacy: every choice about what leaves the phone, in one
 /// place. The switches are the same prefs the features read.
@@ -25,7 +24,6 @@ class PrivacyScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(privacyProvider);
     final notifier = ref.read(privacyProvider.notifier);
-    final aiAvailable = ref.watch(aiAnalysisAvailableProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Privacy')),
       body: PanelPage(
@@ -87,30 +85,6 @@ class PrivacyScreen extends ConsumerWidget {
                 value: s.terrain,
                 onChanged: notifier.setTerrain,
               ),
-              if (aiAvailable)
-                PanelSwitchRow(
-                  title: 'AI helpers',
-                  titleWidget: _titleWithInfo(
-                      context,
-                      'AI helpers',
-                      'Two uses. Analyze (Pro): a numbers-only summary of a '
-                          'comparison, test result or Survey (signal levels, '
-                          'counts, rig names; a Survey\'s node names, never '
-                          'where they are). Planning a test: the sentence you '
-                          'type. Each goes to our server and on to Anthropic '
-                          'only when you tap Analyze, or type a request and '
-                          'tap Next. No positions, node ids or keys. On '
-                          'iPhone with Pro, an app check (Apple App Attest) '
-                          'and your purchase record go to our server only, '
-                          'to confirm the request. Off: test requests are '
-                          'read on the phone.'),
-                  subtitle: 'A numbers-only summary (Analyze, Pro) or the '
-                      'test request you type goes to our server and '
-                      'Anthropic, only when you tap. No positions, node ids '
-                      'or keys.',
-                  value: s.aiConsent,
-                  onChanged: (on) => _setAi(context, notifier, on),
-                ),
             ],
           ),
           const PanelSection(
@@ -139,7 +113,7 @@ class PrivacyScreen extends ConsumerWidget {
                 title: 'Privacy policy',
                 trailing: Icon(Icons.open_in_new,
                     size: 18, color: PanelColors.of(context).silkscreen),
-                onTap: () => launchUrl(Uri.parse(privacyPolicyUrl),
+                onTap: () => launchUrl(Uri.parse(AppInfo.privacyPolicyUrl),
                     mode: LaunchMode.externalApplication),
               ),
             ],
@@ -156,34 +130,4 @@ class PrivacyScreen extends ConsumerWidget {
         Flexible(child: Text(title, style: panelRowTitle(context))),
         InfoButton(title: title, body: body),
       ]);
-
-  Future<void> _setAi(
-      BuildContext context, PrivacyNotifier notifier, bool on) async {
-    if (on) {
-      if (await showAiConsentSheet(context, confirmLabel: 'Allow')) {
-        await notifier.setAiConsent(true);
-      }
-      return;
-    }
-    await notifier.setAiConsent(false);
-    if (!context.mounted) return;
-    final clear = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear saved analyses?'),
-        content: const Text(
-            'AI analysis is off. Delete the answers already saved on this '
-            'phone too?'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep them')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (clear == true) await notifier.clearAiResults();
-  }
 }

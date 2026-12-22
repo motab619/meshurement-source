@@ -7,11 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database/app_database.dart';
-import '../../demo/demo_mode.dart';
 import '../../providers.dart';
-import '../../services/pro_entitlement.dart';
 import '../../services/rig_comparison.dart';
-import '../screens/pro_paywall_screen.dart';
 import '../screens/rig_comparison_screen.dart';
 import '../protocol_text.dart';
 import '../panel/panel.dart';
@@ -25,7 +22,7 @@ String _sessionTitle(Session s) {
       '${t.minute.toString().padLeft(2, '0')}';
 }
 
-/// App-bar buttons of a coverage map: "Compare" (new comparison, Pro) and,
+/// App-bar buttons of a coverage map: "Compare" (new comparison) and,
 /// when the map has any, "Saved comparisons" (always viewable).
 class ComparisonActions extends ConsumerStatefulWidget {
   final CoverageMap map;
@@ -53,17 +50,10 @@ class _ComparisonActionsState extends ConsumerState<ComparisonActions> {
             icon: const Icon(Icons.bookmarks_outlined),
             onPressed: _showSaved,
           ),
-        ProGate(
-          feature: ProFeature.rigComparison,
-          onUnlocked: () => _openPicker(context),
-          builder: (context, unlocked, activate) => IconButton(
-            tooltip:
-                unlocked || DemoMode.unlocksPro ? 'Compare' : 'Compare (Pro)',
-            icon: const Icon(Icons.compare),
-            // Demo mode behaves as Pro.
-            onPressed:
-                DemoMode.unlocksPro ? () => _openPicker(context) : activate,
-          ),
+        IconButton(
+          tooltip: 'Compare',
+          icon: const Icon(Icons.compare),
+          onPressed: () => _openPicker(context),
         ),
       ],
     );
@@ -86,8 +76,7 @@ class _ComparisonActionsState extends ConsumerState<ComparisonActions> {
   }
 }
 
-/// This map's saved comparisons: open one, or remove it. Viewable without
-/// Pro (only a new comparison needs it). Shown from [ComparisonActions] and
+/// This map's saved comparisons: open one, or remove it. Shown from [ComparisonActions] and
 /// the map detail's More menu.
 class SavedComparisonsSheet extends ConsumerStatefulWidget {
   final CoverageMap map;

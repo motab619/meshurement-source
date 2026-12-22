@@ -14,7 +14,7 @@
 #   ANDROID_SERIAL=<serial> tool/android/...      pick a phone when several
 #
 # Extra flutter build arguments go in FLUTTER_ARGS, e.g.
-#   FLUTTER_ARGS="--dart-define=PRO_OVERRIDE=true" tool/android/install_debug.sh
+#   FLUTTER_ARGS="--dart-define=BENCH=true" tool/android/install_debug.sh
 # Demo screens: map charts session coverage pings estimated profile compare
 # radio base report report-story report-wide report-compare; test mesh and
 # Network Mode: relays twoway relay-compare logger base-report relay-setup

@@ -14,7 +14,6 @@ import '../../../services/base_logger_providers.dart';
 import '../../../services/gps_service.dart';
 import '../../../services/live_activity_service.dart';
 import '../../../services/ping_tries.dart';
-import '../../../services/pro_entitlement.dart';
 import '../../../services/rig_math.dart';
 import '../../../services/session_radio_settings.dart';
 import '../../../utils/app_info.dart';
@@ -24,7 +23,6 @@ import '../../layout/window_class.dart';
 import '../../panel/panel.dart';
 import '../../panel_screens/start/start_kit.dart';
 import '../../protocol_text.dart';
-import '../../screens/pro_paywall_screen.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/radio_stats_readout.dart';
 import '../../widgets/session_radios.dart';
@@ -307,25 +305,6 @@ class LinkTestDetails extends ConsumerWidget {
           'Live Activity: shows on the lock screen and Dynamic Island once '
           'you leave the app.',
           color: c.muted);
-    }
-    if (problem == 'pro') {
-      // No paywall unasked: a line saying what Pro adds, and a link.
-      return Row(
-        key: const ValueKey('live-activity-pro'),
-        children: [
-          Expanded(
-            child: PanelLine(
-                'Live Activity (the recording on the lock screen and '
-                'Dynamic Island) comes with ${AppInfo.proName}.',
-                color: c.muted),
-          ),
-          PanelButton(
-            label: 'See Pro',
-            onPressed: () =>
-                showProPaywall(context, feature: ProFeature.liveActivity),
-          ),
-        ],
-      );
     }
     final text = switch (problem) {
       'disabled' =>

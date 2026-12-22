@@ -22,8 +22,6 @@ import '../../protocol_text.dart';
 import '../field_report/field_report_card.dart' show probeProtocolLabel;
 import '../field_report/field_report_sheet.dart' show renderReportPng;
 import '../../../providers.dart';
-import '../../../services/pro_entitlement.dart';
-import '../../screens/pro_paywall_screen.dart';
 import '../field_report/report_style.dart';
 import '../field_report/report_theme.dart';
 import '../../panel/panel.dart';
@@ -182,13 +180,10 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
   bool _showNames = false;
   bool _hideEnds = true;
 
-  /// The style, remembered ([networkReportThemePref]). A Pro style can be
-  /// previewed without Pro; sharing it opens the paywall.
+  /// The style, remembered ([networkReportThemePref]).
   late ReportTheme _theme = ReportTheme.fromName(
       ref.read(sharedPreferencesProvider).getString(networkReportThemePref));
 
-  bool get _isPro =>
-      ref.read(isProProvider).value ?? ref.read(proEntitlementProvider).isPro;
   bool _sharing = false;
 
   late NetworkCardRoute _hiddenRoute = NetworkCardRoute.of(widget.segments);
@@ -218,10 +213,6 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
   }
 
   Future<void> _share() async {
-    if (_theme.isPro && !_isPro) {
-      await showProPaywall(context, feature: ProFeature.reportStyles);
-      return;
-    }
     final boundary =
         _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (boundary == null) return;
@@ -243,8 +234,6 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
   @override
   Widget build(BuildContext context) {
     final c = PanelColors.of(context);
-    final isPro = ref.watch(isProProvider).value ??
-        ref.read(proEntitlementProvider).isPro;
     final data = widget.data;
     if (data == null) {
       return Center(
@@ -274,7 +263,6 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
             data.strongestLine(showName: false) ||
         data.bestConnectedLine(showName: true) !=
             data.bestConnectedLine(showName: false);
-    final shareLocked = _theme.isPro && !isPro;
     return Column(
       children: [
         Padding(
@@ -361,7 +349,6 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
                 selected: _theme,
                 label: (t) => t.label,
                 keyOf: (t) => ValueKey('network-card-style-${t.name}'),
-                tagOf: (t) => t.isPro && !isPro ? 'Pro' : null,
                 onSelected: (t) {
                   setState(() => _theme = t);
                   ref
@@ -418,7 +405,6 @@ class _NetworkShareSheetState extends ConsumerState<NetworkShareSheet> {
               child: RecKey(
                 key: _shareKey,
                 label: 'Share',
-                legend: shareLocked ? 'Pro' : null,
                 showSymbol: false,
                 onPressed: _sharing ? null : _share,
               ),

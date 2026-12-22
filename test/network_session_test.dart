@@ -39,7 +39,6 @@ void main() {
   late SessionManager manager;
   late FakeLocationBackend location;
   late SharedPreferences prefs;
-  var pro = false;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -63,7 +62,6 @@ void main() {
       outOfRangeMonitor: monitor,
     )..start();
     probe = ActiveProbeService(db: db, radio: radio, gps: gps);
-    pro = false;
     manager = SessionManager(
       db: db,
       radio: radio,
@@ -73,7 +71,6 @@ void main() {
       activeProbeService: probe,
       outOfRangeMonitor: monitor,
       prefs: prefs,
-      isPro: () => pro,
     );
     await db.upsertNode(nodeId: 2, longName: 'MeshTest Base');
   });
@@ -110,12 +107,10 @@ void main() {
     expect(s.pingIntervalSec, 0);
     expect(s.beaconKind, '');
     expect(s.probeKind, isNull);
-    expect(s.recordedWithPro, isFalse);
     expect(s.uuid, isNotNull);
   });
 
-  test('records region, Pro at start and the mobile rig only', () async {
-    pro = true;
+  test('records region and the mobile rig only', () async {
     radio
       ..primaryChannelName = 'Club'
       ..onPublicChannel = false

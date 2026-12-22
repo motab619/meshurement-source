@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/app_database.dart';
 import '../../../providers.dart';
-import '../pro_tag.dart';
 import '../../../services/field_report/field_report_loader.dart';
 import '../../../services/guided/plan_models.dart';
 import '../../screens/guided/guided_test_flow.dart';
@@ -149,14 +148,7 @@ class GuidedTestsSection extends ConsumerWidget {
               const Spacer(),
               TextButton.icon(
                 icon: const Icon(Icons.add, size: 18),
-                label: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Plan a test'),
-                  if (!(ref.watch(isProProvider).valueOrNull ??
-                      ref.read(proEntitlementProvider).isPro)) ...[
-                    const SizedBox(width: 6),
-                    const ProTag(),
-                  ],
-                ]),
+                label: const Text('Plan a test'),
                 onPressed: () => GuidedTestFlow.open(context, mapId: mapId),
               ),
             ],

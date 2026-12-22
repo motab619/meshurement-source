@@ -12,7 +12,6 @@ import '../../data/database/app_database.dart';
 import '../../data/radio/radio_types.dart' show RadioProtocol;
 import '../protocol_text.dart';
 import '../../providers.dart';
-import '../../services/ai_analysis.dart';
 import '../../services/base_location.dart';
 import '../../services/base_readings.dart';
 import '../../services/guided/plan_models.dart';
@@ -25,7 +24,6 @@ import '../../services/terrain/terrain_settings.dart';
 import '../../utils/signal_color_mapper.dart';
 import '../theme/app_theme.dart';
 import '../widgets/field_report/field_report_sheet.dart';
-import '../widgets/ai_analysis_card.dart';
 import '../widgets/base_map_layers.dart';
 import '../widgets/range_comparison_section.dart';
 import 'guided/guided_test_flow.dart';
@@ -81,7 +79,7 @@ String describeSide(List<Session> sessions) {
 
 /// B-minus-A delta view for two groups of sessions of one coverage map:
 /// diverging overlay on the map plus a summary card. Opening a saved
-/// comparison is free; creating one is Pro (gated by the caller).
+/// comparison and creating one are both free.
 class RigComparisonScreen extends ConsumerStatefulWidget {
   final CoverageMap map;
   final List<int> sessionIdsA;
@@ -684,16 +682,6 @@ class _RigComparisonScreenState extends ConsumerState<RigComparisonScreen> {
                           'Place the base on the coverage map, or run Node '
                           'Setup near it.',
                     ),
-                  const SizedBox(height: 24),
-                  AiAnalysisCard(
-                      a: data.a,
-                      b: data.b,
-                      result: result,
-                      expected: data.expected,
-                      check: data.check,
-                      distanceStats: data.range == null
-                          ? null
-                          : digestDistanceStats(data.range!)),
                 ],
               ),
             ),

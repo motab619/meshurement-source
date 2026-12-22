@@ -5,7 +5,7 @@
 
 /// The app's name and website: the one place to change them.
 ///
-/// Every user-facing mention of the app (About, paywall, onboarding, share
+/// Every user-facing mention of the app (About, onboarding, share
 /// subjects, exports, the Field Report card, the name sent to MeshCore
 /// radios) reads it from here. The home-screen name is `CFBundleDisplayName`
 /// in ios/Runner/Info.plist and ios/MeshActivity/Info.plist, which must match.
@@ -17,6 +17,5 @@ class AppInfo {
   static const displayName = 'Meshurement';
   static const website = 'meshurement.com';
 
-  /// The subscription's name in the app (matches the App Store product).
-  static const proName = '$displayName Pro';
+  static const privacyPolicyUrl = 'https://$website/privacy';
 }

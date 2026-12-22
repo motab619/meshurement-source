@@ -27,7 +27,6 @@ Future<SharedPreferences> _prefs([Map<String, Object>? v]) async {
 Widget _app(SharedPreferences prefs, Widget home) => ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        aiAnalysisAvailableProvider.overrideWithValue(true),
         mapTileConfigProvider.overrideWithValue(MapTileConfig.fromValues()),
       ],
       child: MaterialApp(home: home),
@@ -35,20 +34,10 @@ Widget _app(SharedPreferences prefs, Widget home) => ProviderScope(
 
 void main() {
   _mapTilesInfo();
-  test('defaults: tiles on, terrain off, AI off', () async {
+  test('defaults: tiles on, terrain off', () async {
     final s = PrivacyState.load(await _prefs());
     expect(s.mapTiles, isTrue);
     expect(s.terrain, isFalse);
-    expect(s.aiConsent, isFalse);
-  });
-
-  test('existing AI consent and terrain opt-in are kept', () async {
-    final s = PrivacyState.load(await _prefs({
-      AppConstants.prefAiConsent: true,
-      AppConstants.prefTerrainOnlineEnabled: true,
-    }));
-    expect(s.aiConsent, isTrue);
-    expect(s.terrain, isTrue);
   });
 
   test('notifier persists to the feature prefs', () async {
@@ -59,10 +48,8 @@ void main() {
     final n = c.read(privacyProvider.notifier);
     await n.setMapTiles(false);
     await n.setTerrain(true);
-    await n.setAiConsent(true);
     expect(prefs.getBool(AppConstants.prefMapTilesEnabled), isFalse);
     expect(AppConstants.terrainOnlineEnabled(prefs), isTrue);
-    expect(prefs.getBool(AppConstants.prefAiConsent), isTrue);
     expect(c.read(mapTilesEnabledProvider), isFalse);
   });
 
@@ -79,41 +66,6 @@ void main() {
     await tester.pump();
     expect(AppConstants.terrainOnlineEnabled(prefs), isTrue);
     expect(find.text('Privacy policy'), findsOneWidget);
-  });
-
-  testWidgets('AI switch shares the consent sheet pref; off revokes + clears',
-      (tester) async {
-    // Tall enough for the whole panel page (the AI switch is the last row
-    // of its panel).
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(800, 2400);
-    addTearDown(tester.view.reset);
-    final prefs = await _prefs({
-      '${AppConstants.prefAiAnalysisPrefix}abc': '{}',
-      AppConstants.prefAiDeviceId: 'id',
-    });
-    await tester.pumpWidget(_app(prefs, const PrivacyScreen()));
-    await tester.tap(find.text('AI helpers'));
-    await tester.pumpAndSettle();
-    expect(find.text('What is sent'), findsOneWidget);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(prefs.getBool(AppConstants.prefAiConsent), isNot(true));
-
-    await tester.tap(find.text('AI helpers'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Allow'));
-    await tester.pumpAndSettle();
-    expect(prefs.getBool(AppConstants.prefAiConsent), isTrue);
-
-    await tester.tap(find.text('AI helpers'));
-    await tester.pumpAndSettle();
-    expect(prefs.getBool(AppConstants.prefAiConsent), isFalse);
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
-    expect(
-        prefs.containsKey('${AppConstants.prefAiAnalysisPrefix}abc'), isFalse);
-    expect(prefs.getString(AppConstants.prefAiDeviceId), 'id');
   });
 
   Widget map() => const FlutterMap(

@@ -17,7 +17,6 @@ import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/field_report/field_report_data.dart';
 import 'package:mesh_analyzer/services/field_report/field_report_loader.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/privacy_settings.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/field_report_card.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/field_report_sheet.dart';
@@ -26,7 +25,6 @@ import 'package:mesh_analyzer/ui/widgets/field_report/report_painters.dart';
 import 'package:mesh_analyzer/ui/widgets/field_report/report_style.dart';
 import 'package:mesh_analyzer/utils/map_tiles.dart';
 
-import '../pro_entitlement_test.dart' show FakeStore;
 import 'fixtures.dart';
 
 /// Stands in for a tile source; the loader's fetch hook does the work.
@@ -181,8 +179,6 @@ void main() {
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
-          proEntitlementProvider.overrideWithValue(
-              ProEntitlement(prefs: prefs, store: FakeStore())),
           mapTilesEnabledProvider.overrideWithValue(tilesOn),
           reportTileLoaderFactoryProvider.overrideWithValue(loader),
         ],

@@ -4,7 +4,7 @@
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 // Base logs on this device (test mesh T4): the list with Share and Delete
-// (on the logger device and on the walker), importing a `.meshlog` (Pro),
+// (on the logger device and on the walker), importing a `.meshlog`,
 // and the merged base report of a session (reachable from the map
 // detail's session tile).
 
@@ -24,12 +24,9 @@ import '../../services/base_log/base_log_merge.dart';
 import '../../services/base_log/base_log_providers.dart';
 import '../../services/base_log/meshlog_file.dart';
 import '../../services/base_logger_providers.dart' show installIdOf;
-import '../../services/pro_entitlement.dart';
 import '../layout/window_class.dart';
 import '../panel/panel.dart';
 import '../panel_screens/settings/panel_rows.dart';
-import '../widgets/pro_tag.dart';
-import 'pro_paywall_screen.dart';
 
 String _hm(DateTime t) {
   final l = t.toLocal();
@@ -57,15 +54,9 @@ String baseLogNodeName(BaseLog l) => (l.nodeName?.isNotEmpty ?? false)
         ? 'Unknown node'
         : '!${l.nodeNum!.toRadixString(16).padLeft(8, '0')}';
 
-/// Import a `.meshlog` (Pro) picked with the file picker. Shows what
+/// Import a `.meshlog` picked with the file picker. Shows what
 /// happened in a snack bar.
 Future<void> importBaseLogFlow(BuildContext context, WidgetRef ref) async {
-  final pro = ref.read(proEntitlementProvider);
-  if (!pro.canCreate(ProFeature.baseLogImport) &&
-      !await showProPaywall(context, feature: ProFeature.baseLogImport)) {
-    return;
-  }
-  if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   try {
     final picked = await FilePicker.platform.pickFiles();
@@ -88,9 +79,8 @@ void _say(ScaffoldMessengerState messenger, String s) => messenger
 /// same log again replaces the earlier copy, this device's own is refused).
 ///
 /// [fromOutside]: the app was opened with the file (AirDrop, Files, Mail;
-/// `OpenedFileSource`), so first say whose log it is and ask, then the Pro
-/// gate (the paywall, continuing when bought there). The file picker's
-/// flow has already passed the gate and the user chose the file.
+/// `OpenedFileSource`), so first say whose log it is and ask. With the file
+/// picker the user chose the file.
 Future<void> importBaseLogBytes(
     BuildContext context, WidgetRef ref, List<int> bytes,
     {bool fromOutside = false}) async {
@@ -99,12 +89,6 @@ Future<void> importBaseLogBytes(
     if (fromOutside) {
       final c = decodeMeshlog(bytes);
       if (!await _confirmOpened(context, c)) return;
-      if (!context.mounted) return;
-      final pro = ref.read(proEntitlementProvider);
-      if (!pro.canCreate(ProFeature.baseLogImport) &&
-          !await showProPaywall(context, feature: ProFeature.baseLogImport)) {
-        return;
-      }
     }
     final r = await importMeshlog(ref.read(databaseProvider), bytes,
         installId: installIdOf(ref.read(sharedPreferencesProvider)));
@@ -280,7 +264,7 @@ class BaseLogList extends ConsumerWidget {
   }
 }
 
-/// Settings → Data → Base logs: import (Pro) and the list.
+/// Settings → Data → Base logs: import and the list.
 class BaseLogsScreen extends ConsumerWidget {
   const BaseLogsScreen({super.key});
 
@@ -289,8 +273,6 @@ class BaseLogsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pro = ref.watch(isProProvider).valueOrNull ??
-        ref.read(proEntitlementProvider).isPro;
     return Scaffold(
       appBar: AppBar(title: const Text('Base logs')),
       body: PanelControlsTheme(
@@ -319,10 +301,6 @@ class BaseLogsScreen extends ConsumerWidget {
                       label: const Text('Import a base log…'),
                     ),
                   ),
-                  if (!pro) ...[
-                    const SizedBox(width: 10),
-                    const ProTag(),
-                  ],
                 ])),
               ],
             ),
@@ -368,8 +346,8 @@ class BaseLogSessionLink extends ConsumerWidget {
   }
 }
 
-/// The merged base report of one session (Pro: it exists only for an
-/// imported log; logs already imported stay viewable after Pro lapses).
+/// The merged base report of one session (it exists only for an imported
+/// log).
 class BaseLogReportScreen extends ConsumerWidget {
   final Session session;
   const BaseLogReportScreen({super.key, required this.session});

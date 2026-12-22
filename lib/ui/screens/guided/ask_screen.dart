@@ -14,16 +14,11 @@ import '../../../providers.dart';
 import '../../../services/live/live_mode.dart' show chosenStartModeProvider;
 import '../../panel_screens/start/start_kit.dart' show StartMode;
 import '../../../services/guided/plan_intent_parser.dart'
-    show AiPlanIntentParser, LocalPlanIntentParser, looksLikeSurvey;
+    show LocalPlanIntentParser, looksLikeSurvey;
 import '../../../services/guided/plan_models.dart';
-import '../../../services/privacy_settings.dart';
-import '../../../services/pro_entitlement.dart';
 import '../../panel/panel.dart';
-import '../../widgets/ai_analysis_card.dart' show showAiConsentSheet;
 import '../../widgets/guided/guided_styles.dart';
-import '../pro_paywall_screen.dart';
 import 'guided_test_flow.dart';
-import '../../../utils/app_info.dart';
 import '../../../utils/user_errors.dart';
 import '../../layout/window_class.dart';
 
@@ -100,7 +95,7 @@ List<String> defaultVariants(PlanTemplate t, ParserContext ctx,
 
 /// Screen 1: "What do you want to find out?" A text field, five chips and
 /// Next. A chip alone is the whole input for most people; typed text goes
-/// to the parser (AI helper when allowed, local keywords otherwise).
+/// to the keyword parser on the phone.
 class AskScreen extends ConsumerStatefulWidget {
   const AskScreen({super.key, this.mapId, this.prefill});
 
@@ -217,15 +212,6 @@ class _AskScreenState extends ConsumerState<AskScreen> {
           : _local(_selected!, ctx, radio);
     } else {
       final parser = ref.read(planIntentParserProvider);
-      if (parser is AiPlanIntentParser && parser.shouldOfferConsent) {
-        // Offered once; declined = the phone reads the text itself.
-        await parser.markConsentOffered();
-        if (!mounted) return;
-        if (await showAiConsentSheet(context, confirmLabel: 'Allow')) {
-          await ref.read(privacyProvider.notifier).setAiConsent(true);
-        }
-        if (!mounted) return;
-      }
       setState(() {
         _busy = true;
         _clarification = null;
@@ -267,11 +253,6 @@ class _AskScreenState extends ConsumerState<AskScreen> {
     if (problem != null) {
       setState(() => _clarification = problem);
       return;
-    }
-    // Every guided test is Pro; the question can be asked first.
-    if (!ref.read(proEntitlementProvider).canCreate(ProFeature.guidedTests)) {
-      final ok = await showProPaywall(context, feature: ProFeature.guidedTests);
-      if (!ok || !mounted) return;
     }
     final mapId = await pickMapForPlan(context, ref, mapId: widget.mapId);
     if (mapId == null || !mounted) return;
@@ -398,55 +379,10 @@ class _AskScreenState extends ConsumerState<AskScreen> {
                             onPressed: _startSurvey,
                           ),
                         ),
-                      if (!(ref.watch(isProProvider).valueOrNull ??
-                          ref.read(proEntitlementProvider).isPro)) ...[
-                        const SizedBox(height: 14),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.only(top: 2),
-                              child: PanelTag('Pro'),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                // The free trial is named only when StoreKit
-                                // says this account can still have one.
-                                (ref
-                                                .watch(proStatusProvider)
-                                                .valueOrNull
-                                                ?.yearly
-                                                ?.trialLabel ??
-                                            ref
-                                                .read(proEntitlementProvider)
-                                                .status
-                                                .yearly
-                                                ?.trialLabel) !=
-                                        null
-                                    ? 'Guided tests come with ${AppInfo.proName}. '
-                                        'Pick what to find out, then Next shows '
-                                        'the price and the free trial.'
-                                    : 'Guided tests come with ${AppInfo.proName}. '
-                                        'Pick what to find out, then Next shows '
-                                        'the price.',
-                                key: const ValueKey('ask-pro-line'),
-                                style: PanelText.body(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
                       const SizedBox(height: 14),
                       Text(
-                        ref.watch(privacyProvider).aiConsent
-                            ? 'The app builds the plan itself. When AI help is '
-                                'on, what you type is sent to an AI helper to '
-                                'work out which test you mean. No positions, '
-                                'node ids or keys are ever sent.'
-                            : 'The app builds the plan itself. AI help is off, '
-                                'so what you type is read on this phone only. '
-                                'You can turn AI help on in Settings → Privacy.',
+                        'The app builds the plan itself. What you type is '
+                        'read on this phone only.',
                         style: context.guidedFine,
                       ),
                     ],

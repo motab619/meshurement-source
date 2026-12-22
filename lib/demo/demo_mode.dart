@@ -5,7 +5,6 @@
 
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,12 +38,6 @@ class DemoMode {
 
   static bool enabled = false;
 
-  /// `-demoFree` (or MESH_DEMO_FREE=1): the demo without Pro, to see the
-  /// app as a free user with sample data. Debug builds only.
-  static bool free = false;
-
-  /// The demo behaves as Pro unless [free].
-  static bool get unlocksPro => enabled && !(kDebugMode && free);
   static String screen = 'map';
   static String site = 'cove';
 
@@ -63,7 +56,6 @@ class DemoMode {
   static Future<void> detect() async {
     final siteEnv = Platform.environment['MESH_DEMO_SITE'];
     if (siteEnv != null && siteEnv.isNotEmpty) site = siteEnv;
-    free = Platform.environment['MESH_DEMO_FREE'] == '1';
     final env = Platform.environment['MESH_DEMO'];
     if (env != null && env.isNotEmpty) {
       enabled = true;
@@ -83,7 +75,6 @@ class DemoMode {
                 .invokeListMethod<String>('launchArguments') ??
             const [];
         enabled = args.contains('-MeshDemo');
-        free = free || args.contains('-demoFree');
         final i = args.indexOf('-demoScreen');
         if (i >= 0 && i + 1 < args.length) screen = args[i + 1];
         final s = args.indexOf('-demoSite');

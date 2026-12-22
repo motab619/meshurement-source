@@ -328,8 +328,6 @@ class GetStartedCard extends ConsumerWidget {
     );
     final current = steps.indexWhere((s) => !s.done);
     final allDone = current < 0;
-    final isPro = ref.watch(isProProvider).valueOrNull ??
-        ref.read(proEntitlementProvider).isPro;
     final c = PanelColors.of(context);
 
     final title = Padding(
@@ -367,7 +365,7 @@ class GetStartedCard extends ConsumerWidget {
               padding: EdgeInsets.symmetric(horizontal: panelGutter),
               child: PanelNote(
                 text: 'Open a map to see where the signal held. Record the '
-                    'same route again to compare setups (Pro).',
+                    'same route again to compare setups.',
               ),
             ),
             const SizedBox(height: 16),
@@ -382,7 +380,7 @@ class GetStartedCard extends ConsumerWidget {
           ] else
             ProcedureList(steps: [
               for (var i = 0; i < steps.length; i++)
-                _step(context, ref, i, steps[i], i == current, proTag: !isPro),
+                _step(context, ref, i, steps[i], i == current),
             ]),
         ],
       ),
@@ -391,10 +389,9 @@ class GetStartedCard extends ConsumerWidget {
 
   /// One step: OK once done, NEXT (orange) with its key while current,
   /// "—" with a quiet key while still ahead. The current last step has a
-  /// second way in: the guided test (PRO for a free user).
+  /// second way in: the guided test.
   ProcedureStep _step(BuildContext context, WidgetRef ref, int i,
-      GetStartedStep step, bool isCurrent,
-      {required bool proTag}) {
+      GetStartedStep step, bool isCurrent) {
     final c = PanelColors.of(context);
     final ahead = !step.done && !isCurrent;
     Widget? action;
@@ -410,19 +407,11 @@ class GetStartedCard extends ConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 main,
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  PanelButton(
-                    label: 'Walk me through a test',
-                    color: c.silkscreen,
-                    onPressed: () => GuidedTestFlow.open(context),
-                  ),
-                  // Guided tests are Pro: mark the way in, as the
-                  // Coverage tab's "Plan a test" does.
-                  if (proTag) ...[
-                    const SizedBox(width: 6),
-                    const PanelTag('Pro'),
-                  ],
-                ]),
+                PanelButton(
+                  label: 'Walk me through a test',
+                  color: c.silkscreen,
+                  onPressed: () => GuidedTestFlow.open(context),
+                ),
               ],
             )
           : main;

@@ -190,9 +190,6 @@ class RadioRoles extends ChangeNotifier {
   /// At most this many relays (test mesh requirements §3).
   static const maxRelays = 6;
 
-  /// Relays that need no Pro (requirements §9): the 2nd to 6th do.
-  static const freeRelays = 1;
-
   /// The airtime floor counts at most this many relays: the probe's hop
   /// limit never goes above the LoRa hop limit Node Setup writes (3).
   static const maxRelayHops = 3;
@@ -642,10 +639,6 @@ class RadioRoles extends ChangeNotifier {
 
   /// Whether another relay can be added at all ([maxRelays]).
   bool get canAddRelay => relays.length < maxRelays;
-
-  /// Adding the next relay needs Pro: one relay is free (requirements §9).
-  /// Setting up an existing relay again never does.
-  bool nextRelayNeedsPro() => relays.length >= freeRelays;
 
   /// The lowest relay number not in use (1 to [maxRelays]), for naming.
   int get nextRelayIndex {

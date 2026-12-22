@@ -16,8 +16,6 @@ import '../../../services/gps_service.dart';
 import '../../../services/privacy_settings.dart';
 import '../../panel/panel.dart';
 import '../../panel_screens/guided/panel_text_key.dart';
-import '../../widgets/ai_analysis_card.dart' show showAiConsentSheet;
-import '../pro_paywall_screen.dart' show privacyPolicyUrl;
 import '../radio_setup_screen.dart';
 import '../../../utils/app_info.dart';
 import '../../../utils/platform_text.dart';
@@ -405,7 +403,7 @@ class _WelcomePageState extends State<_WelcomePage> {
             'two.'),
         const _Step(
             2,
-            'With Pro, compare antennas, range settings and nodes on the '
+            'Compare antennas, range settings and nodes on the '
             'same route.'),
         const SizedBox(height: 8),
         Text(
@@ -687,8 +685,7 @@ class _PermissionRow extends StatelessWidget {
 
 /// The Settings → Privacy switches, bound to the same [privacyProvider].
 /// One sentence each with a Details disclosure for the full wording, so
-/// the page fits without scrolling (walkthrough 2026-11-08: the AI
-/// helpers text was cut off behind Next).
+/// the page fits without scrolling.
 class _PrivacyPage extends ConsumerWidget {
   const _PrivacyPage();
 
@@ -696,7 +693,6 @@ class _PrivacyPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(privacyProvider);
     final notifier = ref.read(privacyProvider.notifier);
-    final aiAvailable = ref.watch(aiAnalysisAvailableProvider);
     final theme = Theme.of(context);
     final small = _prose(
         theme,
@@ -746,39 +742,13 @@ class _PrivacyPage extends ConsumerWidget {
               'estimate and line-of-sight profile. Heights already looked up '
               'stay on the phone.',
         ),
-        if (aiAvailable) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('AI helpers'),
-            subtitle: Text('Numbers or your typed sentence, only when you tap.',
-                style: blurb),
-            value: s.aiConsent,
-            onChanged: (on) async {
-              // Same consent sheet as Settings → Privacy before turning on.
-              if (on &&
-                  !await showAiConsentSheet(context, confirmLabel: 'Allow')) {
-                return;
-              }
-              await notifier.setAiConsent(on);
-            },
-          ),
-          const _Details(
-            key: ValueKey('welcome-details-ai'),
-            text: 'Analyze (Pro) sends a numbers-only summary of a comparison '
-                '(signal levels, counts, hardware names). Planning a test '
-                'sends the sentence you type. Each goes to our server and '
-                'on to Anthropic only when you tap Analyze or Next. No '
-                'positions, node ids or keys. Off: test requests are read '
-                'on the phone.',
-          ),
-        ],
         const SizedBox(height: 8),
         Text('Change these any time in Settings → Privacy.', style: small),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => launchUrl(Uri.parse(privacyPolicyUrl),
+            onPressed: () => launchUrl(Uri.parse(AppInfo.privacyPolicyUrl),
                 mode: LaunchMode.externalApplication),
             icon: const Icon(Icons.open_in_new, size: 18),
             label: const Text('Privacy policy'),

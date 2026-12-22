@@ -182,8 +182,7 @@ void main() {
 
     test('an iPad starts nothing and reports no problem', () async {
       LiveActivityService.deviceSupported = false;
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => false; // not even the Pro line
+      final service = container.read(liveActivityServiceProvider);
       final calls = <String>[];
       service.invoke = (method, [args]) async {
         calls.add(method);
@@ -201,8 +200,7 @@ void main() {
 
     test('a session that ends while the activity starts leaves no orphan',
         () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true; // a Pro user
+      final service = container.read(liveActivityServiceProvider);
       final calls = <String>[];
       final started = Completer<String?>();
       service.invoke = (method, [args]) {
@@ -226,29 +224,8 @@ void main() {
       await service.dispose();
     });
 
-    test('without Pro no activity starts, and buying Pro starts it', () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true; // a Pro user
-      final calls = <String>[];
-      service.invoke = (method, [args]) async {
-        calls.add(method);
-        return 'ok';
-      };
-      var pro = false;
-      service.allowed = () => pro;
-      service.start();
-      await container
-          .read(sessionManagerProvider)
-          .startSession(coverageMapId: mapId, baseMeshNodeId: 2);
-      await pumpEventQueue();
-      expect(calls, isEmpty);
-      expect(service.problem.value, 'pro');
-      await service.dispose();
-    });
-
     test('a Network Mode drive starts a drive activity (no base)', () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true;
+      final service = container.read(liveActivityServiceProvider);
       final starts = <Map<Object?, Object?>>[];
       service.invoke = (method, [args]) async {
         if (method == 'start') starts.add(args! as Map<Object?, Object?>);
@@ -267,8 +244,7 @@ void main() {
     });
 
     test('a refused activity is reported as the problem', () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true; // a Pro user
+      final service = container.read(liveActivityServiceProvider);
       service.invoke = (method, [args]) async => 'disabled';
       service.start();
       await container
@@ -280,8 +256,7 @@ void main() {
     });
 
     test('a start refused in the background is retried on resume', () async {
-      final service = container.read(liveActivityServiceProvider)
-        ..allowed = () => true; // a Pro user
+      final service = container.read(liveActivityServiceProvider);
       final calls = <String>[];
       var reply = 'background';
       service.invoke = (method, [args]) async {

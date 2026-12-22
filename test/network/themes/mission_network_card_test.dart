@@ -70,7 +70,7 @@ NetworkMapReport _windingReport() {
       ],
       miles: true,
       names: _names,
-      proSessions: const {});
+     );
 }
 
 Future<void> _font(String family, List<String> files) async {
@@ -228,7 +228,7 @@ void main() {
         ],
         miles: false,
         names: const {},
-        proSessions: const {});
+       );
     final data =
         NetworkCardData(summary: report.combined, drives: 1, startedAt: sec(0));
     addTearDown(tester.view.reset);

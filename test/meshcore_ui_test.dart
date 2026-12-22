@@ -15,17 +15,14 @@ import 'package:mesh_analyzer/data/radio/ble/radio_services.dart';
 import 'package:mesh_analyzer/data/radio/meshcore/meshcore_presets.dart';
 import 'package:mesh_analyzer/data/radio/radio_types.dart';
 import 'package:mesh_analyzer/providers.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/protocol_text.dart';
 import 'package:mesh_analyzer/ui/screens/about_screen.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/screens/radio_setup_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/beacon_status.dart';
 import 'package:mesh_analyzer/ui/widgets/connection_banner.dart';
 
 import 'fakes/fake_mesh_radio.dart';
 import 'fakes/fake_radio_scanner.dart';
-import 'pro_entitlement_test.dart' show FakeStore;
 
 const _permissions = MethodChannel('flutter.baseflow.com/permissions/methods');
 
@@ -49,8 +46,7 @@ void main() {
   group('connect dialog', () {
     /// Opens the connect dialog with [found] in the scan. Returns the
     /// phone's radio (disconnected).
-    Future<FakeMeshRadio> openDialog(WidgetTester tester,
-        {required bool pro}) async {
+    Future<FakeMeshRadio> openDialog(WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -61,8 +57,6 @@ void main() {
           .setMockMethodCallHandler(_permissions, null));
       final prefs = await SharedPreferences.getInstance();
       final radio = FakeMeshRadio(state: RadioConnectionState.disconnected);
-      final entitlement =
-          ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro);
       await tester.pumpWidget(ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
@@ -70,7 +64,6 @@ void main() {
           radioScannerProvider.overrideWithValue(
               FakeRadioScanner(const [_meshtasticRadio, _meshCoreRadio])),
           activeSessionProvider.overrideWith((ref) => Stream.value(null)),
-          proEntitlementProvider.overrideWithValue(entitlement),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -90,7 +83,7 @@ void main() {
 
     testWidgets('lists MeshCore radios with their protocol tag',
         (tester) async {
-      await openDialog(tester, pro: false);
+      await openDialog(tester);
       expect(find.text('MeshCore-ab12'), findsOneWidget);
       expect(find.text('Meshtastic_cd34'), findsOneWidget);
       expect(find.text('MESHCORE'), findsOneWidget);
@@ -99,19 +92,17 @@ void main() {
 
     testWidgets('a MeshCore radio connects without Pro (free since 2026-11-05)',
         (tester) async {
-      final radio = await openDialog(tester, pro: false);
+      final radio = await openDialog(tester);
       await tester.tap(find.text('MeshCore-ab12'));
       await tester.pumpAndSettle();
-      expect(find.byType(ProPaywallScreen), findsNothing);
       expect(radio.descriptor?.protocol, RadioProtocol.meshcore);
       expect(find.text('CONNECT TO A NODE'), findsNothing); // dialog closed
     });
 
     testWidgets('a Meshtastic radio never asks for Pro', (tester) async {
-      final radio = await openDialog(tester, pro: false);
+      final radio = await openDialog(tester);
       await tester.tap(find.text('Meshtastic_cd34'));
       await tester.pumpAndSettle();
-      expect(find.byType(ProPaywallScreen), findsNothing);
       expect(radio.descriptor?.id, 'MT-1');
     });
   });

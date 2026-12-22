@@ -86,7 +86,7 @@ NetworkMapReport _windingReport({bool miles = true}) {
       ],
       miles: miles,
       names: _nodeNames,
-      proSessions: const {});
+     );
 }
 
 NetworkCardData _data(NetworkMapReport report,

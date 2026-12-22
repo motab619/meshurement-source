@@ -66,7 +66,7 @@ NetworkMapReport _windingReport() {
       names: {
         for (var t = 0; t <= 1500; t += 90) _node(t): 'Ridge${t ~/ 90}',
       },
-      proSessions: const {});
+     );
 }
 
 Future<void> _font(String family, List<String> files) async {

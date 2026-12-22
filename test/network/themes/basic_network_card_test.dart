@@ -75,7 +75,7 @@ NetworkMapReport _windingReport() {
           _node(k) + 0x5000: '${_nodeNames[k]} Far',
         },
       },
-      proSessions: const {});
+     );
 }
 
 Future<void> _font(String family, List<String> files) async {

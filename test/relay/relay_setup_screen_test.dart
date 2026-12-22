@@ -4,7 +4,7 @@
 // Free software under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 // Node Setup's relay card (test mesh, T2): shown once the mobile and the
-// base are set up, one relay free and the 2nd to 6th behind Pro, remove,
+// base are set up, up to six relays, remove,
 // the MeshCore sentence; and the "Put the test mesh back" checklist.
 
 import 'dart:io';
@@ -17,21 +17,17 @@ import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_node.dart';
 import 'package:mesh_analyzer/services/gps_service.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/radio_backup_service.dart';
 import 'package:mesh_analyzer/services/radio_profile_service.dart';
 import 'package:mesh_analyzer/services/radio_roles.dart';
 import 'package:mesh_analyzer/services/test_mesh_put_back.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/screens/radio_setup_screen.dart';
 import 'package:mesh_analyzer/ui/screens/test_mesh_put_back_screen.dart';
-import 'package:mesh_analyzer/ui/widgets/pro_tag.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_location_backend.dart';
 import '../fakes/fake_mesh_radio.dart';
 import '../fakes/fake_radio_scanner.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 import '../radio_backup_test.dart' show sampleMeshtastic;
 
 const relayDevice = RadioDescriptor(id: 'R', name: 'Solar Node');
@@ -48,7 +44,6 @@ void main() {
   Future<FakeMeshRadio> pump(
     WidgetTester tester, {
     int relays = 0,
-    bool pro = false,
     RadioProtocol protocol = RadioProtocol.meshtastic,
     bool mobileConnected = true,
     bool base = true,
@@ -78,8 +73,6 @@ void main() {
         // Not a Meshtastic radio: the relay setup refuses after connecting.
         radioFactoryProvider
             .overrideWithValue((_) => FakeMeshRadio(myNodeId: 30)),
-        proEntitlementProvider.overrideWithValue(
-            ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro)),
         gpsServiceProvider.overrideWithValue(GpsService(
             backend: FakeLocationBackend(
                 permission: LocationPermission.whileInUse))),
@@ -111,8 +104,6 @@ void main() {
       (tester) async {
     await pump(tester);
     expect(key('relay-add'), findsOneWidget);
-    expect(find.descendant(of: key('relay-add'), matching: find.byType(ProTag)),
-        findsNothing);
     await tester.tap(key('relay-add'));
     await tester.pumpAndSettle();
     expect(scanner.scans, hasLength(1));
@@ -121,7 +112,6 @@ void main() {
         find.descendant(
             of: key('setup-card-relays'), matching: key('setup-result-R')),
         findsOneWidget);
-    expect(find.byType(ProPaywallScreen), findsNothing);
 
     // Tap it: the confirm names Relay 1 and what is written.
     await tester.tap(key('setup-result-R'));
@@ -136,41 +126,21 @@ void main() {
         find.textContaining('MeshCore repeaters are set up'), findsOneWidget);
   });
 
-  testWidgets('a second relay without Pro opens the paywall, not a scan',
-      (tester) async {
+  testWidgets('a second relay scans; six is the most', (tester) async {
     await pump(tester, relays: 1);
-    expect(key('relay-row-101'), findsOneWidget);
-    expect(find.descendant(of: key('relay-add'), matching: find.byType(ProTag)),
-        findsOneWidget);
-    await tester.tap(key('relay-add'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ProPaywallScreen), findsOneWidget);
-    expect(
-        tester.widget<ProPaywallScreen>(find.byType(ProPaywallScreen)).feature,
-        ProFeature.multipleRelays);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(scanner.scans, isEmpty);
-  });
-
-  testWidgets('with Pro a second relay scans; six is the most', (tester) async {
-    await pump(tester, relays: 1, pro: true);
-    expect(find.descendant(of: key('relay-add'), matching: find.byType(ProTag)),
-        findsNothing);
     await tester.tap(key('relay-add'));
     await tester.pumpAndSettle();
     expect(scanner.scans, hasLength(1));
-    expect(find.byType(ProPaywallScreen), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
-    await pump(tester, relays: 6, pro: true);
+    await pump(tester, relays: 6);
     expect(key('relay-add'), findsNothing);
     expect(key('relay-max'), findsOneWidget);
   });
 
   testWidgets(
-      'existing relays are never locked: rows and remove work '
-      'without Pro', (tester) async {
+      'rows and remove work with '
+      'several relays', (tester) async {
     await pump(tester, relays: 3);
     for (final n in [101, 102, 103]) {
       expect(key('relay-row-$n'), findsOneWidget);
@@ -230,10 +200,4 @@ void main() {
     expect(find.textContaining('Still on MeshTest'), findsNWidgets(3));
   });
 
-  test('Pro feature: last in the enum and on the paywall', () {
-    // Appended after reportStyles; never reordered.
-    expect(ProFeature.values.indexOf(ProFeature.multipleRelays),
-        ProFeature.values.indexOf(ProFeature.reportStyles) + 1);
-    expect(proIncludedFeatures, contains(ProFeature.multipleRelays));
-  });
 }

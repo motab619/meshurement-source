@@ -181,14 +181,10 @@ Color networkDensityColour(int count, int max, {bool blue = false}) {
 const networkDensityOpacity = 0.45;
 
 /// [data]'s cells narrowed to [node]: the cells where it painted, coloured
-/// by its own best margin there, from the drives in [sessions] only.
-List<NetworkCell> filteredNetworkCells(NetworkMapData data, int node,
-    {Set<int>? sessions}) {
+/// by its own best margin there, from every drive.
+List<NetworkCell> filteredNetworkCells(NetworkMapData data, int node) {
   final out = <NetworkCell>[];
   for (final c in data.allCells) {
-    if (sessions != null && c.sessionIds.intersection(sessions).isEmpty) {
-      continue;
-    }
     final row = c.nodes.where((n) => n.nodeNum == node && n.minHops == 0);
     if (row.isEmpty) continue;
     out.add(NetworkCell(
@@ -282,7 +278,7 @@ List<Widget> networkMapLayers(NetworkMapData data,
   final List<NetworkCell> currentCells, earlierCells;
   if (filtered) {
     currentCells =
-        filteredNetworkCells(data, node, sessions: report.proSessions);
+        filteredNetworkCells(data, node);
     earlierCells = const [];
   } else {
     currentCells = data.currentCells;
@@ -558,9 +554,6 @@ class NetworkLegend extends StatefulWidget {
   final bool hasRoute;
   final ValueChanged<bool>? onDensity;
 
-  /// Density/filter need Pro for this map (shows a PRO tag on the toggle).
-  final bool densityLocked;
-
   /// Starts folded to one row of colours ("Key"); a tap opens it. For the
   /// map detail on a phone, where the open key covered a third of the map.
   final bool collapsible;
@@ -580,7 +573,6 @@ class NetworkLegend extends StatefulWidget {
     this.densityMax = 0,
     this.hasRoute = false,
     this.onDensity,
-    this.densityLocked = false,
   });
 
   @override
@@ -596,7 +588,6 @@ class _NetworkLegendState extends State<NetworkLegend> {
   int get densityMax => widget.densityMax;
   bool get hasRoute => widget.hasRoute;
   ValueChanged<bool>? get onDensity => widget.onDensity;
-  bool get densityLocked => widget.densityLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -658,7 +649,6 @@ class _NetworkLegendState extends State<NetworkLegend> {
                 if (onDensity != null)
                   NetworkDensityToggle(
                       density: density,
-                      locked: densityLocked,
                       onChanged: onDensity!),
                 if (widget.collapsible)
                   Semantics(
@@ -828,31 +818,27 @@ class _NetworkLegendState extends State<NetworkLegend> {
   }
 }
 
-/// Signal only / Signal + density, as two small keys with LEDs. [locked]:
-/// no drive of this map may show density (Pro, D3): tapping it opens the
-/// paywall (the caller decides).
+/// Signal only / Signal + density, as two small keys with LEDs.
 class NetworkDensityToggle extends StatelessWidget {
   final bool density;
-  final bool locked;
   final ValueChanged<bool> onChanged;
 
   const NetworkDensityToggle({
     super.key,
     required this.density,
     required this.onChanged,
-    this.locked = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = PanelColors.of(context);
-    Widget option(bool value, String label, Key key, {String? tag}) {
+    Widget option(bool value, String label, Key key) {
       final selected = density == value;
       return Semantics(
         key: key,
         button: true,
         selected: selected,
-        label: [label, if (tag != null) tag].join(', '),
+        label: label,
         excludeSemantics: true,
         child: InkWell(
           onTap: () => onChanged(value),
@@ -872,10 +858,6 @@ class NetworkDensityToggle extends StatelessWidget {
                 KeyLed(on: selected),
                 const SizedBox(width: 6),
                 MapKeyLabel(label, size: 11),
-                if (tag != null) ...[
-                  const SizedBox(width: 5),
-                  PanelTag(tag),
-                ],
               ],
             ),
           ),
@@ -892,7 +874,7 @@ class NetworkDensityToggle extends StatelessWidget {
       children: [
         option(false, 'Signal', const ValueKey('network-signal-only')),
         option(true, '+ Density', const ValueKey('network-signal-density'),
-            tag: locked ? 'Pro' : null),
+            ),
       ],
     );
   }
@@ -1045,7 +1027,7 @@ class NetworkCellPopover extends ConsumerWidget {
   final List<NetworkCell> alsoHere;
   final int drives;
 
-  /// Tap-to-filter on a node heard directly here (Pro; the caller checks).
+  /// Tap-to-filter on a node heard directly here.
   final ValueChanged<int>? onNode;
   const NetworkCellPopover(
       {super.key,

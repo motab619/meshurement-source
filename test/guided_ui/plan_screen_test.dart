@@ -165,7 +165,7 @@ void main() {
     await env.close();
   });
 
-  testWidgets('Add a setup adds a third antenna (Pro)', (tester) async {
+  testWidgets('Add a setup adds a third antenna', (tester) async {
     final env = await GuidedEnv.create();
     await tester.pumpWidget(env.app(PlanScreen(plan: env.runner.plan)));
     await settle(tester);
@@ -183,32 +183,6 @@ void main() {
     expect(env.runner.calls, contains('updateDraft:1'));
     expect(env.runner.drafts.last.variants.length, 3);
     expect(env.runner.drafts.last.variants.last, 'Roof yagi');
-    await unmount(tester);
-    await env.close();
-  });
-
-  testWidgets('without Pro the third setup is locked behind the paywall',
-      (tester) async {
-    final env = await GuidedEnv.create();
-    await tester
-        .pumpWidget(env.app(PlanScreen(plan: env.runner.plan), pro: false));
-    await settle(tester);
-    await scrollTo(tester, find.byKey(const ValueKey('add-setup')));
-    expect(find.text('ADD A SETUP (PRO)'), findsOneWidget);
-    await unmount(tester);
-    await env.close();
-  });
-
-  testWidgets('without Pro, Start on a draft opens the paywall',
-      (tester) async {
-    final env = await GuidedEnv.create();
-    await tester
-        .pumpWidget(env.app(PlanScreen(plan: env.runner.plan), pro: false));
-    await settle(tester);
-    await tester.tap(find.text('START'));
-    await settle(tester);
-    expect(find.text('Meshurement Pro'), findsWidgets);
-    expect(env.runner.calls.where((c) => c.startsWith('start')), isEmpty);
     await unmount(tester);
     await env.close();
   });

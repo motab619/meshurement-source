@@ -14,7 +14,6 @@ import '../../data/radio/meshcore/meshcore_presets.dart';
 import '../../data/radio/meshtastic/meshtastic_presets.dart';
 import '../../data/radio/radio_preset.dart';
 import '../../data/radio/radio_types.dart' show RadioProtocol;
-import '../ai_analysis.dart' show SideStats, assertNoLocationData;
 import '../../utils/link_margin.dart';
 import '../airtime_model.dart';
 import '../range_stats.dart';
@@ -316,21 +315,6 @@ PlanAnalysisResult analyzePlanData({
   final nextStep = _nextStep(intent, stats, presets, airtimes, winner,
       narratives: narratives, noBase: noBase, protocol: protocol);
 
-  final digest = _digest(
-    intent: intent,
-    variants: variants,
-    stats: stats,
-    airtimes: airtimes,
-    comparisons: comparisons,
-    headline: headline,
-    fairness: fairness,
-    nextStep: nextStep,
-    notes: notes,
-    winner: winner,
-    protocol: protocol,
-  );
-  assertNoLocationData(digest);
-
   return PlanAnalysisResult(
     headline: headline,
     fairness: fairness,
@@ -341,7 +325,6 @@ PlanAnalysisResult analyzePlanData({
     thirdLabel: rangeSettings
         ? 'AIRTIME'
         : (protocol == RadioProtocol.meshcore ? 'LINK CHECKS' : 'PINGS'),
-    digest: digest,
   );
 }
 
@@ -838,91 +821,6 @@ String _nextStep(
   if (fromNarrative.isNotEmpty) return fromNarrative;
   return 'Rerun ${n == 2 ? 'both' : 'all of them'} on the same route, back '
       'to back, with one-minute stops near the edge.';
-}
-
-// ─── Digest (numbers only) ──────────────────────────────────────────────
-
-double _r(double v) => (v * 10).round() / 10;
-
-Map<String, dynamic> _digest({
-  required PlanIntent intent,
-  required List<VariantData> variants,
-  required List<SideRangeStats> stats,
-  required List<double?> airtimes,
-  required Map<int, RouteComparison?> comparisons,
-  required String headline,
-  required String fairness,
-  required String nextStep,
-  required List<String> notes,
-  required int? winner,
-  required RadioProtocol protocol,
-}) {
-  Map<String, dynamic> side(int i) {
-    final v = variants[i], s = stats[i];
-    final ss = SideStats.from(v.sessions,
-        events: v.events,
-        pingStatuses: [for (final c in v.correlations) c.ackStatus]);
-    return {
-      'name': v.name,
-      ...ss.toJson(),
-      if (s.farthestAckM != null) 'farthestAckM': s.farthestAckM!.round(),
-      if (s.firstMissM != null) 'firstMissM': s.firstMissM!.round(),
-      if (s.heardBaseOutToM != null) 'heardOutToM': s.heardBaseOutToM!.round(),
-      'farthestWalkedM': s.farthestWalkedM.round(),
-      'pingsImplicit': s.pingsImplicit,
-      if (s.headlineBandRate != null)
-        'ackRate300to1000mPct': _r(100 * s.headlineBandRate!),
-      'successPerBand': [
-        for (final b in s.bands)
-          {
-            'fromM': b.fromM.round(),
-            if (b.toM != null) 'toM': b.toM!.round(),
-            'ok': b.acked,
-            'total': b.sent,
-          },
-      ],
-      if (airtimes[i] != null) 'airtimePerPingMs': _r(airtimes[i]!),
-      if (v.routeMatches.isNotEmpty)
-        'routeMatchPct':
-            _r(v.routeMatches.reduce((a, b) => a + b) / v.routeMatches.length),
-    };
-  }
-
-  return {
-    'schema': 1,
-    'kind': 'guidedTest',
-    'template': intent.template.name,
-    'side': intent.side.name,
-    'repeat': intent.repeat,
-    'routeMinutes': intent.route.minutes,
-    'protocol': protocol.name,
-    if (intent.question != null && intent.question!.isNotEmpty)
-      'question': intent.question!.length > 300
-          ? intent.question!.substring(0, 300)
-          : intent.question,
-    'variants': [for (var i = 0; i < variants.length; i++) side(i)],
-    'comparisons': [
-      for (final e in comparisons.entries)
-        {
-          'a': variants[0].name,
-          'b': variants[e.key].name,
-          'meaning': 'delta is B minus A; positive means B is stronger',
-          'cellMeters': e.value?.grid.cellMeters.round() ?? 0,
-          'cellsMatched': e.value?.snr.cells ?? 0,
-          'snrMedianDeltaDb': _r(e.value?.snr.medianDelta ?? 0),
-          'pctBBetterBy3Db': _r(e.value?.snr.pctBBetter ?? 0),
-          'pctABetterBy3Db': _r(e.value?.snr.pctABetter ?? 0),
-          'rssiMedianDeltaDb': _r(e.value?.rssi.medianDelta ?? 0),
-        },
-    ],
-    'appReading': {
-      'headline': headline,
-      'fairness': fairness,
-      'nextStep': nextStep,
-      'dataNotes': notes,
-      if (winner != null) 'winner': variants[winner].name,
-    },
-  };
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────

@@ -9,20 +9,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'platform_text.dart';
 
-/// A non-2xx answer from a server we called (the AI analysis backend).
-class HttpStatusException implements Exception {
-  final int statusCode;
-
-  /// The server's own explanation (its JSON `error` field), when it gave
-  /// one; for logs and problem reports, not for the user-facing text.
-  final String? reason;
-  const HttpStatusException(this.statusCode, [this.reason]);
-
-  @override
-  String toString() => 'HttpStatusException($statusCode'
-      '${reason == null ? '' : ': $reason'})';
-}
-
 /// Plain-English text for an error caught in the UI, so testers never see
 /// "Bad state: ..." or a stack of Dart type names. [doing] is a short
 /// phrase for the default message ("setting up the node").
@@ -30,18 +16,6 @@ String userMessage(Object error, {String? doing}) {
   if (error is TimeoutException) {
     return 'The node didn\'t answer in time. Make sure it\'s on and nearby, '
         'then try again.';
-  }
-  if (error is HttpStatusException) {
-    final c = error.statusCode;
-    if (c == 429) return 'Daily limit reached. Try again tomorrow.';
-    if (c >= 500) {
-      return 'The analysis service is having trouble. Try again in a few '
-          'minutes.';
-    }
-    if (c == 413 || c == 400) {
-      return 'The service could not use this comparison. Try another one.';
-    }
-    return 'The analysis service refused the request (HTTP $c).';
   }
   if (error is SocketException) return 'No internet connection.';
   if (error is PlatformException) {

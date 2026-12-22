@@ -295,7 +295,7 @@ class NetworkTraceStatus extends ConsumerWidget {
 
 /// The session panel's stats for a network drive (in a collapsed
 /// section): 1 nodes heard (direct / via relay), 2 packets heard and hop
-/// mix, 3 strongest node (tap to filter, Pro), 4 trace routes sent /
+/// mix, 3 strongest node (tap to filter), 4 trace routes sent /
 /// answered with the last path (drives from before 2026-11-29, whose
 /// automatic traces were stored; hidden when there are none), 5 covered
 /// route so far.

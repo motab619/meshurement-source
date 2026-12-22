@@ -9,8 +9,8 @@ Compare Mesh Radio Performance  (30; set in App Store Connect 2026-11-13)
 ## Promotional text (max 170)
 Walk or drive with two LoRa mesh nodes and see exactly where your link holds and where it drops, live on a map. Private channel, on-device, no account.  (151)
 
-## Description (max 4000; 3994 chars, 1.1 draft 2026-12-01: Survey / Link test names, second node, ask nearby nodes, 30 s pings, Survey AI sends node names; not yet set in App Store Connect)
-Meshurement measures LoRa mesh coverage where you actually are. Carry a node paired to your iPhone on a walk or a drive, and the app records what it hears, tagged with your GPS position, live on a map.
+## Description (max 4000; 3240 chars, 1.2.0 draft 2026-12-15: free, no AI, no in-app purchases; not yet set)
+Meshurement measures LoRa mesh coverage where you actually are. Carry a node paired to your iPhone on a walk or drive, and the app records what it hears, tagged with your GPS position, live on a map.
 
 It measures instead of predicting: how far does your setup really reach, here, with your antenna and settings?
 
@@ -45,28 +45,35 @@ Terrain adds hill shading and 100 ft contours to show the ridge that blocks your
 
 SHARE AND EXPORT
 - Field Report: a shareable card of a session or a Survey, with no map coordinates
-- Export any session as CSV for GIS or a spreadsheet
+- Export any session as CSV
 
 YOUR DATA STAYS YOURS
-No account, no ads, no analytics, no tracking. Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off). The optional terrain view sends measurement-point coordinates to Open Topo Data. The optional AI analysis (Pro) sends a summary in numbers, plus node names for a Survey, never positions, to our server and on to Anthropic, only when you ask. Nothing else leaves the phone unless you export it.
+No account, no ads, no analytics, no tracking. Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off). The optional terrain view sends measurement-point coordinates to Open Topo Data. Nothing else leaves the phone unless you export it.
 
 GOOD TO KNOW
-- A node takes one Bluetooth app at a time; close other radio apps first.
+- A node takes one Bluetooth app at a time; close the others first.
 - Map tiles need a data connection. Map data © OpenStreetMap contributors.
 
-MESHUREMENT PRO
-Optional subscription that adds guided tests (planned comparisons of antennas, nodes or settings), side-by-side comparison of sessions, AI analysis, more than two hardware profiles, the Live Activity (iPhone), changing the base from a distance (Meshtastic®), extra Field Report styles, more than one relay, base log import and the Survey density view. Everything else above is free. $5.00 a year with a 1-month free trial. Payment is charged to your Apple Account when you confirm. The subscription renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it in your App Store account. If Pro lapses, everything you made stays viewable and exportable.
-Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+FREE, EVERY FEATURE
+No subscription, no in-app purchases, nothing locked: guided tests, side-by-side comparison, hardware profiles, relays, the Live Activity (iPhone) and every Field Report style are included.
 Privacy Policy: https://meshurement.com/privacy
 
 OPEN SOURCE
-Free software under the GPL-3.0. Source code: https://github.com/motab619/meshurement-source
+Free software, GPL-3.0. Source code: https://github.com/motab619/meshurement-source
 
 Meshurement™ is a trademark of Andy Brunker.
 
 Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. This app is not affiliated with or endorsed by Meshtastic LLC. MeshCore™ is a trademark of MeshCore Technologies Limited; this app is not affiliated with or endorsed by it.
 
-## What's New in 1.1.1 (max 4000; draft 2026-12-05, not yet set)
+## What's New in 1.2.0 (max 4000; draft 2026-12-11, not yet set)
+Meshurement is free now.
+
+- Every feature that was in Meshurement Pro is included for everyone: guided tests, comparing sessions, hardware profiles, the Live Activity, changing the base from a distance, relays, base log import and all Field Report styles.
+- If you have a subscription or a free trial, you don't need it any more. The app shows you where to cancel it.
+- The AI helpers are gone. Typed test requests are read on your phone, and the app no longer sends anything to an AI service.
+- To learn more, give suggestions or contribute, visit meshurement.com.
+
+## What's New in 1.1.1 (max 4000; set with version 1.1.1 on 2026-12-06)
 - Line of sight: a new key on the Link test map. Tap it, then a spot, to see the hills between that spot and your base.
 - Survey with a MeshCore node: packets passed on by a repeater you also heard directly are now credited to that repeater, instead of an unnamed relay.
 - A Survey recorded with two nodes is counted as one drive in the map's summary.

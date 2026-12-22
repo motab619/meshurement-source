@@ -8,9 +8,8 @@ import 'package:flutter/material.dart';
 import '../../panel/panel.dart';
 
 /// A hard key like the kit's [RecKey], but its label keeps the case it is
-/// given. For keys whose exact wording matters outside the app: the
-/// paywall's purchase key ("Try free for 1 month", App Review) and the
-/// welcome flow's Next / Done. The kit's keys always upper-case.
+/// given, for the welcome flow's Next / Done. The kit's keys always
+/// upper-case.
 ///
 /// [primary] = the orange face (the one action of the screen); otherwise
 /// a plain key face.

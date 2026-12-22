@@ -27,7 +27,7 @@ The demo walk in the screenshots is sample data recorded at the Empire Polo Club
 - Coverage maps group sessions around one base, with Signal and Pings layers.
 - CSV export per session (position, SNR, RSSI, hops, ping status, round-trip time, preset) for Google Earth, GIS tools or a spreadsheet.
 
-Your sessions, routes and node settings stay on your phone. No account, no ads, no analytics, no tracking. The only things that can leave the phone, each with a switch in Settings > Privacy: map tiles (our CloudFront tile server in Southern California, OpenStreetMap elsewhere; the server sees the area you view), terrain elevation lookups at Open Topo Data (off until you turn it on; sends the coordinates of your measurement points), and AI analysis (Pro, off until you turn it on; a numbers-only summary of a comparison goes to our AWS Lambda and on to Anthropic, only when you ask). Purchases go through Apple. Nothing else leaves the phone unless you export it.
+Your sessions, routes and node settings stay on your phone. No account, no ads, no analytics, no tracking. The only things that can leave the phone, each with a switch in Settings > Privacy: map tiles (our CloudFront tile server in the United States, OpenStreetMap elsewhere; the server sees the area you view) and terrain elevation lookups at Open Topo Data (off until you turn it on; sends the coordinates of your measurement points). Nothing else leaves the phone unless you export it.
 
 ## What you need
 
@@ -86,7 +86,7 @@ TestFlight: `cd ios && fastlane beta`. This needs an App Store Connect API key (
 
 ## Get it
 
-App Store build: coming soon. The core app is free (mapping, pings, charts, coverage layers, export). An optional Pro subscription ($6.99/year, 1-month free trial) adds extra features. The source is free here; you can build it yourself as above.
+On the App Store as Meshurement (iPhone and iPad, United States). Free, with every feature included and no in-app purchases. You can also build it yourself as above.
 
 Source: https://github.com/motab619/meshurement-source
 

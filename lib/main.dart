@@ -22,6 +22,7 @@ import 'providers.dart';
 import 'services/diag_log.dart';
 import 'services/gps_service.dart';
 import 'services/live_activity_service.dart';
+import 'services/retired_prefs.dart';
 import 'services/secret_store.dart';
 import 'services/test_channel_key.dart';
 import 'utils/constants.dart';
@@ -47,6 +48,8 @@ void main() async {
   // "Faster than recommended" is gone (Meshtastic LLC, 2026-11-25): drop
   // the old switch so nothing can bring it back.
   unawaited(prefs.remove(AppConstants.prefFasterThanRecommended));
+  // Saved AI answers, the old Pro cache and their ids (gone since 1.2.0).
+  unawaited(removeRetiredPrefs(prefs));
   // Pings default to 30 s (2026-11-29): drop an interval picked before, once
   // (old choices went down to 12 s).
   if (!(prefs.getBool(AppConstants.prefPingInterval30Done) ?? false)) {

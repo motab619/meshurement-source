@@ -51,7 +51,7 @@ class NetworkLiveLayers extends ConsumerWidget {
           options: NetworkLayerOptions(
             report: report,
             density: ref.watch(networkDensityOnProvider) &&
-                (report?.densityAvailable ?? false),
+                (report?.densityUseful ?? false),
             blue: ref.watch(networkDensityBlueProvider),
             filterNode: ref.watch(networkFilterProvider(mapId)),
           )),
@@ -69,7 +69,7 @@ class NetworkLiveLayers extends ConsumerWidget {
 
 /// A tap on the Live map during a Survey: the popover of the square under
 /// [at], each mesh heard there under its own heading (its node rows filter
-/// the map, Pro). With [zoom] (the camera's) a tap beside a square within
+/// the map). With [zoom] (the camera's) a tap beside a square within
 /// a fingertip opens it.
 void showNetworkLiveCellAt(
     BuildContext context, WidgetRef ref, int mapId, LatLng at,

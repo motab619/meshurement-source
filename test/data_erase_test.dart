@@ -118,12 +118,12 @@ void main() {
     expect(await service.clearNodes(), (radioForgot: null, baseKept: false, removed: 3, kept: 0));
   });
 
-  test('eraseEverything keeps only the channel key and Pro', () async {
+  test('eraseEverything keeps only the channel key', () async {
     await service.eraseEverything();
     expect(await nodeNums(), isEmpty);
     expect(await db.getAllCoverageMaps(), isEmpty);
     expect(await db.select(db.rigProfiles).get(), isEmpty);
-    expect(prefs.getKeys(), {'test_channel_psk', 'pro_entitlement_v1'});
+    expect(prefs.getKeys(), {'test_channel_psk'});
     expect(await Directory('${docs.path}/radio_backups').exists(), isFalse);
     expect(await Directory('${support.path}/elevation_cache').exists(), isFalse);
   });
@@ -139,7 +139,7 @@ void main() {
     final after = TestChannelKey(store, prefs);
     await after.load();
     expect(after.current, key);
-    expect(prefs.getKeys(), {'pro_entitlement_v1'});
+    expect(prefs.getKeys(), isEmpty);
   });
 
   test('eraseEverything also removes base locations, exports and the log, '

@@ -21,7 +21,6 @@ import '../../panel_screens/live/live_chrome.dart';
 import '../../widgets/base_map_layers.dart' show prefMapLayersOpened;
 import '../../widgets/network/network_map_layers.dart';
 import '../../widgets/network/network_providers.dart';
-import '../../widgets/network/network_summary_card.dart' show setNetworkDensity;
 import '../../widgets/signal_legend.dart';
 
 // The Live map's one layers key (live view 1.1): map style and
@@ -120,7 +119,7 @@ class _LayersSheet extends ConsumerWidget {
         : ref.watch(networkReportProvider(mapId)).valueOrNull;
     final density =
         ref.watch(networkDensityOnProvider) &&
-            (report?.densityAvailable ?? false);
+            (report?.densityUseful ?? false);
     final data = mapId == null
         ? null
         : ref.watch(networkMapDataProvider(mapId)).valueOrNull;
@@ -167,9 +166,8 @@ class _LayersSheet extends ConsumerWidget {
                 const SizedBox(height: 8),
                 NetworkDensityToggle(
                   density: density,
-                  locked: !(report?.proAvailable ?? false),
                   onChanged: (on) =>
-                      setNetworkDensity(context, ref, report, on),
+                      ref.read(networkDensityOnProvider.notifier).state = on,
                 ),
                 const SizedBox(height: 18),
               ],

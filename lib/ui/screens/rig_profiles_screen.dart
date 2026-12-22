@@ -9,12 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database/app_database.dart';
 import '../../providers.dart';
-import '../../services/pro_entitlement.dart';
 import '../../services/radio_roles.dart';
 import '../../services/rig_math.dart';
 import '../../services/rig_presets.dart';
 import '../theme/app_theme.dart';
-import 'pro_paywall_screen.dart';
 import '../layout/window_class.dart';
 import '../panel/panel.dart';
 import '../panel_screens/settings/panel_rows.dart';
@@ -28,18 +26,10 @@ class RigProfilesScreen extends ConsumerWidget {
     final rigs = ref.watch(rigProfilesProvider).valueOrNull ?? const [];
     return Scaffold(
       appBar: AppBar(title: const Text('Hardware profiles')),
-      // Pro gate: only creating a rig beyond the free ones is gated (see
-      // ProFeature.rigProfiles).
-      floatingActionButton: ProGate(
-        feature: ProFeature.rigProfiles,
-        freeAllowed: rigs.length < freeHardwareProfiles,
-        onUnlocked: () => showRigEditor(context, ref),
-        builder: (context, unlocked, activate) => FloatingActionButton.extended(
-          onPressed: activate,
-          icon: Icon(unlocked ? Icons.add : Icons.lock_outline),
-          label: Text(
-              unlocked ? 'New hardware profile' : 'New hardware profile (Pro)'),
-        ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => showRigEditor(context, ref),
+        icon: const Icon(Icons.add),
+        label: const Text('New hardware profile'),
       ),
       body: WideColumn(
         child: rigs.isEmpty
@@ -104,19 +94,6 @@ class RigProfilesScreen extends ConsumerWidget {
                           ),
                           onTap: () => showRigEditor(context, ref, rig: rig),
                         ),
-                      ),
-                    ),
-                  if (!(ref.watch(isProProvider).valueOrNull ??
-                      ref.read(proEntitlementProvider).isPro))
-                    const Padding(
-                      key: ValueKey('rig-free-note'),
-                      padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: PanelNote(
-                        title: 'Free',
-                        text: 'Up to $freeHardwareProfiles hardware profiles '
-                            'at a time. Archiving one (swipe left) makes room, '
-                            "but an archived profile can't be brought back "
-                            'yet. Pro allows more.',
                       ),
                     ),
                 ],

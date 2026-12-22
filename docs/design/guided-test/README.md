@@ -1,5 +1,8 @@
 # Guided test: "walk me through it" (design, 2026-10-31)
 
+> Since 1.2.0 (2026-12-11) every feature is free and there is no AI in the
+> app: the Pro, paywall, Play Billing and AI parts below are history.
+
 Andy's ask: a "dummies" mode. The user says what they want to find out
 ("I want to test two antennas", "which range setting is best here") and
 the app turns that into a plan and walks them through it, one simple

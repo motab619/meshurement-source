@@ -12,7 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesh_analyzer/demo/demo_mode.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/ui/screens/about_screen.dart';
-import 'package:mesh_analyzer/utils/constants.dart';
 
 void main() {
   testWidgets('About screen shows version, trademark notice and source link',
@@ -41,9 +40,12 @@ void main() {
     expect(find.text(trademarkNotice), findsOneWidget);
     expect(find.text('Meshurement™ is a trademark of Andy Brunker.'),
         findsOneWidget);
-    if (AppConstants.aiAnalysisUrl != null) {
-      expect(find.text(aiDisclaimer), findsOneWidget);
-    }
+    expect(find.textContaining('Anthropic'), findsNothing);
+    expect(find.textContaining('tip'), findsNothing);
+    expect(find.text(websiteInvite), findsOneWidget);
+    expect(websiteInvite,
+        'To learn more, give suggestions, or contribute in any way visit '
+        'www.meshurement.com');
     expect(find.text('Privacy policy'), findsOneWidget);
     expect(find.text('Support'), findsOneWidget);
     expect(find.textContaining('api.opentopodata.org'), findsOneWidget);

@@ -18,12 +18,10 @@ import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/guided/plan_models.dart';
 import 'package:mesh_analyzer/services/privacy_settings.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 import 'package:mesh_analyzer/utils/constants.dart' show RangeState;
 
 import '../fakes/fake_mesh_radio.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 
 /// A [PlanRunnerApi] driven by the test: every call is logged, the
 /// progress stream is fed by [emit], and the plan/steps/result are
@@ -156,7 +154,6 @@ class FakePlanIntentParser implements PlanIntentParser {
           intent: PlanIntent(
               template: PlanTemplate.antennas, variants: ['Whip', 'Fiber']),
           confidence: 0.9,
-          fromAi: true,
         );
   }
 }
@@ -350,7 +347,6 @@ const sampleResult = PlanAnalysisResult(
   nextStep: 'Both reached the gate at 610 m. Walk on past the gate next time.',
   dataNotes: ['Walk 2 started 9 minutes later than walk 1. Route match 91 %.'],
   thirdLabel: 'PINGS',
-  digest: {'variants': 2},
 );
 
 const demoLatLng = LatLng(33.6798, -116.2372);
@@ -390,18 +386,12 @@ class GuidedEnv {
   /// A [MaterialApp] with the app theme and every provider the screens
   /// read overridden.
   Widget app(Widget home,
-      {bool pro = true,
-      RadioConnectionState link = RadioConnectionState.ready,
+      {RadioConnectionState link = RadioConnectionState.ready,
       bool miles = false,
       RangeState? range,
       ThemeData? theme,
       double textScale = 1,
       List<Override> overrides = const []}) {
-    final service = ProEntitlement(
-        prefs: prefs,
-        store: FakeStore(),
-        clock: () => DateTime(2026, 10, 31),
-        proOverride: pro);
     return ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
@@ -410,8 +400,6 @@ class GuidedEnv {
         planIntentParserProvider.overrideWithValue(parser),
         meshRadioProvider.overrideWithValue(radio),
         meshLinkStateProvider.overrideWith((ref) => Stream.value(link)),
-        proEntitlementProvider.overrideWithValue(service),
-        aiAnalysisAvailableProvider.overrideWithValue(false),
         mapTilesEnabledProvider.overrideWithValue(false),
         useMilesProvider.overrideWithValue(miles),
         // The walk display reads the Live map's providers; nothing live.

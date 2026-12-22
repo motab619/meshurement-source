@@ -10,35 +10,30 @@ import '../demo/demo_mode.dart';
 import '../providers.dart';
 import '../utils/constants.dart';
 
-/// The three things that can leave the phone, each behind one switch
-/// (Settings → Privacy). The map, terrain and AI code all read these.
+/// The two things that can leave the phone, each behind one switch
+/// (Settings → Privacy). The map and terrain code read these.
 ///
 /// Each value is the same pref the feature already used, so there is one
 /// source of truth: map tiles `privacy_map_tiles_enabled` (default on),
-/// terrain elevation `terrain_online_enabled` (default off), AI analysis
-/// `ai_analysis_consent` (default off).
+/// terrain elevation `terrain_online_enabled` (default off).
 class PrivacyState {
   const PrivacyState({
     required this.mapTiles,
     required this.terrain,
-    required this.aiConsent,
   });
 
   final bool mapTiles;
   final bool terrain;
-  final bool aiConsent;
 
   factory PrivacyState.load(SharedPreferences prefs) => PrivacyState(
         mapTiles: AppConstants.mapTilesEnabled(prefs),
         terrain: AppConstants.terrainOnlineEnabled(prefs),
-        aiConsent: prefs.getBool(AppConstants.prefAiConsent) ?? false,
       );
 
-  PrivacyState copyWith({bool? mapTiles, bool? terrain, bool? aiConsent}) =>
+  PrivacyState copyWith({bool? mapTiles, bool? terrain}) =>
       PrivacyState(
         mapTiles: mapTiles ?? this.mapTiles,
         terrain: terrain ?? this.terrain,
-        aiConsent: aiConsent ?? this.aiConsent,
       );
 }
 
@@ -59,22 +54,6 @@ class PrivacyNotifier extends Notifier<PrivacyState> {
     await _prefs.setBool(AppConstants.prefTerrainOnlineEnabled, on);
   }
 
-  /// On = the user agreed to send session summaries; off revokes it, so the
-  /// next analysis asks again.
-  Future<void> setAiConsent(bool on) async {
-    state = state.copyWith(aiConsent: on);
-    await _prefs.setBool(AppConstants.prefAiConsent, on);
-  }
-
-  /// Deletes every saved AI answer (not the consent or the install id).
-  Future<void> clearAiResults() async {
-    for (final k in _prefs.getKeys().toList()) {
-      if (k.startsWith(AppConstants.prefAiAnalysisPrefix) &&
-          k != AppConstants.prefAiConsent) {
-        await _prefs.remove(k);
-      }
-    }
-  }
 }
 
 final privacyProvider =

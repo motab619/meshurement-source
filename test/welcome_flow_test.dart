@@ -42,7 +42,6 @@ FakeLocationBackend _location = FakeLocationBackend(
 Widget _app(SharedPreferences prefs, {ThemeData? theme}) => ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        aiAnalysisAvailableProvider.overrideWithValue(true),
         gpsServiceProvider.overrideWithValue(GpsService(backend: _location)),
         radioScannerProvider.overrideWithValue(FakeRadioScanner(const [])),
         meshRadioProvider.overrideWithValue(FakeMeshRadio(myNodeId: 1)),
@@ -156,7 +155,7 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI helpers'), findsOneWidget);
+    expect(find.text('Ground height lookups'), findsOneWidget);
     await tester.tap(find.text('Map tiles'));
     await tester.pump();
     expect(prefs.getBool(AppConstants.prefMapTilesEnabled), isFalse);
@@ -243,7 +242,7 @@ void main() {
           lessThan(barTop(tester, 'Next')));
     });
 
-    testWidgets('Privacy: AI helpers and the policy link fit; Details opens',
+    testWidgets('Privacy: the switches and the policy link fit; Details opens',
         (tester) async {
       final prefs = await _prefs();
       await openPhone(tester, prefs);
@@ -252,18 +251,18 @@ void main() {
       expect(find.text('02/04'), findsOneWidget);
 
       final next = barTop(tester, 'Next');
-      expect(tester.getBottomLeft(find.text('AI helpers')).dy,
+      expect(tester.getBottomLeft(find.text('Ground height lookups')).dy,
           lessThanOrEqualTo(next));
       expect(tester.getBottomLeft(find.text('Privacy policy')).dy,
           lessThanOrEqualTo(next));
 
       // The long wording is behind Details.
-      expect(find.textContaining('on to Anthropic'), findsNothing);
+      expect(find.textContaining('not our map server'), findsNothing);
       await tester.tap(find.descendant(
-          of: find.byKey(const ValueKey('welcome-details-ai')),
+          of: find.byKey(const ValueKey('welcome-details-terrain')),
           matching: find.text('Details')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('on to Anthropic'), findsOneWidget);
+      expect(find.textContaining('not our map server'), findsOneWidget);
     });
   });
 

@@ -199,7 +199,7 @@ void main() {
                 TrackFix(sessionId: 2, time: f.time, lat: f.lat, lon: f.lon)
             ]),
       ];
-      final report = buildNetworkMapReport(drives, proSessions: {1, 2});
+      final report = buildNetworkMapReport(drives);
       expect(report.analysis.stopsBySession[1], hasLength(1));
       expect(report.analysis.stopsBySession[2], hasLength(1));
       expect(report.stops, hasLength(1));
@@ -216,7 +216,7 @@ void main() {
           [for (final d in drives) ...d.receptions]);
       final density = networkDensity(drives, paintable: p);
       expect(density.maxCount, 2);
-      final report = buildNetworkMapReport(drives, proSessions: {1, 2});
+      final report = buildNetworkMapReport(drives);
       expect(report.filterFor(0xC1).densityCells, isNotEmpty);
       expect(report.mapNodeCounts, (direct: 2, viaRelay: 0));
       expect(report.nodeMeshes, {
@@ -235,7 +235,7 @@ void main() {
           rx(14, 0xC2, east: 140, hops: 1, relay: 0xA1, session: 2),
         ],
       );
-      final report = buildNetworkMapReport(drives, proSessions: {1, 2})
+      final report = buildNetworkMapReport(drives)
           .withTraces(const []);
       expect({for (final l in report.links) (l.node, l.mesh)},
           {(0xA1, mt), (0xC1, mc)});

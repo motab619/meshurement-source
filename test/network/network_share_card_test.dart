@@ -60,7 +60,7 @@ NetworkMapReport _report({int seconds = 300, int session = 1}) =>
         ],
         miles: true,
         names: {0x11110029: 'HILL'},
-        proSessions: const {});
+       );
 
 /// A winding drive with a Bluetooth gap and several nodes, for the PNGs.
 NetworkMapReport _windingReport() {
@@ -97,7 +97,7 @@ NetworkMapReport _windingReport() {
       ],
       miles: true,
       names: const {},
-      proSessions: const {});
+     );
 }
 
 Future<void> _font(String family, List<String> files) async {
@@ -162,7 +162,7 @@ void main() {
     expect(data(r).strongestLine(showName: false), '14.5 dB SNR, direct');
     expect(data(r).strongestLine(showName: true), 'HILL · 14.5 dB SNR, direct');
     final unnamed = buildNetworkMapReport(r.drives,
-        miles: true, names: {0x11110029: '!11110029'}, proSessions: const {});
+        miles: true, names: {0x11110029: '!11110029'});
     expect(data(unnamed).strongestLine(showName: true), '14.5 dB SNR, direct');
   });
 
@@ -231,7 +231,7 @@ void main() {
 
   testWidgets('sheet: names off and ends hidden every time; free',
       (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: false);
+    await pumpDetail(tester, recordedWithPro: false);
     // Tall, so the preview and the switches under it are built together.
     tester.view.physicalSize = const Size(402, 1700) * 3;
     await tester.pumpAndSettle();
@@ -279,7 +279,7 @@ void main() {
     // Field test 2026-11-27: on a map with a Meshtastic and a MeshCore
     // drive "Share drive report…" did nothing (the main mesh's report was
     // read while nothing kept it loaded).
-    final db = await pumpDetail(tester, pro: false, recordedWithPro: false);
+    final db = await pumpDetail(tester, recordedWithPro: false);
     await tester.runAsync(() async {
       final map = (await db.select(db.coverageMaps).get()).single;
       await db.createSession(

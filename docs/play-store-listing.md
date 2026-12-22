@@ -1,9 +1,8 @@
 # Meshurement - Google Play listing (Android)
 
 Adapted from `docs/app-store-description.md` (2026-11-11). Differences: no
-Live Activity (the recording notification instead), no purchases (Android
-ships with every Pro feature free until Pro goes on sale on Play, planned
-for January 2027), Google Play instead of Apple. Keep the two in step.
+Live Activity (the recording notification instead), no tips
+(no Play Billing in the app), Google Play instead of Apple. Keep the two in step.
 
 ## App name (max 30)
 Meshurement
@@ -43,15 +42,15 @@ COMPARE, PLAN AND SHARE
 - Export any session as CSV for Google Earth, GIS tools or a spreadsheet
 
 YOUR DATA STAYS YOURS
-No account, no ads, no analytics, no tracking. Your sessions, routes and radios stay on your phone. Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off). The optional terrain view sends measurement-point coordinates to Open Topo Data. The optional AI analysis sends a numbers-only summary, never positions, to our server and on to Anthropic, only when you ask. Nothing else leaves the phone unless you export it.
+No account, no ads, no analytics, no tracking. Your sessions, routes and radios stay on your phone. Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off). The optional terrain view sends measurement-point coordinates to Open Topo Data. Nothing else leaves the phone unless you export it.
 
 GOOD TO KNOW
 - A radio accepts only one Bluetooth app connection at a time. Close other radio apps before connecting.
 - Map tiles need a data connection. Map data © OpenStreetMap contributors.
 - Needs Bluetooth (Nearby devices), location and notification permission.
 
-EARLY ACCESS
-Every feature is free on Android during early access, including guided tests with 3 or 4 setups, hardware profiles, rig comparison and AI analysis.
+FREE
+Every feature is free: guided tests, hardware profiles and comparisons included.
 
 OPEN SOURCE
 Meshurement is free software under the GPL-3.0.

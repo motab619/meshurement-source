@@ -358,16 +358,13 @@ class _MapRow extends ConsumerWidget {
 /// the checklist still has a node to connect or Node Setup to run (a
 /// guided test needs both nodes set up, and the brightest key on a 1/4
 /// checklist pulled new users in too early); a full hard key once that is
-/// done or the checklist is hidden. PRO tag for a free user.
+/// done or the checklist is hidden.
 class PlanATestKey extends ConsumerWidget {
   const PlanATestKey({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void open() => GuidedTestFlow.open(context);
-    // Guided tests are Pro: say so on the front door, not only at Next.
-    final pro = ref.watch(isProProvider).valueOrNull ??
-        ref.read(proEntitlementProvider).isPro;
     final primary = radioSetupDone(ref);
     final Widget key = primary
         ? PanelKey(
@@ -375,18 +372,9 @@ class PlanATestKey extends ConsumerWidget {
             title: 'Plan a test',
             description:
                 'Step by step: antennas, range settings or power, same route.',
-            trailing: pro
-                ? null
-                : const PanelTag('Pro', key: ValueKey('plan-a-test-pro')),
             onPressed: open,
           )
-        : pro
-            ? PanelKeySecondary(title: 'Plan a test', onPressed: open)
-            : KeyedSubtree(
-                key: const ValueKey('plan-a-test-pro'),
-                child: PanelKeySecondary(
-                    title: 'Plan a test', tag: 'Pro', onPressed: open),
-              );
+        : PanelKeySecondary(title: 'Plan a test', onPressed: open);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: key,

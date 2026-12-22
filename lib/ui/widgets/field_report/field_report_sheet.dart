@@ -24,11 +24,8 @@ import '../../../services/field_report/field_report_loader.dart';
 import '../../../services/field_report/private_route.dart';
 import '../../../services/guided/plan_models.dart';
 import '../../../services/privacy_settings.dart';
-import '../../../services/pro_entitlement.dart';
 import '../../../services/units.dart';
-import '../../../utils/app_info.dart';
 import '../../../utils/user_errors.dart';
-import '../../screens/pro_paywall_screen.dart';
 import 'comparison_report_card.dart';
 import 'field_report_card.dart';
 import 'report_basemap.dart';
@@ -135,8 +132,7 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
   ReportTileLoader? _tiles;
 
   /// The card's look, for single and comparison cards; remembered
-  /// ([reportThemePref]). A Pro style is shown even without Pro: previewing
-  /// is free, only Share is gated.
+  /// ([reportThemePref]).
   ReportTheme _theme = ReportTheme.night;
 
   /// The title the style thumbnails show: follows the title field after a
@@ -261,14 +257,13 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
   /// feed size and scaled down (plain background, never map tiles). Cached
   /// until the title, Hide base area, units or the pick change, so the
   /// format, background and share button never redraw them.
-  Widget _themeRow(FieldReportContent c, bool miles, bool isPro) {
+  Widget _themeRow(FieldReportContent c, bool miles) {
     final title = _cardTitle(c, _thumbTitle ?? _title.text);
     final key = (title, _hide, miles, _theme, _showPath);
-    if (_thumbs != null && _thumbsKey == key && _thumbsPro == isPro) {
+    if (_thumbs != null && _thumbsKey == key) {
       return _thumbs!;
     }
     _thumbsKey = key;
-    _thumbsPro = isPro;
     const format = ReportFormat.feed;
     const w = 76.0;
     final h = w * format.size.height / format.size.width;
@@ -285,7 +280,6 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
             key: ValueKey('field-report-theme-${t.name}'),
             theme: t,
             selected: t == _theme,
-            showProTag: t.isPro && !isPro,
             width: w,
             height: h,
             onTap: () => _setTheme(t),
@@ -300,8 +294,6 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
       ),
     );
   }
-
-  bool? _thumbsPro;
 
   Rect _shareOrigin() {
     final box = _shareKey.currentContext?.findRenderObject() as RenderBox?;
@@ -369,16 +361,6 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
       ComparisonReport(:final data) => data.sides.first.data.geoOrigin != null,
     };
     final mapShown = _effectiveBackground.isMap && hasPlace;
-    final isPro = ref.watch(isProProvider).value ??
-        ref.read(proEntitlementProvider).isPro;
-    final proStyles = [
-      for (final t in ReportTheme.values)
-        if (t.isPro) t.label
-    ];
-    // Only a Pro style is gated. A comparison of any size shares free:
-    // making a 3 or 4 setup test needs Pro, sharing one already made does
-    // not (lapsed Pro keeps viewing and exporting; Andy 2026-11-20).
-    final gate = _theme.isPro ? ProFeature.reportStyles : null;
     return Column(
       children: [
         Padding(
@@ -441,16 +423,7 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
               const SizedBox(height: 12),
               Text('Style', style: theme.textTheme.titleSmall),
               const SizedBox(height: 6),
-              _themeRow(c, miles, isPro),
-              if (_theme.isPro && !isPro) ...[
-                const SizedBox(height: 4),
-                Text(
-                  '${_joinNames(proStyles)} are part of ${AppInfo.proName}. '
-                  'You can preview them here.',
-                  key: const ValueKey('field-report-theme-pro-note'),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
+              _themeRow(c, miles),
               const SizedBox(height: 12),
               Text('Format', style: theme.textTheme.titleSmall),
               const SizedBox(height: 6),
@@ -567,14 +540,7 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
               width: double.infinity,
-              child: gate != null
-                  ? ProGate(
-                      feature: gate,
-                      onUnlocked: _share,
-                      builder: (context, unlocked, activate) => _shareButton(
-                          unlocked ? null : 'Share (Pro)', activate),
-                    )
-                  : _shareButton(null, _share),
+              child: _shareButton(),
             ),
           ),
         ),
@@ -582,28 +548,21 @@ class _FieldReportSheetState extends ConsumerState<FieldReportSheet> {
     );
   }
 
-  Widget _shareButton(String? label, VoidCallback onPressed) =>
-      FilledButton.icon(
+  Widget _shareButton() => FilledButton.icon(
         key: _shareKey,
-        onPressed: _sharing ? null : onPressed,
-        icon: Icon(label == null ? Icons.ios_share : Icons.lock_outline),
-        label: Text(label ?? 'Share'),
+        onPressed: _sharing ? null : _share,
+        icon: const Icon(Icons.ios_share),
+        label: const Text('Share'),
       );
 }
 
-/// "Pop, Bridge and Mission".
-String _joinNames(List<String> names) => names.length < 2
-    ? names.join()
-    : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
-
 /// A style thumbnail: the live card scaled down, its label under it, a
-/// ring when picked and a PRO tag on Pro styles for users without Pro.
+/// ring when picked.
 class _ThemeTile extends StatelessWidget {
   const _ThemeTile({
     super.key,
     required this.theme,
     required this.selected,
-    required this.showProTag,
     required this.width,
     required this.height,
     required this.onTap,
@@ -612,7 +571,6 @@ class _ThemeTile extends StatelessWidget {
 
   final ReportTheme theme;
   final bool selected;
-  final bool showProTag;
   final double width;
   final double height;
   final VoidCallback onTap;
@@ -626,7 +584,7 @@ class _ThemeTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${theme.label} style${showProTag ? ', Pro' : ''}',
+      label: '${theme.label} style',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -659,8 +617,6 @@ class _ThemeTile extends StatelessWidget {
                   ),
                 ),
               ),
-              if (showProTag)
-                const Positioned(top: 4, right: 4, child: _ProTag()),
             ]),
             const SizedBox(height: 4),
             Text(
@@ -675,27 +631,6 @@ class _ThemeTile extends StatelessWidget {
           ]),
         ),
       ),
-    );
-  }
-}
-
-/// The small "PRO" tag, the same look as Settings' (settings_screen.dart).
-class _ProTag extends StatelessWidget {
-  const _ProTag();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border.all(color: scheme.primary),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text('PRO',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: scheme.primary, fontWeight: FontWeight.bold, fontSize: 9)),
     );
   }
 }

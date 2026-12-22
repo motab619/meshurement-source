@@ -1,5 +1,8 @@
 # Network Mode: implementation plan
 
+> Since 1.2.0 (2026-12-11) every feature is free and there is no AI in the
+> app: the Pro, paywall, Play Billing and AI parts below are history.
+
 Status: **built 2026-11-20** (phases 1–4 on `field-build-nov13`, untested on hardware; Phase 5 became the `.meshlog` of docs/design/test-mesh/requirements.md; the D6 share card was built the same day: `network_card.dart`, `network_share_card.dart`, `network_share_sheet.dart`). Plan of 2026-10-22, from the Network Mode handoff (same date). All decisions (D1–D6, §4) made 2026-10-22; ready to build in phase order after the beacon-kinds PR.
 
 ## 0. Summary

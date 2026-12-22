@@ -39,8 +39,8 @@ void main() {
     await g.close();
   });
 
-  Widget app({bool pro = true}) =>
-      g.app(const RemoteBaseChangeScreen(), pro: pro, overrides: [
+  Widget app() =>
+      g.app(const RemoteBaseChangeScreen(), overrides: [
         planEnvironmentProvider.overrideWithValue(env),
         remoteBaseChangeProvider.overrideWith((ref) => change),
         activePlanProvider.overrideWith((ref) => Stream.value(null)),
@@ -110,19 +110,6 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await settle(tester);
     expect(env.activeSession, isNotNull);
-    expect(env.remoteChanges, isEmpty);
-    await unmount(tester);
-  });
-
-  testWidgets('without Pro the paywall opens and nothing is sent',
-      (tester) async {
-    await tester.pumpWidget(app(pro: false));
-    await settle(tester);
-    await pickLongFast(tester);
-    await tester.tap(find.byKey(const ValueKey('rbc-apply')));
-    await settle(tester);
-    expect(
-        find.textContaining('Change the base from a distance'), findsWidgets);
     expect(env.remoteChanges, isEmpty);
     await unmount(tester);
   });

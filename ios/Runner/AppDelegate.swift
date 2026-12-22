@@ -28,9 +28,6 @@ import UserNotifications
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LiveActivityBridge") {
       LiveActivityBridge.register(with: registrar)
     }
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AppAttestBridge") {
-      AppAttestBridge.register(with: registrar)
-    }
     // Launch arguments (e.g. -MeshDemo from the screenshot UI tests).
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AppInfo") {
       let channel = FlutterMethodChannel(

@@ -14,8 +14,7 @@ const reportThemePref = 'field_report_theme';
 /// The look of a Field Report, single session or comparison
 /// (docs/design/field-report/themes.md). Every theme shows the same
 /// numbers under the same privacy rules; only the layout and palette
-/// change. Night and Basic are free; the others are Pro
-/// (`ProFeature.reportStyles`).
+/// change.
 enum ReportTheme {
   night('Night'),
   basic('Basic'),
@@ -25,9 +24,6 @@ enum ReportTheme {
 
   const ReportTheme(this.label);
   final String label;
-
-  /// Sharing a card in this style needs Pro (previewing it never does).
-  bool get isPro => this == pop || this == bridge || this == mission;
 
   static ReportTheme fromName(String? name) =>
       values.firstWhere((t) => t.name == name, orElse: () => ReportTheme.night);

@@ -42,12 +42,11 @@ Future<void> _font(String family, List<String> files) async {
 /// One screen in one state.
 class _Case {
   const _Case(this.name, this.build,
-      {this.progress, this.range, this.pro = true, this.miles = false});
+      {this.progress, this.range, this.miles = false});
   final String name;
   final Widget Function() build;
   final PlanProgress? progress;
   final RangeState? range;
-  final bool pro;
   final bool miles;
 }
 
@@ -65,7 +64,7 @@ const _walk = WalkState(
 );
 
 final _cases = <_Case>[
-  _Case('ask', () => const AskScreen(), pro: false),
+  _Case('ask', () => const AskScreen()),
   _Case('plan', () => PlanScreen(plan: samplePlan())),
   _Case('run-preflight', () => const RunScreen(planId: 1),
       progress: progressAt(0, preflight: const [
@@ -168,7 +167,6 @@ void main() {
         Widget app() => RepaintBoundary(
               key: const ValueKey('shot'),
               child: env.app(c.build(),
-                  pro: c.pro,
                   range: c.range,
                   miles: c.miles,
                   theme: theme,

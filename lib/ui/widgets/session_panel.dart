@@ -12,12 +12,10 @@ import '../../data/radio/mesh_radio.dart';
 import '../../providers.dart';
 import '../../services/base_node.dart';
 import '../../services/gps_service.dart';
-import '../../services/pro_entitlement.dart';
 import '../../services/radio_roles.dart';
 import '../../services/rig_math.dart';
 import '../../services/session_manager.dart';
 import '../screens/guided/guided_test_flow.dart';
-import '../screens/pro_paywall_screen.dart';
 import '../../utils/constants.dart';
 import '../../utils/user_errors.dart';
 import 'airtime_explainer.dart';
@@ -334,8 +332,6 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
   Widget _modePanel() {
     final linkReady = ref.watch(meshLinkStateProvider).valueOrNull ==
         RadioConnectionState.ready;
-    final isPro = ref.watch(isProProvider).valueOrNull ??
-        ref.read(proEntitlementProvider).isPro;
     final survey = _networkMode;
     return PanelSurface(
       key: const ValueKey('start-mode-panel'),
@@ -374,14 +370,13 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
           )),
           const SizedBox(height: 12),
           // The guided test, a full key like the two modes and under the
-          // same name as on the Coverage tab. Pro: tagged for a free user.
+          // same name as on the Coverage tab.
           gutter(PanelKey(
             key: const ValueKey('guided-test-row'),
             legend: 'F3',
             title: 'Plan a test',
             description: 'Compare antennas, range settings or nodes. '
                 'The app walks you through each step.',
-            trailing: isPro ? null : const PanelTag('Pro'),
             onPressed: () => GuidedTestFlow.open(context, mapId: _mapId),
           )),
         ],
@@ -994,20 +989,10 @@ class _SessionPanelState extends ConsumerState<SessionPanel> {
           (v) => setState(() => _baseRigId = v)),
       Align(
         alignment: Alignment.centerLeft,
-        // Pro gate: creating a rig is Pro; picking existing rigs stays free.
-        child: ProGate(
-          feature: ProFeature.rigProfiles,
-          freeAllowed:
-              (ref.watch(rigProfilesProvider).valueOrNull?.length ?? 0) <
-                  freeHardwareProfiles,
-          onUnlocked: _newRig,
-          builder: (context, unlocked, activate) => PanelButton(
-            key: const ValueKey('start-new-rig'),
-            onPressed: activate,
-            label: unlocked
-                ? 'New hardware profile'
-                : 'New hardware profile (Pro)',
-          ),
+        child: PanelButton(
+          key: const ValueKey('start-new-rig'),
+          onPressed: _newRig,
+          label: 'New hardware profile',
         ),
       ),
     ];

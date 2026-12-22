@@ -12,13 +12,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mesh_analyzer/data/database/app_database.dart';
 import 'package:mesh_analyzer/providers.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/rig_comparison.dart';
 import 'package:mesh_analyzer/services/rig_math.dart';
 import 'package:mesh_analyzer/ui/screens/rig_comparison_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/comparison_actions.dart';
 
-import 'pro_entitlement_test.dart' show FakeStore;
 
 class _Env {
   final AppDatabase db;
@@ -28,17 +26,11 @@ class _Env {
 
   _Env(this.db, this.map, this.sessionIds, this.prefs);
 
-  Widget app(Widget home, {bool pro = false}) {
-    final service = ProEntitlement(
-        prefs: prefs,
-        store: FakeStore(),
-        clock: () => DateTime(2026, 10, 14),
-        proOverride: pro);
+  Widget app(Widget home) {
     return ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
         sharedPreferencesProvider.overrideWithValue(prefs),
-        proEntitlementProvider.overrideWithValue(service),
       ],
       child: MaterialApp(home: home),
     );
@@ -89,23 +81,12 @@ Future<void> _dispose(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('non-Pro tapping Compare sees the paywall', (tester) async {
+  testWidgets('Pro tapping Compare opens the session picker', (tester) async {
     final env = await _env(tester);
     await tester.pumpWidget(env.app(env.actions()));
     await tester.tap(find.byIcon(Icons.compare));
     await tester.pumpAndSettle();
-    expect(find.text('Meshurement Pro'), findsWidgets);
-    expect(find.byType(RigComparisonPickerScreen), findsNothing);
-    await _dispose(tester);
-  });
-
-  testWidgets('Pro tapping Compare opens the session picker', (tester) async {
-    final env = await _env(tester);
-    await tester.pumpWidget(env.app(env.actions(), pro: true));
-    await tester.tap(find.byIcon(Icons.compare));
-    await tester.pumpAndSettle();
     expect(find.byType(RigComparisonPickerScreen), findsOneWidget);
-    expect(find.text('Meshurement Pro'), findsNothing);
     await _dispose(tester);
   });
 
@@ -117,7 +98,7 @@ void main() {
       return (await env.db.getAllCoverageMaps()).firstWhere((m) => m.id == id);
     });
     await tester.pumpWidget(
-        env.app(RigComparisonPickerScreen(map: one!), pro: true));
+        env.app(RigComparisonPickerScreen(map: one!)));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -131,7 +112,7 @@ void main() {
   testWidgets('picker hints until both sides have a session', (tester) async {
     final env = await _env(tester);
     await tester.pumpWidget(
-        env.app(RigComparisonPickerScreen(map: env.map), pro: true));
+        env.app(RigComparisonPickerScreen(map: env.map)));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -167,7 +148,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.textContaining('no overlapping route'), findsOneWidget);
-    expect(find.text('Meshurement Pro'), findsNothing);
     await _dispose(tester);
   });
 }

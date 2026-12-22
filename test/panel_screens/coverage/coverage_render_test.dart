@@ -87,7 +87,6 @@ void main() {
     for (final rc in standardCases) {
       testWidgets('two sides ${rc.suffix()}', (tester) async {
         await pumpCoverage(tester, 'compare', rc,
-            overrides: [aiAnalysisAvailableProvider.overrideWithValue(true)],
             home: (s) => RigComparisonScreen(
                   map: s.byId(s.ids.relayMapId),
                   sessionIdsA: [s.ids.noRelay],

@@ -167,8 +167,9 @@ class Sessions extends Table {
   /// base). `SessionMode`.
   TextColumn get mode => text().withDefault(const Constant('base'))();
 
-  /// Whether Pro was active when the session started (D3: drives recorded
-  /// with Pro keep their Pro views after Pro lapses). False on older rows.
+  /// Unused since 1.2.0, when every feature became free (it kept a drive's
+  /// Pro views after Pro lapsed). Written true for an older app version
+  /// reading this data.
   BoolColumn get recordedWithPro =>
       boolean().withDefault(const Constant(false))();
 
@@ -443,7 +444,7 @@ class TestPlans extends Table {
   /// `PlanAnalysisResult.toJson()` once analysed.
   TextColumn get resultJson => text().nullable()();
 
-  /// Cached AI narrative, so reopening does not re-bill.
+  /// Unused since 1.2.0 (held the AI's reading of the result).
   TextColumn get aiResultJson => text().nullable()();
 }
 

@@ -23,10 +23,8 @@ import 'package:mesh_analyzer/data/database/network_queries.dart';
 import 'package:mesh_analyzer/data/radio/mesh_radio.dart';
 import 'package:mesh_analyzer/data/radio/meshtastic/meshtastic_presets.dart';
 import 'package:mesh_analyzer/providers.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/services/radio_backup_service.dart';
 import 'package:mesh_analyzer/ui/screens/network_map_detail_screen.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/widgets/network/network_providers.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -34,7 +32,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_mesh_radio.dart';
 import '../layout/window_sizes.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 import 'net_fixtures.dart';
 
 Future<void> settle(WidgetTester tester) async {
@@ -97,7 +94,7 @@ Future<CoverageMap> seedDrive(AppDatabase db,
 }
 
 Future<AppDatabase> pumpDetail(WidgetTester tester,
-    {required bool pro,
+    {
     required bool recordedWithPro,
     bool miles = true}) async {
   await setWindow(tester, phone);
@@ -119,8 +116,6 @@ Future<AppDatabase> pumpDetail(WidgetTester tester,
   await tester.runAsync(() async {
     map = await seedDrive(db, recordedWithPro: recordedWithPro);
   });
-  final entitlement =
-      ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro);
   await tester.pumpWidget(ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(db),
@@ -131,8 +126,6 @@ Future<AppDatabase> pumpDetail(WidgetTester tester,
       activeSessionProvider.overrideWith((ref) => Stream.value(null)),
       meshLinkStateProvider
           .overrideWith((ref) => Stream.value(RadioConnectionState.ready)),
-      proEntitlementProvider.overrideWithValue(entitlement),
-      isProProvider.overrideWith((ref) => Stream.value(pro)),
       useMilesProvider.overrideWithValue(miles),
     ],
     child: MaterialApp(home: NetworkMapDetailScreen(map: map)),
@@ -158,7 +151,7 @@ void main() {
 
   testWidgets('summary card: free, per map; nodes per mile, covered route',
       (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: false);
+    await pumpDetail(tester, recordedWithPro: false);
     final card = find.byKey(const ValueKey('network-summary-card'));
     // The links card sits above it, so the summary may start off screen.
     await tester.scrollUntilVisible(card, 120,
@@ -199,36 +192,15 @@ void main() {
   });
 
   testWidgets('summary card in km', (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: false, miles: false);
+    await pumpDetail(tester, recordedWithPro: false, miles: false);
     expect(find.textContaining('PER KM'), findsOneWidget);
-    await tearDownTree(tester);
-  });
-
-  testWidgets('density: a drive recorded free opens the paywall',
-      (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: false);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('network-signal-density')),
-            matching: find.text('PRO')),
-        findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('network-signal-density')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ProPaywallScreen), findsOneWidget);
-    expect(proIncludedFeatures, contains(ProFeature.networkDensity));
-    // The node filter is free since 2026-11-30: not on the paywall.
-    expect(proIncludedFeatures, isNot(contains(ProFeature.networkFilter)));
-    expect(ProFeature.values.indexOf(ProFeature.networkDensity),
-        ProFeature.values.indexOf(ProFeature.baseLogImport) + 1,
-        reason: 'appended, never reordered');
-    expect(ProFeature.values.last, ProFeature.networkFilter);
     await tearDownTree(tester);
   });
 
   testWidgets(
       'density: a drive recorded with Pro keeps it after Pro lapses; '
       'toggle back to signal only', (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: true);
+    await pumpDetail(tester, recordedWithPro: true);
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('network-signal-density')),
@@ -238,7 +210,6 @@ void main() {
     expect(find.byKey(const ValueKey('network-density-cells')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('network-signal-density')));
     await settle(tester);
-    expect(find.byType(ProPaywallScreen), findsNothing);
     expect(find.byKey(const ValueKey('network-density-cells')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('network-legend-toggle')));
     await tester.pump();
@@ -251,7 +222,7 @@ void main() {
 
   testWidgets('filter: tap the strongest node, clear with the chip',
       (tester) async {
-    await pumpDetail(tester, pro: true, recordedWithPro: false);
+    await pumpDetail(tester, recordedWithPro: false);
     expect(find.byKey(const ValueKey('network-filter-chip')), findsNothing);
     final strongest = find.descendant(
         of: find.byKey(const ValueKey('network-summary-card')),
@@ -284,24 +255,8 @@ void main() {
     await tearDownTree(tester);
   });
 
-  testWidgets('filter without Pro on a free drive: free, no paywall',
-      (tester) async {
-    await pumpDetail(tester, pro: false, recordedWithPro: false);
-    final strongest = find
-        .descendant(
-            of: find.byKey(const ValueKey('network-summary-card')),
-            matching: find.byKey(const ValueKey('network-summary-strongest')))
-        .first;
-    await tester.ensureVisible(strongest);
-    await tester.pump();
-    await tester.tap(strongest);
-    await tester.pumpAndSettle();
-    expect(find.byType(ProPaywallScreen), findsNothing);
-    await tearDownTree(tester);
-  });
-
   testWidgets('rename the map', (tester) async {
-    final db = await pumpDetail(tester, pro: false, recordedWithPro: false);
+    final db = await pumpDetail(tester, recordedWithPro: false);
     await tester.tap(find.byKey(const ValueKey('network-map-menu')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('network-map-rename')));
@@ -318,7 +273,7 @@ void main() {
   testWidgets('density is not offered while no square holds 3 nodes',
       (tester) async {
     networkDensityMinNodes = 3;
-    await pumpDetail(tester, pro: true, recordedWithPro: true);
+    await pumpDetail(tester, recordedWithPro: true);
     expect(find.byKey(const ValueKey('network-density-toggle')), findsNothing);
     await tearDownTree(tester);
   });

@@ -11,7 +11,7 @@ RUBY="GEM_HOME=$HOME/.local/share/fastlane/4.0.0 GEM_PATH=$HOME/.local/share/fas
 ```
 
 - `list_builds.rb` — the newest builds with their internal/external state, and the groups. Read-only.
-- `iap_status.rb` — Pro products: state, localizations, trial offers, review screenshots and notes, US price, the app version. Read-only (docs/pro-purchase-testing.md).
+- `iap_status.rb` — Pro products: state, localizations, trial offers, review screenshots and notes, US price, the app version. Read-only (docs/going-free.md).
 - `set_trial.rb` — sets the yearly plan's free trial length in every territory (delete + recreate; dry run unless `APPLY=1`, `DURATION=ONE_MONTH`, `ONLY=USA`). Writes to App Store Connect: ask Andy first.
 - `build_notes.rb <build> "<notes>"` — waits for processing, then sets the build's What to Test text.
 - `submit_external.rb <build>` — submits for Beta App Review and adds the build to the external "Beta Testers" group. Ask Andy before running: he decides per build.

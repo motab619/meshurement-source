@@ -32,7 +32,6 @@ import '../widgets/network/network_links_card.dart';
 import '../widgets/network/network_map_layers.dart';
 import '../widgets/network/network_providers.dart';
 import '../widgets/network/network_share_sheet.dart';
-import '../widgets/network/network_ai_card.dart';
 import '../widgets/network/network_summary_card.dart';
 import 'all_drives_screen.dart';
 import 'coverage_map_list_screen.dart' show deleteMapConfirmed;
@@ -43,7 +42,7 @@ import 'coverage_map_list_screen.dart' show deleteMapConfirmed;
 /// newest drive over the earlier ones; tap a cell for the nodes heard in
 /// it. The route shows covered / not covered / unknown stretches and the
 /// stops; the summary card heads the drives. Signal + density and
-/// tap-to-filter are Pro (D3: drives recorded with Pro keep them).
+/// tap-to-filter are free.
 class NetworkMapDetailScreen extends ConsumerStatefulWidget {
   final CoverageMap map;
   const NetworkMapDetailScreen({super.key, required this.map});
@@ -240,7 +239,7 @@ class _NetworkMapDetailScreenState
     final shareReport =
         ref.watch(networkShareReportProvider(mapId)).valueOrNull;
     final densityOn = ref.watch(networkDensityOnProvider) &&
-        (report?.densityAvailable ?? false);
+        (report?.densityUseful ?? false);
     final blue = ref.watch(networkDensityBlueProvider);
     final filterNode = ref.watch(networkFilterProvider(mapId));
     // Watched so the node sheet finds it loaded (rarely any: see the
@@ -432,10 +431,10 @@ class _NetworkMapDetailScreenState
                 densityMax: report?.density.maxCount ?? 0,
                 hasRoute:
                     report?.combined.coverage.segments.isNotEmpty ?? false,
-                densityLocked: !(report?.proAvailable ?? false),
                 // Offered only where some square holds several nodes.
                 onDensity: (report?.densityUseful ?? false)
-                    ? (on) => setNetworkDensity(context, ref, report, on)
+                    ? (on) =>
+                        ref.read(networkDensityOnProvider.notifier).state = on
                     : null,
               ),
             ),
@@ -743,10 +742,6 @@ class _Results extends ConsumerWidget {
               ),
             ),
           ),
-        if (report != null && sessions.isNotEmpty) ...[
-          SizedBox(height: gap),
-          NetworkAiCard(mapId: map.id, sessions: data.sessions),
-        ],
         if (data.notPainted > 0 && (report?.unnamed.isEmpty ?? true)) ...[
           const SizedBox(height: 12),
           PanelNote(

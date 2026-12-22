@@ -13,7 +13,6 @@ import '../../panel/panel.dart';
 import '../../panel_screens/guided/guided_units.dart';
 import '../../widgets/guided/guided_styles.dart';
 import '../../widgets/guided/lead_bars.dart';
-import '../../widgets/guided/plan_ai_card.dart';
 import '../../widgets/guided/result_table.dart';
 import '../../widgets/guided/tests_section.dart';
 import '../coverage_map_detail_screen.dart';
@@ -24,7 +23,7 @@ import '../../../utils/app_info.dart';
 import '../../layout/window_class.dart';
 
 /// Screen 4: "What you found out". Caption, verdict with a 3 px orange
-/// rule, the table, lead bars, NEXT STEP, DATA NOTE(s), the AI card, and
+/// rule, the table, lead bars, NEXT STEP, DATA NOTE(s), and
 /// Share / Open on map / Done.
 class ResultScreen extends ConsumerStatefulWidget {
   const ResultScreen({super.key, required this.plan, this.result});
@@ -222,12 +221,6 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                                   PanelNote(
                                       title: 'Data note', text: units(note)),
                                 ],
-                                const SizedBox(height: 14),
-                                PlanAiCard(
-                                  planId: widget.plan.id,
-                                  digest: r.digest,
-                                  question: widget.plan.intent.question,
-                                ),
                                 const SizedBox(height: 18),
                                 const Silkscreen('More'),
                                 const SizedBox(height: 10),

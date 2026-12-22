@@ -102,7 +102,6 @@ void main() {
         activeSessionProvider.overrideWith((ref) => Stream.value(session)),
         meshLinkStateProvider
             .overrideWith((ref) => Stream.value(RadioConnectionState.ready)),
-        isProProvider.overrideWith((ref) => Stream.value(false)),
         // The live tick's periodic timer would outlive the test.
         liveTickProvider
             .overrideWith((ref) => Stream.value(DateTime(2026, 11, 27))),

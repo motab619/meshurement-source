@@ -14,7 +14,6 @@ import '../data/radio/mesh_radio.dart';
 import '../data/radio/meshtastic/meshtastic_radio.dart';
 import '../data/radio/switchable_radio.dart';
 import 'packet_processor.dart';
-import 'pro_entitlement.dart';
 import 'radio_profile_service.dart';
 import 'radio_roles.dart';
 import 'test_mesh_put_back.dart';
@@ -30,15 +29,13 @@ import 'signal_history.dart';
 /// session never loses rows under it.
 class DataEraseService {
   /// Kept by [eraseEverything]: the test channel key (so the radios still
-  /// match the app), which radio is the base and which the mobile (how the
-  /// radios are configured), and the cached Pro entitlement (a purchase,
-  /// not data).
+  /// match the app) and which radio is the base and which the mobile (how
+  /// the radios are configured).
   static const keptPrefs = {
     RadioProfileService.prefKey,
     ...RadioRoles.prefKeys,
     // Which nodes still need their settings put back (also configuration).
     TestMeshPutBack.prefKey,
-    ProEntitlement.cacheKey,
   };
 
   /// Per-map base location overrides for terrain profiles.

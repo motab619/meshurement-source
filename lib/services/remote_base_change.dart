@@ -11,8 +11,8 @@ import 'guided/plan_analysis.dart' show presetFromId;
 import 'guided/plan_environment.dart';
 import 'guided/plan_models.dart';
 
-/// "Change the base from here" outside a guided test (Pro,
-/// `ProFeature.remoteBaseChange`): the range setting and/or TX power of
+/// "Change the base from here" outside a guided test
+/// (Meshtastic): the range setting and/or TX power of
 /// the Node Setup base, over the mesh, with the guided test's safe
 /// sequence ([BaseChangeSequence]): base first, then the radio in hand,
 /// listen for the base, roll the radio in hand back when it stays silent.

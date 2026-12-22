@@ -22,16 +22,13 @@ import 'package:mesh_analyzer/data/database/base_log_queries.dart';
 import 'package:mesh_analyzer/providers.dart';
 import 'package:mesh_analyzer/services/base_log/meshlog_file.dart';
 import 'package:mesh_analyzer/services/opened_file.dart';
-import 'package:mesh_analyzer/services/pro_entitlement.dart';
 import 'package:mesh_analyzer/ui/opened_file_handler.dart';
-import 'package:mesh_analyzer/ui/screens/pro_paywall_screen.dart';
 import 'package:mesh_analyzer/ui/theme/app_theme.dart';
 import 'package:mesh_analyzer/utils/app_channel.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../layout/window_sizes.dart';
-import '../pro_entitlement_test.dart' show FakeStore;
 import 'log_seed.dart';
 
 /// The native side of `mesh_analyzer/app`: a queue `openedFile` drains,
@@ -174,17 +171,13 @@ void main() {
   });
 
   group('handling an opened file', () {
-    Future<void> pump(WidgetTester tester, {required bool pro}) async {
+    Future<void> pump(WidgetTester tester) async {
       await setWindow(tester, phone);
       final prefs = await SharedPreferences.getInstance();
-      final e =
-          ProEntitlement(prefs: prefs, store: FakeStore(), proOverride: pro);
       await tester.pumpWidget(ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(walker),
-          proEntitlementProvider.overrideWithValue(e),
-          isProProvider.overrideWith((ref) => Stream.value(pro)),
         ],
         child: MaterialApp(theme: AppTheme.dark(), home: const _Host()),
       ));
@@ -204,7 +197,7 @@ void main() {
 
     testWidgets('cold start: asks, imports, says so', (tester) async {
       native.queue.add(write('MeshTest-Base-2026-11-20.meshlog', meshlog));
-      await pump(tester, pro: true);
+      await pump(tester);
       await settle(tester,
           until: find.byKey(const ValueKey('base-log-open-confirm')));
       expect(
@@ -224,7 +217,7 @@ void main() {
 
     testWidgets('a later file while running; the same log again updates',
         (tester) async {
-      await pump(tester, pro: true);
+      await pump(tester);
       await settle(tester);
       expect(find.byKey(const ValueKey('base-log-open-confirm')), findsNothing);
 
@@ -241,7 +234,7 @@ void main() {
 
     testWidgets('a file that is not a base log: one sentence', (tester) async {
       native.queue.add(write('notes.txt', utf8.encode('hello')));
-      await pump(tester, pro: true);
+      await pump(tester);
       await settle(tester, until: find.text(notOurFileMessage));
       expect(find.byKey(const ValueKey('base-log-open-confirm')), findsNothing);
       expect(find.text(notOurFileMessage), findsOneWidget);
@@ -249,26 +242,13 @@ void main() {
 
     testWidgets('a damaged base log says why', (tester) async {
       native.queue.add(write('broken.meshlog', [1, 2, 3]));
-      await pump(tester, pro: true);
+      await pump(tester);
       await settle(tester,
           until: find.textContaining('Could not import: Not a base log file'));
       expect(find.textContaining('Could not import: Not a base log file'),
           findsOneWidget);
     });
 
-    testWidgets('without Pro the paywall follows the confirmation',
-        (tester) async {
-      native.queue.add(write('a.meshlog', meshlog));
-      await pump(tester, pro: false);
-      await settle(tester,
-          until: find.byKey(const ValueKey('base-log-open-import')));
-      await tester.tap(find.byKey(const ValueKey('base-log-open-import')));
-      await settle(tester, until: find.byType(ProPaywallScreen));
-      expect(find.byType(ProPaywallScreen), findsOneWidget);
-      final logs =
-          await tester.runAsync(() => walker.getBaseLogByUuid('log-1'));
-      expect(logs, isNull);
-    });
   });
 
   group('declarations', () {

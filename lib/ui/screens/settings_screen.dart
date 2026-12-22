@@ -537,9 +537,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       'Node Setup, cached terrain and settings. That includes '
                       'the node backups, so you won\'t be able to restore your '
                       'nodes\' original settings from this app afterwards.\n\n'
-                      'Kept: the MeshTest channel key and which node is the base '
+                      'Kept: the MeshTest channel key, and which node is the base '
                       'and which the mobile (your nodes stay paired with the '
-                      'app), and your Pro purchase. Nothing on the nodes is '
+                      'app). Nothing on the nodes is '
                       'changed. This can\'t be undone.',
                   action: 'Erase',
                   run: (s) async {
@@ -568,7 +568,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Wrap(spacing: 14, runSpacing: 6, children: [
                     Lamp(label: 'Map tiles', on: privacy.mapTiles),
                     Lamp(label: 'Ground height', on: privacy.terrain),
-                    Lamp(label: 'AI analysis', on: privacy.aiConsent),
                   ]),
                 ),
                 onTap: () => Navigator.push(

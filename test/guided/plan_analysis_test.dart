@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:mesh_analyzer/data/database/app_database.dart';
-import 'package:mesh_analyzer/services/ai_analysis.dart';
 import 'package:mesh_analyzer/services/guided/plan_analysis.dart';
 import 'package:mesh_analyzer/services/guided/plan_models.dart';
 import 'package:mesh_analyzer/utils/constants.dart';
@@ -186,28 +185,12 @@ void main() {
       expect(r.nextStep, contains('after 800 m'));
     });
 
-    test('digest is numbers only and survives the location scrubber', () {
-      expect(() => assertNoLocationData(r.digest), returnsNormally);
-      final text = jsonEncode(r.digest);
-      expect(text, isNot(contains('33.68')));
-      expect(text, isNot(contains('116.24')));
-      final v = (r.digest['variants'] as List).cast<Map>();
-      expect(v[1]['farthestAckM'], 800);
-      expect(v[0]['firstMissM'], 650);
-      expect(v[0]['pingsTotal'], 37);
-      expect(v[1]['routeMatchPct'], 91);
-      expect((r.digest['comparisons'] as List).length, 1);
-      expect((r.digest['appReading'] as Map)['winner'], '5.8 dBi fiberglass');
-      expect(r.digest['template'], 'antennas');
-    });
-
     test('result round-trips through JSON', () {
       final back = PlanAnalysisResult.fromJson(
           jsonDecode(jsonEncode(r.toJson())) as Map<String, dynamic>);
       expect(back.headline, r.headline);
       expect(back.winner, 1);
       expect(back.variants[1].reach.value, '800 m');
-      expect(back.digest['template'], 'antennas');
       expect(decodePlanResult(encodePlanResult(r))?.nextStep, r.nextStep);
       expect(decodePlanResult('garbage'), isNull);
     });
@@ -241,7 +224,6 @@ void main() {
       expect(r.nextStep, contains('Nothing on this route needs Long Fast.'));
       expect(r.nextStep, contains('Keep Medium Fast'));
       expect(r.fairness, contains('only the range setting changed'));
-      expect(() => assertNoLocationData(r.digest), returnsNormally);
     });
 
     test('one lost the base: reach decides, airtime is the cost', () {
@@ -386,7 +368,6 @@ void main() {
       expect(r.winner, 2);
       expect(r.headline, startsWith('C reached 350 m further'));
       expect(r.variants.length, 3);
-      expect((r.digest['comparisons'] as List).length, 2);
     });
 
     test('no base location: estimated from the walks, said as a note', () {
@@ -521,38 +502,4 @@ void main() {
     });
   });
 
-  test('digest shape follows SessionDigest sides', () {
-    final a = Walk(1, 1)..outAndBack(toM: 300, reachM: 300);
-    final b = Walk(2, 10000)..outAndBack(toM: 300, reachM: 300);
-    final r = analyzePlanData(
-      intent: antennas,
-      variants: [
-        variant(0, 'A', a, session(1)),
-        variant(1, 'B', b, session(2)),
-      ],
-      base: _base,
-    );
-    final v = (r.digest['variants'] as List).first as Map;
-    for (final k in [
-      'sessions',
-      'presets',
-      'durationMin',
-      'rxCount',
-      'pingsTotal',
-      'pingsOk',
-      'snrMedianDb',
-      'successPerBand'
-    ]) {
-      expect(v.keys, contains(k), reason: k);
-    }
-    final cmp = (r.digest['comparisons'] as List).first as Map;
-    expect(
-        cmp.keys,
-        containsAll([
-          'cellsMatched',
-          'snrMedianDeltaDb',
-          'pctBBetterBy3Db',
-          'pctABetterBy3Db'
-        ]));
-  });
 }
