@@ -650,7 +650,8 @@ class _NodeList extends StatelessWidget {
     return ListView.builder(
       key: const ValueKey('all-drives-list'),
       controller: controller,
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+      padding:
+          clearOfSystemBar(context, const EdgeInsets.fromLTRB(12, 4, 12, 24)),
       itemCount: head.length + shown.length,
       itemBuilder: (context, i) {
         if (i < head.length) return head[i];

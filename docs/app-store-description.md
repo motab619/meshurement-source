@@ -9,7 +9,7 @@ Compare Mesh Radio Performance  (30; set in App Store Connect 2026-11-13)
 ## Promotional text (max 170)
 Walk or drive with two LoRa mesh nodes and see exactly where your link holds and where it drops, live on a map. Private channel, on-device, no account.  (151)
 
-## Description (max 4000; 3240 chars, 1.2.0 draft 2026-12-15: free, no AI, no in-app purchases; not yet set)
+## Description (max 4000; 3240 chars, 1.2.0: free, no AI, no in-app purchases; set on version 1.2.0 on 2026-12-20)
 Meshurement measures LoRa mesh coverage where you actually are. Carry a node paired to your iPhone on a walk or drive, and the app records what it hears, tagged with your GPS position, live on a map.
 
 It measures instead of predicting: how far does your setup really reach, here, with your antenna and settings?
@@ -65,13 +65,13 @@ Meshurement™ is a trademark of Andy Brunker.
 
 Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. This app is not affiliated with or endorsed by Meshtastic LLC. MeshCore™ is a trademark of MeshCore Technologies Limited; this app is not affiliated with or endorsed by it.
 
-## What's New in 1.2.0 (max 4000; draft 2026-12-11, not yet set)
+## What's New in 1.2.0 (max 4000; set on version 1.2.0 on 2026-12-20)
 Meshurement is free now.
 
 - Every feature that was in Meshurement Pro is included for everyone: guided tests, comparing sessions, hardware profiles, the Live Activity, changing the base from a distance, relays, base log import and all Field Report styles.
-- If you have a subscription or a free trial, you don't need it any more. The app shows you where to cancel it.
+- If you have a subscription or a free trial, you don't need it any more. You can cancel it in Settings, your name, Subscriptions.
 - The AI helpers are gone. Typed test requests are read on your phone, and the app no longer sends anything to an AI service.
-- To learn more, give suggestions or contribute, visit meshurement.com.
+- To learn more or give suggestions, visit meshurement.com.
 
 ## What's New in 1.1.1 (max 4000; set with version 1.1.1 on 2026-12-06)
 - Line of sight: a new key on the Link test map. Tap it, then a spot, to see the hills between that spot and your base.

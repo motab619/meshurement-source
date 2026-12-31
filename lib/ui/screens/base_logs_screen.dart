@@ -420,7 +420,7 @@ class _Report extends StatelessWidget {
             'received it couldn\'t read (damaged, or another group\'s '
             'nodes on this frequency).';
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: clearOfSystemBar(context, const EdgeInsets.all(16)),
       children: [
         PanelSurface(
           headerLeft: 'Base log report',

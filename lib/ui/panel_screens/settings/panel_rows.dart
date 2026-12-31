@@ -38,7 +38,9 @@ class PanelPage extends StatelessWidget {
     final gap = wide ? 24.0 : 20.0;
     final list = ListView(
       controller: controller,
-      padding: EdgeInsets.fromLTRB(16, 16, 16, bottom == null ? 32 : 16),
+      padding: bottom == null
+          ? clearOfSystemBar(context, const EdgeInsets.fromLTRB(16, 16, 16, 32))
+          : const EdgeInsets.all(16),
       children: [
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: gap),

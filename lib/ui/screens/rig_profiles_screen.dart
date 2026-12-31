@@ -45,7 +45,8 @@ class RigProfilesScreen extends ConsumerWidget {
                 ),
               )
             : ListView(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: clearOfSystemBar(
+                    context, const EdgeInsets.only(bottom: 88)),
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -447,7 +448,7 @@ class _RigEditScreenState extends ConsumerState<RigEditScreen> {
       body: PanelControlsTheme(
         child: WideColumn(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: clearOfSystemBar(context, const EdgeInsets.all(16)),
             children: [
               LcdReadout(
                 big: formatGainDb(net),

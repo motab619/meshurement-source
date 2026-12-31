@@ -238,8 +238,8 @@ class _NetworkMapDetailScreenState
     // 2026-11-27).
     final shareReport =
         ref.watch(networkShareReportProvider(mapId)).valueOrNull;
-    final densityOn = ref.watch(networkDensityOnProvider) &&
-        (report?.densityUseful ?? false);
+    final densityOn =
+        ref.watch(networkDensityOnProvider) && (report?.densityUseful ?? false);
     final blue = ref.watch(networkDensityBlueProvider);
     final filterNode = ref.watch(networkFilterProvider(mapId));
     // Watched so the node sheet finds it loaded (rarely any: see the
@@ -681,7 +681,8 @@ class _Results extends ConsumerWidget {
     final gap = WindowClass.of(context).isWide ? 24.0 : 20.0;
     return ListView(
       key: const ValueKey('network-results'),
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+      padding:
+          clearOfSystemBar(context, const EdgeInsets.fromLTRB(12, 14, 12, 24)),
       children: [
         if (error != null) ...[
           PanelNote(

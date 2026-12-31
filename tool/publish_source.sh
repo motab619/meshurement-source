@@ -115,7 +115,7 @@ bad="$(cd "$STAGE" && find . -type f \( -name '.env' -o -name '*.p8' -o -name '*
 
 if command -v gitleaks >/dev/null; then
   gitleaks dir --no-banner --redact -l warn \
-    --config <(printf '[extend]\nuseDefault = true\n[allowlist]\nregexTarget = "match"\nregexes = ['"'"'savedComparisonsKey'"'"', '"'"'test-app-token-0123456789'"'"']\n') \
+    --config <(printf '[extend]\nuseDefault = true\n[allowlist]\nregexTarget = "match"\nregexes = ['"'"'savedComparisonsKey'"'"', '"'"'ai_attest_key_v1'"'"', '"'"'test-app-token-0123456789'"'"']\n') \
     "$STAGE" || hit "gitleaks found something (above)"
 else
   hit "gitleaks not installed (brew install gitleaks)"

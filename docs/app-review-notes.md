@@ -2,12 +2,12 @@
 
 Submit builds made by `cd ios && fastlane release`.
 
-## Notes (text for App Store Connect; 2701 of 4000 characters, draft for 1.2.0, not yet set)
+## Notes (text for App Store Connect; 2577 of 4000 characters, set on version 1.2.0 on 2026-12-20)
 
 Apple's Notes field holds 4000 characters. The text set for 1.1 is in git history before 2026-12-11. The longer first draft (6342 characters, with the full feature tour) is in git history before 2026-11-24.
 
 WHAT THE APP NEEDS
-Meshurement measures LoRa mesh radio coverage with a node paired to the iPhone or iPad over Bluetooth (Meshtastic®-compatible or MeshCore companion nodes). A Link test uses two nodes, a fixed "base" and a "mobile"; a Survey uses one and maps the nodes it hears. Without nodes the Live map stays empty, so the app has a demo, and a recording with real nodes is attached.
+Meshurement measures LoRa mesh radio coverage with a node paired to the iPhone or iPad over Bluetooth (Meshtastic®-compatible or MeshCore companion nodes). A Link test uses two nodes, a fixed "base" and a "mobile"; a Survey uses one and maps the nodes it hears. Without nodes the Live map stays empty, so the app has a demo. We can send a recording with real nodes if you need one.
 
 DEMO WITHOUT NODES
 1. Settings > About Meshurement.
@@ -22,7 +22,7 @@ WHERE THINGS ARE (IN THE DEMO)
 - Compare: Results tab > "La Quinta Cove – Medium Fast" > Compare (top right) > pick sessions A and B > Compare.
 - Guided tests: Results tab > "Plan a test". Planning works in the demo; running the steps needs two real nodes.
 - Field Report: open a map > the report icon beside a session > pick a style.
-- Live Activity, a Survey and changing the base from a distance need real nodes; they are in the recording (made with an earlier version, so it also shows an AI reading that has since been removed). Relay nodes and the base logger need a third node and are not shown.
+- Live Activity, a Survey and changing the base from a distance need real nodes. Relay nodes and the base logger need a third node.
 
 BACKGROUND LOCATION
 While a session records, the app keeps receiving location with the phone locked, to tag each radio reading with its position and to alert when the base goes out of range. It stops when the session ends.

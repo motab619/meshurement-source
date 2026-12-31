@@ -75,3 +75,11 @@ class WideColumn extends StatelessWidget {
     );
   }
 }
+
+/// [padding] with the system's bottom bar added: Android's navigation keys
+/// (always drawn over the app from targetSdk 36), the iPhone's home
+/// indicator. A scroll view that sets its own padding loses the inset it
+/// would otherwise add by itself, and its last rows end up under the bar.
+/// Zero inside a tab or a SafeArea, which already took it.
+EdgeInsets clearOfSystemBar(BuildContext context, EdgeInsets padding) => padding
+    .copyWith(bottom: padding.bottom + MediaQuery.paddingOf(context).bottom);

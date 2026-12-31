@@ -2006,7 +2006,7 @@ class _RadioSetupScreenState extends ConsumerState<RadioSetupScreen> {
         child: WideColumn(
           child: ListView(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            padding: clearOfSystemBar(context, const EdgeInsets.all(16)),
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),

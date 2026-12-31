@@ -30,7 +30,7 @@ class RadioBackupsScreen extends StatelessWidget {
       body: PanelControlsTheme(
         child: WideColumn(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: clearOfSystemBar(context, const EdgeInsets.all(16)),
             children: [
               PanelSurface(
                 headerLeft: 'Node backups',

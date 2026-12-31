@@ -1,68 +1,89 @@
 # Meshurement - Google Play listing (Android)
 
-Adapted from `docs/app-store-description.md` (2026-11-11). Differences: no
-Live Activity (the recording notification instead), no tips
-(no Play Billing in the app), Google Play instead of Apple. Keep the two in step.
+Rewritten 2026-12-15 for Android 1.2.0 from the iOS 1.2.0 description in
+`docs/app-store-description.md` (free, no AI, no in-app purchases): headed
+sections with bullets (closed-test feedback), the title's spare characters
+used as on iOS, and Meshtastic LLC's full trademark statement word for word.
+Differences from iOS: no Live Activity, no second-phone base logger line
+(check on Android before adding it), a Samsung battery line, "phone" for
+"iPhone". Set in Play Console 2026-12-24 (saved in Publishing overview, not yet sent for review). Keep the two
+in step.
+
+Rules: never "Meshtastic" in the title or short description; wherever the
+description names Meshtastic, the full statement below stays word for word.
+No HTML tags: Play Console's own preview shows them as text. The bullets are plain "•".
 
 ## App name (max 30)
-Meshurement
+Meshurement: LoRa Range Test  (28; as on iOS. the closed test had "Meshurement")
 
 ## Short description (max 80)
-Map your LoRa mesh radio's real range: walk, measure, see it live on a map.
+Walk or drive with your LoRa mesh nodes and map where the signal holds or drops  (79)
 
-## Full description (max 4000)
-Meshurement turns two LoRa mesh radios into a coverage-mapping kit. Leave one radio at home (the base), carry the other paired to your phone, and go for a walk or a drive. The app records how well you hear the base and whether the base hears you, tagged with your GPS position, and shows it live on a map.
+## Full description (max 4000; 3199 chars)
+Meshurement measures LoRa mesh coverage where you actually are. Carry a node paired to your phone on a walk or a drive, and the app records what it hears, tagged with your GPS position, live on a map.
 
-It answers a simple question with measurements instead of predictions: how far does my setup really reach, here, with my antenna and settings?
+It measures instead of predicting: how far does your setup really reach, here, with your antenna and settings?
 
 WORKS WITH
-Meshtastic®-compatible Bluetooth radios running firmware 2.5 or later. Tested with the Seeed T1000-E and Heltec V3. MeshCore companion radios work too. You need two radios: one fixed base and one mobile.
+• Meshtastic®-compatible Bluetooth nodes, firmware 2.5 or later
+• MeshCore companion nodes
 
-LIVE WHILE YOU MOVE
-- Map dots for every packet heard, coloured green to red by SNR or RSSI
-- Live SNR and RSSI charts over 5 minutes, 15 minutes or 1 hour
-- Ping results shown as delivered, relayed or failed
+SURVEY: MAP THE MESH AROUND YOU
+• Drive with one node and log every node you hear, direct or through a relay
+• Add a second node and record two meshes on one drive, on one map
+• A written summary after each drive, and every Survey together on one map
+• Tap a node to see where you heard it
+• Listens on the mesh's own channel. When it goes quiet, it may ask nodes in direct range to answer: one packet, not relayed, a few times an hour at most (can be turned off)
 
-MEASURES BOTH DIRECTIONS
-The base sends a beacon on a schedule you choose (about once a minute on current firmware), so you see how well you hear it. Your phone pings the base, every 15 seconds by default, so you see whether it hears you. Coverage is often lopsided, and seeing both shows where one side cannot reach the other.
+LINK TEST: TEST YOUR OWN LINK
+• Leave one node at home (the base) and carry the other
+• The base sends a beacon, so you see how well you hear it
+• Your phone pings the base every 30 seconds, so you see whether it hears you
+• A signal meter that moves with each reply, and map dots coloured green to red by link margin
+• Add relay nodes and see where a relay carries the link
+
+PRIVATE TEST CHANNEL
+• Node Setup backs up your nodes, then puts them on a private, encrypted test channel
+• A Link test adds no traffic to the public mesh and will not start on a public channel
 
 WORKS IN YOUR POCKET
-- Keeps recording with the screen off, with an ongoing "recording" notification until you end the session
-- Alert after 90 seconds out of range, and when you are back
-- Alert if your phone loses its Bluetooth link to your radio
+• Keeps recording with the phone locked
+• Alerts when you go out of range, come back, or the Bluetooth link to your node drops
 
-PRIVATE-CHANNEL TESTING
-Radio Setup puts both radios on a private, encrypted test channel with the same settings. The public channel is turned off, and a session will not start on a public channel. Meshurement does not use the public mesh and adds no traffic to it. Pings use a 15 second interval by default, limited by an airtime budget. Radio Setup replaces the channels on both radios and saves a backup first.
+TOPO MAP
+• Hill shading and 100 ft contours show the ridge that blocks your link (US only)
 
-COMPARE, PLAN AND SHARE
-- Guided tests: say what you want to find out (antennas, range settings, radios, power) and the app plans the walks and talks you through them
-- Try range settings from Long Slow to Short Turbo and compare them on the same route
-- Coverage maps group sessions around one base, with Signal and Pings layers
-- Share a field report card of a session or a comparison
-- Export any session as CSV for Google Earth, GIS tools or a spreadsheet
+SHARE AND EXPORT
+• Field Report: a shareable card of a session or a Survey, with no map coordinates
+• Export any session as CSV
 
 YOUR DATA STAYS YOURS
-No account, no ads, no analytics, no tracking. Your sessions, routes and radios stay on your phone. Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off). The optional terrain view sends measurement-point coordinates to Open Topo Data. Nothing else leaves the phone unless you export it.
+• No account, no ads, no analytics, no tracking
+• Map tiles come from our tile server or OpenStreetMap, which see the area you view (tiles can be turned off)
+• The optional terrain view sends measurement-point coordinates to Open Topo Data
+• Nothing else leaves the phone unless you export it
+
+FREE, EVERY FEATURE
+No subscription, no in-app purchases, nothing locked: guided tests, side-by-side comparison, hardware profiles, relays and every Field Report style are included.
 
 GOOD TO KNOW
-- A radio accepts only one Bluetooth app connection at a time. Close other radio apps before connecting.
-- Map tiles need a data connection. Map data © OpenStreetMap contributors.
-- Needs Bluetooth (Nearby devices), location and notification permission.
-
-FREE
-Every feature is free: guided tests, hardware profiles and comparisons included.
+• A node takes one Bluetooth app at a time: close other radio apps first
+• Map tiles need a data connection. Map data © OpenStreetMap contributors
+• Needs Nearby devices (Bluetooth), location and notification permission
+• Samsung phones: set Meshurement's battery use to Unrestricted for long sessions
 
 OPEN SOURCE
-Meshurement is free software under the GPL-3.0.
+Free software, GPL-3.0. Source code: https://github.com/motab619/meshurement-source
+Privacy Policy: https://meshurement.com/privacy
 
-Meshtastic® is a registered trademark of Meshtastic LLC. This app is not affiliated with or endorsed by Meshtastic LLC.
+Meshurement™ is a trademark of Andy Brunker.
 
-Built by Plateau Nerd, https://plateaunerd.com
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. This app is not affiliated with or endorsed by Meshtastic LLC. MeshCore™ is a trademark of MeshCore Technologies Limited; this app is not affiliated with or endorsed by it.
 
 ## Graphics (in ~/Desktop/Meshurement-Play)
 - App icon 512x512: `icon-512.png` (from the iOS 1024 icon)
 - Feature graphic 1024x500: `feature-graphic-1024x500.png` (logo + wordmark from `assets/brand/splash.png`)
-- Phone screenshots 1080x2160 (2:1, Play's limit): demo mode on the Galaxy A16, status and navigation bars cropped
+- Phone screenshots 1080x2110: `screenshots-1.2.0/1-live.png` to `6-field-report.png` (1.2.0 demo mode on the Galaxy A16, 2026-12-21, status and navigation bars cropped; demo screens map, network-both, compare, terrain, estimated, report; each needs about 45 s to build on that phone). The set in `screenshots/` is the 0.9 design: don't use it. The `terrain` demo leaves the phone's own map style on Terrain; set it back.
 
 ## Contact details (Store settings)
 Email support@meshurement.com, website https://meshurement.com, no phone. Category: Tools.
